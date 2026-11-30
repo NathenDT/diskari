@@ -25,7 +25,7 @@ export default function AuthCallback() {
   }, [code, loading, session]);
 
   if (loading) return <SessionLoading />;
-  if (session) return <Redirect href="/discover" />;
+  if (session) return <Redirect href="/feed" />;
   if (!supabase || typeof code !== "string" || !code || code === failedCode) {
     return <Redirect href="/sign-in?confirmation=failed" />;
   }

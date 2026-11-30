@@ -1,0 +1,221 @@
+import { useRouter } from "expo-router";
+import { useMemo, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  authorNameFromEmail, centUnits, conditionLabel, exampleFromPost, feedBodyMax, feedCommentBodyMax, feedSourceId,
+  formatFeedTime, formatMoney,
+} from "@diskari/core";
+import { savedBotSnapshots, useDemoDiscussion, useFeed, type FeedEntry } from "@diskari/workspace";
+import { useMobileWorkspace } from "../../src/context";
+import { useSession } from "../../src/session";
+import { supabase } from "../../src/supabase";
+import { WorkspaceSync } from "../../src/workspace-sync";
+import { Button, Card, Choice, Field, InlineMessage, Icon, Label, colors, layout, Page } from "../../src/ui";
+
+export default function Feed() {
+  const { model } = useMobileWorkspace();
+  const { session } = useSession();
+  const router = useRouter();
+  const accountId = session?.user.id ?? "";
+  const email = session?.user.email ?? "";
+  const author = authorNameFromEmail(email);
+  const feed = useFeed(supabase, accountId);
+  const demo = useDemoDiscussion(accountId, author);
+  const saved = useMemo(() => savedBotSnapshots(model.state.bots), [model.state.bots]);
+  const [body, setBody] = useState("");
+  const [botId, setBotId] = useState("");
+  const [openPostId, setOpenPostId] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState(false);
+  const selected = saved.find((bot) => bot.id === botId) ?? saved[0];
+
+  async function signOut() {
+    if (!supabase || signingOut) return;
+    setSigningOut(true);
+    setSignOutError(false);
+    try {
+      const { error } = await supabase.auth.signOut({ scope: "local" });
+      setSignOutError(Boolean(error));
+    } catch {
+      setSignOutError(true);
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
+  async function publish() {
+    if (!model.ready || !selected || !body.trim() || feed.posting) return;
+    const posted = await feed.publish({
+      authorName: author,
+      body,
+      marketId: selected.marketId,
+      strategy: selected.strategy,
+    });
+    if (posted) setBody("");
+  }
+
+  const openedPost = openPostId === demo.post?.id ? demo.post : feed.posts.find((post) => post.id === openPostId);
+
+  function renderPost(post: FeedEntry, open = false) {
+    const sourceId = feedSourceId(post);
+    const isDemo = post.id === demo.post?.id;
+    return <FeedPostCard key={post.id} post={post} accountId={accountId} ready={model.ready} demo={isDemo} open={open}
+      onOpen={() => setOpenPostId(post.id)}
+      onUse={isDemo ? undefined : () => { model.fork(exampleFromPost(post)); router.navigate("/bots"); }}
+      onDelete={post.userId === accountId ? () => { void feed.remove(post.id); if (open) setOpenPostId(null); } : undefined}
+      onLike={isDemo ? demo.like : () => void feed.like(sourceId)}
+      onRepost={isDemo ? undefined : () => void feed.repost(post, author)}
+      onComment={isDemo ? demo.comment : (text) => feed.comment(sourceId, author, text)}
+      onDeleteComment={isDemo ? demo.removeComment : (id) => void feed.removeComment(sourceId, id)} />;
+  }
+
+  if (openedPost) return <Page title="Discussion" subtitle={`@${openedPost.originalAuthorName ?? openedPost.authorName}`}
+    action={<Button icon="arrow-back-outline" onPress={() => setOpenPostId(null)}>Back</Button>}>
+    {feed.error ? <InlineMessage error>{feed.error}</InlineMessage> : null}
+    {renderPost(openedPost, true)}
+  </Page>;
+
+  return <Page title="Feed" subtitle="Share a strategy and compare replay notes"
+    action={<Button disabled={signingOut || model.syncStatus === "saving"} onPress={signOut}>{signingOut ? "Signing out…" : "Sign out"}</Button>}>
+    <WorkspaceSync />
+    {signOutError && <InlineMessage error>Couldn’t sign out. Try again.</InlineMessage>}
+    <Card title="Share a bot" icon="create-outline">
+      <Field label="Post text" multiline maxLength={feedBodyMax} value={body} onChangeText={setBody} placeholder="What are you testing?" />
+      {selected
+        ? <Choice label="Bot to show" value={selected.id} choices={saved.map((bot) => ({ value: bot.id, label: bot.name }))} onChange={setBotId} />
+        : <InlineMessage>Save a bot in My Bots to share it here</InlineMessage>}
+      {feed.error ? <InlineMessage error>{feed.error}</InlineMessage> : null}
+      {feed.status === "error" && <Button onPress={() => void feed.reload()}>Retry</Button>}
+      <Button variant="primary" icon="paper-plane-outline" disabled={!model.ready || !selected || !body.trim() || feed.posting} onPress={() => void publish()}>
+        {feed.posting ? "Posting…" : "Post"}
+      </Button>
+    </Card>
+
+    <Text accessibilityRole="header" style={styles.heading}>Discussions</Text>
+    {feed.status === "loading" && <Label muted>Loading discussions…</Label>}
+    {feed.status === "ready" && feed.posts.length === 0 && <Label muted>No community posts yet</Label>}
+    {feed.posts.map((post) => renderPost(post))}
+    {demo.post && renderPost(demo.post)}
+  </Page>;
+}
+
+function FeedPostCard({ post, accountId, ready, demo, open, onOpen, onUse, onDelete, onLike, onRepost, onComment, onDeleteComment }: {
+  post: FeedEntry;
+  accountId: string;
+  ready: boolean;
+  demo: boolean;
+  open: boolean;
+  onOpen: () => void;
+  onUse?: () => void;
+  onDelete?: () => void;
+  onLike: () => void;
+  onRepost?: () => void;
+  onComment: (body: string) => Promise<boolean>;
+  onDeleteComment: (commentId: string) => void;
+}) {
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const author = post.originalAuthorName ?? post.authorName;
+  const { strategy } = post;
+
+  async function sendComment() {
+    if (!draft.trim() || sending) return;
+    setSending(true);
+    const saved = await onComment(draft);
+    setSending(false);
+    if (saved) setDraft("");
+  }
+
+  const comments = open ? post.comments : post.comments.slice(0, 2);
+  const count = post.comments.length;
+  const replies = `${count} ${count === 1 ? "reply" : "replies"}`;
+  const likeLabel = post.likeCount ? `${post.likeCount} ${post.likeCount === 1 ? "like" : "likes"}` : "Like";
+
+  return <View style={styles.post}>
+    <View style={styles.content}>
+      {demo && <Label muted>Demo discussion · Fictional conversation</Label>}
+      {post.repostOf && <Label muted>{post.authorName} reposted</Label>}
+      <View style={styles.row}>
+        <Avatar name={author} />
+        <View style={layout.flex}>
+          <Text style={styles.author}>{author}</Text>
+          <Label muted>{formatFeedTime(post.createdAt)}</Label>
+        </View>
+        {onDelete && <Button variant="text" onPress={onDelete}>{post.repostOf ? "Undo" : "Delete"}</Button>}
+      </View>
+      <Text style={styles.body}>{post.body}</Text>
+      <View style={[layout.inset, styles.bot]}>
+        <View style={layout.between}>
+          <Text style={styles.author}>{strategy.name}</Text>
+          <Text style={styles.side}>{strategy.side === "yes" ? "Yes" : "No"}</Text>
+        </View>
+        {Boolean(strategy.description) && <Label muted>{strategy.description}</Label>}
+        {strategy.entry.conditions.map((condition, index) => <Label muted key={index}>{conditionLabel(condition)}</Label>)}
+        <View style={[layout.between, styles.botFooter]}>
+          <Label muted>{strategy.contracts} contracts · {formatMoney(strategy.maxEntryCostCents * centUnits)} cap</Label>
+          {onUse && <Button icon="git-branch-outline" disabled={!ready} variant="text" onPress={onUse}>Use this bot</Button>}
+        </View>
+      </View>
+      <View style={styles.actions}>
+        {!open && <Button icon="chatbubble-outline" variant="text" onPress={onOpen}>{count ? replies : "Reply"}</Button>}
+        <Pressable accessibilityRole="togglebutton" accessibilityState={{ checked: post.liked }} onPress={onLike}
+          style={({ pressed }) => [styles.like, pressed && styles.pressed]}>
+          <Icon name={post.liked ? "heart" : "heart-outline"} size={17} color={post.liked ? colors.accent : colors.muted} />
+          <Text style={[styles.likeLabel, post.liked && styles.side]}>{likeLabel}</Text>
+        </Pressable>
+        {onRepost && <Button icon="repeat-outline" variant={post.reposted ? "primary" : "text"} onPress={onRepost}>
+          {post.repostCount ? `${post.repostCount} ${post.repostCount === 1 ? "repost" : "reposts"}` : "Repost"}
+        </Button>}
+      </View>
+    </View>
+    {(open || comments.length > 0) && <View style={styles.thread}>
+      {open && <Text accessibilityRole="header" style={styles.heading}>{count ? replies : "Replies"}</Text>}
+      {comments.map((comment) => <View key={comment.id} style={styles.replyRow}>
+        <Avatar name={comment.authorName} small />
+        <View style={layout.flex}>
+          <View style={layout.row}>
+            <Text style={styles.author}>{comment.authorName}</Text>
+            <Label muted>{formatFeedTime(comment.createdAt)}</Label>
+          </View>
+          <Label>{comment.body}</Label>
+          {open && comment.userId === accountId && <Button variant="text" onPress={() => onDeleteComment(comment.id)}>Delete reply</Button>}
+        </View>
+      </View>)}
+      {open ? <>
+        <Field label={demo ? "Write a practice reply" : "Write a reply"} multiline maxLength={feedCommentBodyMax}
+          value={draft} onChangeText={setDraft} />
+        <Button variant="primary" disabled={!draft.trim() || sending} onPress={() => void sendComment()}>{sending ? "Sending…" : "Reply"}</Button>
+      </> : <Button variant="text" icon="arrow-forward-outline" onPress={onOpen}>
+        {count > comments.length ? `View all ${count} replies` : "Open discussion"}
+      </Button>}
+    </View>}
+  </View>;
+}
+
+function Avatar({ name, small = false }: { name: string; small?: boolean }) {
+  const initials = name.trim().split(/[._\-\s]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("");
+  return <View accessible={false} importantForAccessibility="no" style={[styles.avatar, small && styles.smallAvatar]}>
+    <Text style={styles.avatarText}>{(initials || "?").toUpperCase()}</Text>
+  </View>;
+}
+
+const styles = StyleSheet.create({
+  heading: { color: colors.ink, fontSize: 18, fontWeight: "600" },
+  post: { borderWidth: 1, borderColor: colors.line, borderRadius: 16, backgroundColor: colors.panel },
+  content: { padding: 16, gap: 12 },
+  row: { flexDirection: "row", alignItems: "center", gap: 12 },
+  replyRow: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  author: { color: colors.ink, fontSize: 14, fontWeight: "600" },
+  body: { color: colors.ink, fontSize: 16, lineHeight: 24 },
+  bot: { borderLeftColor: colors.accent, padding: 12 },
+  botFooter: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 8 },
+  side: { color: colors.accent, fontWeight: "600" },
+  actions: { flexDirection: "row", alignItems: "center", gap: 4, flexWrap: "wrap" },
+  like: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 40, paddingHorizontal: 8 },
+  likeLabel: { color: colors.muted, fontSize: 13 },
+  pressed: { backgroundColor: colors.raised, borderRadius: 8 },
+  thread: { borderTopWidth: 1, borderTopColor: colors.line, padding: 16, gap: 12 },
+  avatar: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: colors.accentDark },
+  smallAvatar: { width: 32, height: 32 },
+  avatarText: { color: colors.accent, fontWeight: "600", fontSize: 13 },
+});

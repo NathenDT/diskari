@@ -125,8 +125,9 @@ function RulesGroup({ field, group, model }: { field: RuleField; group: DraftGro
   </fieldset>;
 }
 
-export function RuleEditor({ model, onSave }: { model: WorkspaceModel; onSave: () => void }) {
-  const { draft, source } = model.bot;
+export function RuleEditor({ model, onSave, intent = "save" }: { model: WorkspaceModel; onSave: () => void; intent?: "create" | "save" }) {
+  if (!model.subject) return null;
+  const { draft, source } = model.subject;
   const error = (field: keyof typeof draft) => model.validation.success ? undefined : model.validation.error.issues.find((issue) => issue.path[0] === field)?.message;
   return <section className="panel rules-panel" aria-labelledby="rules-title">
     <div className="panel-heading">
@@ -161,8 +162,12 @@ export function RuleEditor({ model, onSave }: { model: WorkspaceModel; onSave: (
       </label>)}
     </div>
     <div className="editor-footer">
-      <LivePaper model={model} />
-      <button className="secondary-button" disabled={!model.ready || !model.dirty || !model.validation.success} onClick={onSave}><Save size={16} /> Save revision</button>
+      {intent === "create"
+        ? <span><Clock3 size={15} /> Create the bot to save version 1.</span>
+        : <LivePaper model={model} />}
+      <button className="secondary-button" disabled={!model.ready || !model.dirty || !model.validation.success} onClick={onSave}>
+        {intent === "create" ? <><Plus size={16} /> Create bot</> : <><Save size={16} /> Save revision</>}
+      </button>
     </div>
   </section>;
 }
@@ -178,7 +183,8 @@ type SessionRow = {
 };
 
 export function LivePaper({ model }: { model: WorkspaceModel }) {
-  const botId = model.bot.id;
+  const bot = model.subject;
+  const botId = bot?.id ?? "";
   const latest = model.latest;
   const [deployment, setDeployment] = useState<DeploymentRow | null>(null);
   const [session, setSession] = useState<SessionRow | null>(null);
@@ -209,14 +215,14 @@ export function LivePaper({ model }: { model: WorkspaceModel }) {
   }, [botId]);
 
   async function publish(status: "live" | "stopped") {
-    if (!latest) return;
+    if (!latest || !bot) return;
     setPending(true);
     setActionError("");
     const { error: rpcError } = await createClient().rpc("set_bot_deployment", {
       p_bot_id: botId,
       p_revision_number: latest.number,
       p_strategy: latest.strategy,
-      p_market_id: model.bot.suggestedMarketId,
+      p_market_id: bot?.suggestedMarketId,
       p_status: status,
     });
     setPending(false);
@@ -226,7 +232,7 @@ export function LivePaper({ model }: { model: WorkspaceModel }) {
   const live = deployment?.status === "live";
   const sameRevision = Boolean(live && latest && deployment?.revision_number === latest.number);
   const aligned = Boolean(session && deployment && session.revision_number === deployment.revision_number && session.market_id === deployment.market_id);
-  const marketId = live ? deployment?.market_id : model.bot.suggestedMarketId;
+  const marketId = live ? deployment?.market_id : bot?.suggestedMarketId;
   const market = markets.find((item) => item.id === marketId);
   const total = market ? paperTimes(market).length : 0;
   const finished = Boolean(aligned && session?.status === "complete");
@@ -250,11 +256,12 @@ export function LivePaper({ model }: { model: WorkspaceModel }) {
   </div>;
 }
 
-export function StrategyPreview({ model, onReplay }: { model: WorkspaceModel; onReplay: () => void }) {
-  const { draft } = model.bot;
-  const market = markets.find((item) => item.id === model.bot.suggestedMarketId) ?? markets[0];
-  const sample = useMemo(() => model.validation.success
-    ? runReplay(model.validation.data, market, defaultRange(market)) : null, [market, model.validation]);
+export function StrategyPreview({ model, onReplay, intent = "save" }: { model: WorkspaceModel; onReplay: () => void; intent?: "create" | "save" }) {
+  const draft = model.subject?.draft;
+  const market = markets.find((item) => item.id === model.subject?.suggestedMarketId) ?? markets[0];
+  const sample = useMemo(() => model.validation.success && draft
+    ? runReplay(model.validation.data, market, defaultRange(market)) : null, [draft, market, model.validation]);
+  if (!draft) return null;
   return <aside className="preview-panel" aria-labelledby="preview-heading">
     <div className="preview-top"><h2 id="preview-heading">Strategy preview</h2><Activity size={17} /></div>
     <div className="preview-identity"><span className="bot-icon"><Bell size={21} /></span>
@@ -278,6 +285,8 @@ export function StrategyPreview({ model, onReplay }: { model: WorkspaceModel; on
           <div><span>Simulated fills</span><strong>{sample.fillCount}</strong></div>
         </div></> : <p className="notice">Finish the strategy fields to preview a sample replay.</p>}
     </div>
-    <button className="preview-button" disabled={!model.ready || !model.validation.success} onClick={onReplay}><Play size={16} /> {model.dirty ? "Save and open replay" : "Open in replay"}</button>
+    <button className="preview-button" disabled={!model.ready || !model.validation.success || (intent === "create" && !model.dirty)} onClick={onReplay}>
+      {intent === "create" ? <><Plus size={16} /> Create bot</> : <><Play size={16} /> {model.dirty ? "Save and open replay" : "Open in replay"}</>}
+    </button>
   </aside>;
 }

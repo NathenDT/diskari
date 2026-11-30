@@ -43,7 +43,7 @@ export async function signUp(_previousState: AuthState, formData: FormData): Pro
     return { error: "Couldn’t create your account. Try again shortly." };
   }
 
-  if (data.session) redirect("/discover");
+  if (data.session) redirect("/feed");
   return { confirmation: true };
 }
 
@@ -65,7 +65,7 @@ export async function signIn(_previousState: AuthState, formData: FormData): Pro
     return { error: "Couldn’t sign in. Check your email and password and try again." };
   }
 
-  redirect("/discover");
+  redirect("/feed");
 }
 
 export async function signOut() {

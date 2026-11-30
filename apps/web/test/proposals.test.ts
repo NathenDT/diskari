@@ -1,0 +1,100 @@
+import { newStrategy } from "@diskari/core";
+import OpenAI from "openai";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { POST } from "../app/api/strategy-proposals/route";
+
+const parse = vi.hoisted(() => vi.fn());
+vi.mock("openai", async (importOriginal) => {
+  const { default: SDK } = await importOriginal<typeof import("openai")>();
+  return {
+    default: class {
+      static APIConnectionTimeoutError = SDK.APIConnectionTimeoutError;
+      static RateLimitError = SDK.RateLimitError;
+      responses = { parse };
+    },
+  };
+});
+
+const url = "http://diskari.test/api/strategy-proposals";
+const validInput = { prompt: "  Use the NO side  ", currentStrategy: newStrategy };
+function request(body = JSON.stringify(validInput), headers: Record<string, string> = {}) {
+  return new Request(url, { method: "POST", headers: { "content-type": "application/json", host: "diskari.test", ...headers }, body });
+}
+
+async function expectError(input: Request, status: number, error: RegExp) {
+  const response = await POST(input);
+  expect(response.status).toBe(status);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.json()).toEqual({ error: expect.stringMatching(error) });
+}
+
+beforeEach(() => {
+  parse.mockReset();
+  vi.stubEnv("OPENAI_API_KEY", "test-key");
+  vi.stubEnv("OPENAI_MODEL", "");
+});
+
+describe("strategy proposal route", () => {
+  it.each([
+    ["malformed origin", request(undefined, { origin: "invalid" }), 403, /same API origin/],
+    ["different origin", request(undefined, { origin: "https://another.test" }), 403, /same API origin/],
+    ["unsupported type", request("text", { "content-type": "text/plain" }), 415, /JSON request/],
+    ["oversize content length", request(undefined, { "content-length": "16385" }), 413, /too large/],
+    ["oversize body", request(" ".repeat(16385)), 413, /too large/],
+    ["malformed JSON", request("{"), 400, /not valid JSON/],
+    ["invalid prompt", request(JSON.stringify({ prompt: " " })), 400, /expected string to have >=1/],
+  ] as const)("rejects %s before using the SDK", async (_case, input, status, error) => {
+    await expectError(input, status, error);
+    expect(parse).not.toHaveBeenCalled();
+  });
+
+  it("allows manual editing when the server key is absent", async () => {
+    vi.stubEnv("OPENAI_API_KEY", undefined);
+    await expectError(request(), 503, /not configured/);
+    expect(parse).not.toHaveBeenCalled();
+  });
+
+  it("returns supported rules and passes the request signal to the SDK", async () => {
+    const result = { type: "proposal", strategy: { ...newStrategy, side: "no" }, explanation: "Changed the side." };
+    parse.mockResolvedValue({ output_parsed: { result } });
+    const input = request(undefined, { origin: "http://diskari.test" });
+    const response = await POST(input);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual(result);
+    expect(parse).toHaveBeenCalledWith(expect.objectContaining({
+      model: "gpt-6-luna", store: false, input: JSON.stringify({ ...validInput, prompt: "Use the NO side" }),
+    }), { signal: input.signal });
+  });
+
+  it("returns a clarification using the configured model", async () => {
+    vi.stubEnv("OPENAI_MODEL", "test-model");
+    const result = { type: "clarification", question: "What price?" };
+    parse.mockResolvedValue({ output_parsed: { result } });
+    const response = await POST(request());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(result);
+    expect(parse).toHaveBeenCalledWith(expect.objectContaining({ model: "test-model" }), expect.anything());
+  });
+
+  it.each([
+    ["missing output", null, /no complete proposal/],
+    ["blank question", { type: "clarification", question: " " }, /invalid clarification/],
+    ["overlong question", { type: "clarification", question: "a".repeat(601) }, /invalid clarification/],
+    ["invalid rules", { type: "proposal", strategy: { ...newStrategy, contracts: 0 }, explanation: "Change" }, /outside the supported parameters/],
+    ["blank explanation", { type: "proposal", strategy: newStrategy, explanation: "" }, /outside the supported parameters/],
+    ["overlong explanation", { type: "proposal", strategy: newStrategy, explanation: "a".repeat(601) }, /outside the supported parameters/],
+  ] as const)("rejects %s from the model", async (_case, result, message) => {
+    parse.mockResolvedValue({ output_parsed: result ? { result } : null });
+    await expectError(request(), 422, message);
+  });
+
+  it.each([
+    ["timeout", new OpenAI.APIConnectionTimeoutError(), 504, /timed out/],
+    ["rate limit", new OpenAI.RateLimitError(429, undefined, "Rate limited", new Headers()), 429, /request limit/],
+    ["service failure", new Error("Upstream failed"), 502, /could not generate/],
+  ] as const)("maps %s to a retryable response", async (_case, error, status, message) => {
+    parse.mockRejectedValue(error);
+    await expectError(request(), status, message);
+  });
+});

@@ -46,6 +46,17 @@ export function localId() {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
+export function botId(taken: Iterable<string> = []) {
+  const reserved = new Set(taken);
+  reserved.add("new");
+  let id = "";
+  do {
+    const uuid = localId().replace(/-/g, "");
+    id = uuid.slice(0, 8);
+  } while (reserved.has(id));
+  return id;
+}
+
 export function sameDocument(left: unknown, right: unknown) {
   // Postgres JSONB can return object keys in a different order.
   const serialize = (value: unknown) => JSON.stringify(value, (_key, item) =>
@@ -60,7 +71,7 @@ function readBots(value: unknown): BotWorkspace | null {
   const data = value as Partial<BotWorkspace>;
   if (data.version !== 1 || !Array.isArray(data.bots)) return null;
   const bots = data.bots;
-  if (!bots.length || !bots.every((bot) => {
+  if (!bots.every((bot) => {
     if (!bot || typeof bot.id !== "string" || !Array.isArray(bot.revisions) || !bot.draft) return false;
     try {
       // An unfinished draft can fail validation. Parsing also checks whether its fields can be read.
@@ -70,7 +81,7 @@ function readBots(value: unknown): BotWorkspace | null {
       return false;
     }
   })) return null;
-  const activeId = bots.find((bot) => bot.id === data.activeId)?.id ?? bots[0].id;
+  const activeId = bots.find((bot) => bot.id === data.activeId)?.id ?? bots[0]?.id ?? "";
   return { version: 1, bots, activeId };
 }
 
