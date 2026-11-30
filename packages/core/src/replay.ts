@@ -3,6 +3,7 @@ import { strategySpec, type Condition, type ContractSide, type RuleGroup, type S
 
 export const defaultReplay = { cash: "1000", fee: "0.02" };
 
+export const defaultReplay: { cash: string; fee: string } = { cash: "1000", fee: "0.02" };
 export type ReplayOptions = { from: number; to: number; cash: number; fee: number };
 export type EquityPoint = { time: number; equity: number };
 export type Trade = {
