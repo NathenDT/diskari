@@ -20,7 +20,8 @@ Use Node.js 22.13 or later and pnpm 10.33.0. Run these commands from the reposit
 | `pnpm dev:web` | Start the Next.js development server. |
 | `pnpm dev:mobile` | Start Expo. |
 | `pnpm typecheck` | Type-check the workspace. |
-| `pnpm test` | Run the core Vitest suite. |
+| `pnpm test` | Run the workspace Vitest suite. |
+| `pnpm test:coverage` | Measure TypeScript coverage and enforce the CI thresholds. |
 | `pnpm build` | Build the Next.js app and export the Expo app. |
 
 See `README.md`, `apps/web/.env.example`, and `apps/mobile/.env.example` for configuration. Keep `OPENAI_API_KEY` in the Next.js server environment.

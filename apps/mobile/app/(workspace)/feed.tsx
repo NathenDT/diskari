@@ -71,7 +71,7 @@ export default function Feed() {
 
   if (openedPost) return <Page title="Discussion" subtitle={`@${openedPost.originalAuthorName ?? openedPost.authorName}`}
     action={<Button icon="arrow-back-outline" onPress={() => setOpenPostId(null)}>Back</Button>}>
-    {feed.error && <InlineMessage error>{feed.error}</InlineMessage>}
+    {feed.error ? <InlineMessage error>{feed.error}</InlineMessage> : null}
     {renderPost(openedPost, true)}
   </Page>;
 
@@ -84,7 +84,7 @@ export default function Feed() {
       {selected
         ? <Choice label="Bot to show" value={selected.id} choices={saved.map((bot) => ({ value: bot.id, label: bot.name }))} onChange={setBotId} />
         : <InlineMessage>Save a bot in My Bots to share it here</InlineMessage>}
-      {feed.error && <InlineMessage error>{feed.error}</InlineMessage>}
+      {feed.error ? <InlineMessage error>{feed.error}</InlineMessage> : null}
       {feed.status === "error" && <Button onPress={() => void feed.reload()}>Retry</Button>}
       <Button variant="primary" icon="paper-plane-outline" disabled={!model.ready || !selected || !body.trim() || feed.posting} onPress={() => void publish()}>
         {feed.posting ? "Posting…" : "Post"}
