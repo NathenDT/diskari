@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  csvTemplate, dollarUnits, formatUtcInput, importMarket, minuteMs, parseDraft, parseUtcInput,
+  csvTemplate, dollarUnits, formatUtcInput, importMarket, marketRange, minuteMs, paperTimes, parseDraft, parseUtcInput,
   priceUnits, runReplay, starterStrategy, strategyChanges, strategySpec, toDraft, type Market, type StrategySpec,
 } from "./index";
 
@@ -80,6 +80,22 @@ describe("historical replay", () => {
     const result = runReplay(strategy, longer, { ...options, from: timestamp(5), to: timestamp(6) });
     expect(result.trades).toHaveLength(1);
     expect(result.trades[0].time).toBe(timestamp(6));
+  });
+
+  it("matches a full replay at the last paper time when settlement is after the last quote", () => {
+    const settled: Market = {
+      ...market, closeTime: timestamp(2), settlement: { time: timestamp(3), outcome: "no" },
+      quotes: [
+        { time: timestamp(0), yesBid: 6500, yesAsk: 6700, volume: 50 },
+        { time: timestamp(1), yesBid: 6000, yesAsk: 6300, volume: 50 },
+      ],
+    };
+    const strategy = { ...spec, side: "no" as const, exit: null };
+    const times = paperTimes(settled);
+    expect(times).toEqual([timestamp(0) + 1, timestamp(1), timestamp(3)]);
+    expect(times.at(-1)).toBe(marketRange(settled).to);
+    const stepped = runReplay(strategy, settled, { from: settled.quotes[0].time, to: times.at(-1)!, cash: options.cash, fee: options.fee });
+    expect(stepped).toEqual(runReplay(strategy, settled, options));
   });
 
   it("enforces cooldown after exiting even when the entry is immediately eligible again", () => {

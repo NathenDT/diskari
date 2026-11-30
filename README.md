@@ -34,7 +34,9 @@ Restart Expo after changing the environment. The Next.js dev command binds to al
 3. Choose a synthetic market or import a quote CSV using the template in **Import CSV**. The CSV uses one market per file, with oldest-first, unique timestamps, YES bid and ask in dollars, and incremental traded volume per row. Provide a market close time in UTC. Add the settlement time and side together when available.
 4. Run a revision or compare two revisions on identical replay settings. Quotes and fills are simulated with a flat fee per contract and next-quote bid or ask prices. The simulator assumes sufficient depth at the quoted price. A position without a recorded settlement remains open and is marked at the final available bid.
 
-Bots, drafts, and saved revisions sync to your Supabase account. Recent replay summaries are stored on the device, and imported quotes last for the current session. The gallery uses fictional creators and synthetic data. Hosted bots, paper sessions, account sharing, and live order execution are outside this prototype.
+Bots, drafts, and saved revisions sync to your Supabase account. Recent replay summaries are stored on the device, and imported quotes last for the current session. The gallery uses fictional creators and synthetic data. Account sharing and live order execution are outside this prototype.
+
+Bots marked live paper-run on the synthetic markets in one worker process. Copy `apps/worker/.env.example` to `apps/worker/.env`, set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, and apply the deployments migration. Then run `pnpm dev:worker`. The worker listens on port 8080 and advances one quote per second. Railway starts that same build with `node apps/worker/dist/index.js`.
 
 ## Checks
 

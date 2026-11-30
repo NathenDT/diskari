@@ -5,11 +5,12 @@ import {
   GitFork, Play, Plus, Save, SlidersHorizontal, Sparkles, Trash2, X,
 } from "lucide-react";
 import {
-  conditionLabel, formatMoney, markets, maxConditions, operatorLabels, operators, promptExamples,
+  conditionLabel, formatMoney, markets, maxConditions, operatorLabels, operators, paperTimes, promptExamples,
   runReplay, signalInfo, signals, strategyChanges, type DraftGroup, type RuleField,
 } from "@diskari/core";
 import { defaultRange, type WorkspaceModel } from "@diskari/workspace";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { createClient } from "../utils/supabase/client";
 import { EquityChart } from "./chart";
 
 export function Assistant({ model }: { model: WorkspaceModel }) {
@@ -160,10 +161,93 @@ export function RuleEditor({ model, onSave }: { model: WorkspaceModel; onSave: (
       </label>)}
     </div>
     <div className="editor-footer">
-      <span><Clock3 size={15} /> {model.latest ? `Latest revision · Version ${model.latest.number}` : "Save a revision to use it in Replay"}</span>
+      <LivePaper model={model} />
       <button className="secondary-button" disabled={!model.ready || !model.dirty || !model.validation.success} onClick={onSave}><Save size={16} /> Save revision</button>
     </div>
   </section>;
+}
+
+type DeploymentRow = { bot_id: string; revision_number: number; market_id: string; status: "live" | "stopped" };
+type SessionRow = {
+  bot_id: string;
+  revision_number: number;
+  market_id: string;
+  quote_index: number;
+  status: "running" | "complete";
+  net_pnl: number | string;
+};
+
+export function LivePaper({ model }: { model: WorkspaceModel }) {
+  const botId = model.bot.id;
+  const latest = model.latest;
+  const [deployment, setDeployment] = useState<DeploymentRow | null>(null);
+  const [session, setSession] = useState<SessionRow | null>(null);
+  const [pending, setPending] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    const client = createClient();
+    async function load() {
+      const [{ data: deploymentRow, error: deploymentError }, { data: sessionRow, error: sessionError }] = await Promise.all([
+        client.from("bot_deployments").select("bot_id, revision_number, market_id, status").eq("bot_id", botId).maybeSingle(),
+        client.from("paper_sessions").select("bot_id, revision_number, market_id, quote_index, status, net_pnl").eq("bot_id", botId).maybeSingle(),
+      ]);
+      if (!active) return;
+      if (deploymentError || sessionError) {
+        setLoadError("Couldn’t load the live session.");
+        return;
+      }
+      setLoadError("");
+      setDeployment(deploymentRow);
+      setSession(sessionRow);
+    }
+    void load();
+    const timer = setInterval(() => void load(), 2000);
+    return () => { active = false; clearInterval(timer); };
+  }, [botId]);
+
+  async function publish(status: "live" | "stopped") {
+    if (!latest) return;
+    setPending(true);
+    setActionError("");
+    const { error: rpcError } = await createClient().rpc("set_bot_deployment", {
+      p_bot_id: botId,
+      p_revision_number: latest.number,
+      p_strategy: latest.strategy,
+      p_market_id: model.bot.suggestedMarketId,
+      p_status: status,
+    });
+    setPending(false);
+    if (rpcError) setActionError(rpcError.message);
+  }
+
+  const live = deployment?.status === "live";
+  const sameRevision = Boolean(live && latest && deployment?.revision_number === latest.number);
+  const aligned = Boolean(session && deployment && session.revision_number === deployment.revision_number && session.market_id === deployment.market_id);
+  const marketId = live ? deployment?.market_id : model.bot.suggestedMarketId;
+  const market = markets.find((item) => item.id === marketId);
+  const total = market ? paperTimes(market).length : 0;
+  const finished = Boolean(aligned && session?.status === "complete");
+  const pnl = aligned && session ? formatMoney(Number(session.net_pnl), true) : null;
+  let status = latest ? `Latest revision · Version ${latest.number}` : "Save a revision to use it in Replay";
+  if (live && market && !aligned) status = `Waiting for the worker · ${market.label} · quote 0 of ${total}`;
+  else if (live && market && finished) status = `Paper session finished · ${market.label} · ${pnl}`;
+  else if (live && market && session) status = `Live · ${market.label} · quote ${session.quote_index} of ${total} · ${pnl}`;
+  else if (deployment?.status === "stopped" && aligned && pnl && market) status = `Stopped · ${market.label} · ${pnl}`;
+
+  const canPublish = Boolean(model.ready && latest && !pending);
+
+  return <div className="live-paper">
+    <div className="live-paper-row">
+      <span>{live && <span className="live-dot" aria-hidden="true" />}<Clock3 size={15} /> {status}</span>
+      {sameRevision && finished && <button className="primary-button" type="button" disabled={!canPublish} onClick={() => void publish("live")}>Run again</button>}
+      {(!live || !sameRevision) && <button className="primary-button" type="button" disabled={!canPublish} onClick={() => void publish("live")}>Go live</button>}
+      {live && <button className="secondary-button" type="button" disabled={pending} onClick={() => void publish("stopped")}>Stop</button>}
+    </div>
+    {(actionError || loadError) && <span className="field-error">{actionError || loadError}</span>}
+  </div>;
 }
 
 export function StrategyPreview({ model, onReplay }: { model: WorkspaceModel; onReplay: () => void }) {

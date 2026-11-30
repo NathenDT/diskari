@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  marketRange, newStrategy, parseDraft, parseUtcInput, priceUnits, runReplay,
+  defaultReplay, marketRange, newStrategy, parseDraft, parseUtcInput, priceUnits, runReplay,
   strategySpec, toDraft, type CommunityExample, type Market, type Proposal, type ReplayResult, type StrategyDraft,
 } from "@diskari/core";
 import {
@@ -11,13 +11,12 @@ import {
 export { localId } from "./persistence";
 export type { Bot, Revision, RunSummary } from "./persistence";
 export { createSupabaseWorkspaceStore } from "./supabase";
+export { defaultReplay } from "@diskari/core";
 
 export type RunView = { revision: Revision; result: ReplayResult; market: Market; primary: RunSummary };
 type Feedback = { author: string; text: string };
 type ProposalState = { botId: string; base: StrategyDraft; result: Proposal };
 type ActiveRequest = { botId: string; controller: AbortController };
-
-export const defaultReplay = { cash: "1000", fee: "0.02" };
 
 export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistoryStore, accountId: string, proposalUrl: string) {
   const {
