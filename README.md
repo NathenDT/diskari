@@ -41,5 +41,8 @@ Bots, drafts, and saved revisions sync to your Supabase account. Recent replay s
 ```sh
 pnpm typecheck
 pnpm test
+pnpm test:coverage
 pnpm build
 ```
+
+Coverage includes production TypeScript in both apps and both shared packages. The CI gate requires 80% line, statement, and function coverage and 70% branch coverage. Open `coverage/index.html` after a coverage run for the file breakdown. To run just the replay and core suites, use `pnpm --filter @diskari/core test`.
