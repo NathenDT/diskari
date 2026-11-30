@@ -4,7 +4,7 @@ import "@fontsource-variable/space-grotesk";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Diskari | Strategy Builder",
+  title: { default: "diskari", template: "%s" },
   description: "Build, replay, and improve event market trading strategies.",
 };
 export const viewport: Viewport = { themeColor: "#101315", colorScheme: "dark" };

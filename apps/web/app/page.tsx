@@ -1,8 +1,11 @@
 import { Activity, ArrowRight, Compass, FlaskConical, LayoutGrid } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { isSignedIn } from "../utils/supabase/session";
 import styles from "./landing.module.css";
+
+export const metadata: Metadata = { title: "diskari" };
 
 const features = [
   { title: "Discover bots", text: "Browse bots shared in the feed and try one as your starting point.", icon: Compass },

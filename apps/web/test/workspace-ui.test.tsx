@@ -7,13 +7,13 @@ import userEvent from "@testing-library/user-event";
 import type { ComponentProps, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { accountId, savedWorkspace, starterId, workspaceServer } from "../../../test/support/workspace-server";
-import BotDetailPage from "../app/(workspace)/bots/[id]/page";
-import NewBotPage from "../app/(workspace)/bots/new/page";
-import BotsPage from "../app/(workspace)/bots/page";
-import FeedPage from "../app/(workspace)/feed/page";
+import BotDetailPage, { metadata as botMetadata } from "../app/(workspace)/bots/[id]/page";
+import NewBotPage, { metadata as newBotMetadata } from "../app/(workspace)/bots/new/page";
+import BotsPage, { metadata as botsMetadata } from "../app/(workspace)/bots/page";
+import FeedPage, { metadata as feedMetadata } from "../app/(workspace)/feed/page";
 import WorkspaceLayout from "../app/(workspace)/layout";
-import ReplayPage from "../app/(workspace)/replay/page";
-import SettingsPage from "../app/(workspace)/settings/page";
+import ReplayPage, { metadata as replayMetadata } from "../app/(workspace)/replay/page";
+import SettingsPage, { metadata as settingsMetadata } from "../app/(workspace)/settings/page";
 import { useDiskariWorkspace } from "../app/diskari";
 
 const router = vi.hoisted(() => ({
@@ -61,6 +61,15 @@ beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
 });
 afterEach(cleanup);
+
+it("uses a short document title on each workspace page", () => {
+  expect(feedMetadata.title).toBe("feed");
+  expect(botsMetadata.title).toBe("bots");
+  expect(newBotMetadata.title).toBe("new bot");
+  expect(botMetadata.title).toBe("bot");
+  expect(replayMetadata.title).toBe("replay");
+  expect(settingsMetadata.title).toBe("settings");
+});
 
 it("creates an account bot after checking rules and editing entry and exit groups", async () => {
   const server = workspaceServer();

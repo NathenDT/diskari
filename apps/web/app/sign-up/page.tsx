@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AuthForm } from "../auth/auth-form";
 import { AuthPanel } from "../auth/auth-panel";
 
-export const metadata: Metadata = { title: "Create an account | Diskari" };
+export const metadata: Metadata = { title: "sign up" };
 
 export default function SignUpPage() {
   return (
