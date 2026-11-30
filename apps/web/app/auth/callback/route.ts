@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
   if (code && isSupabaseConfigured) {
     const supabase = createClient(await cookies());
     const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) redirect("/discover");
+    if (!error) redirect("/feed");
   }
 
   redirect("/sign-in?confirmation=failed");

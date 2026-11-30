@@ -11,7 +11,7 @@ const features = [
 ];
 
 export default async function Home() {
-  if (await isSignedIn()) redirect("/discover");
+  if (await isSignedIn()) redirect("/feed");
 
   return (
     <div className={styles.landing}>

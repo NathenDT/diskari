@@ -7,7 +7,7 @@ import { SessionLoading, useSession } from "../../src/session";
 import { supabase } from "../../src/supabase";
 import { colors, Icon } from "../../src/ui";
 
-export const unstable_settings = { initialRouteName: "discover" };
+export const unstable_settings = { initialRouteName: "feed" };
 
 export default function WorkspaceLayout() {
   const { loading, session } = useSession();
@@ -28,7 +28,7 @@ function WorkspaceTabs({ accountId, client }: { accountId: string; client: NonNu
       tabBarStyle: { backgroundColor: colors.panel, borderTopColor: colors.line },
       sceneStyle: { backgroundColor: colors.bg },
     }}>
-      <Tabs.Screen name="discover" options={{ title: "Discover", tabBarIcon: ({ color }) => <Icon name="compass-outline" color={color} /> }} />
+      <Tabs.Screen name="feed" options={{ title: "Feed", tabBarIcon: ({ color }) => <Icon name="newspaper-outline" color={color} /> }} />
       <Tabs.Screen name="bots" options={{ title: "My Bots", tabBarIcon: ({ color }) => <Icon name="grid-outline" color={color} /> }} />
       <Tabs.Screen name="replay" options={{ title: "Replay", tabBarIcon: ({ color }) => <Icon name="flask-outline" color={color} /> }} />
     </Tabs>

@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Activity, ArrowDownToLine, ChevronRight, Compass, FlaskConical,
+  Activity, ArrowDownToLine, ChevronRight, FlaskConical, Newspaper,
   LayoutGrid, Plus, User,
 } from "lucide-react";
 import Link from "next/link";
@@ -24,13 +24,13 @@ const syncLabels = {
 };
 
 const pages = {
-  discover: { nav: "Discover", title: "Discover Bots", text: "Explore fictional community strategies, fork a bot, and try the feedback", icon: Compass },
+  feed: { nav: "Feed", title: "Feed", text: "Post what you want, show a bot, and try strategies from the feed", icon: Newspaper },
   bots: { nav: "My Bots", title: "My Bots", text: "Strategies saved to your account.", icon: LayoutGrid },
   replay: { nav: "Replay", title: "Historical Replay", text: "Replay a strategy or compare two revisions on the same quote history", icon: FlaskConical },
   settings: { nav: "Settings", title: "Settings", text: "Your account on this workspace", icon: User },
 } as const;
 type Page = keyof typeof pages;
-const mobilePages = ["discover", "bots", "settings"] as const;
+const mobilePages = ["feed", "bots", "settings"] as const;
 
 function accountName(email: string) {
   const name = email.split("@")[0]?.trim();
@@ -44,6 +44,7 @@ const WorkspaceContext = createContext<{
   fork: (example: CommunityExample, comment?: CommunityExample["comments"][number]) => void;
   save: () => ReturnType<ReturnType<typeof useWorkspace>["save"]>;
   createBot: () => void;
+  accountId: string;
   email: string;
 } | null>(null);
 
@@ -92,7 +93,7 @@ export function Diskari({ accountId, email, children }: { accountId: string; ema
   const model = useWorkspace(store, replayStorage, accountId, "/api/strategy-proposals", pathname === "/bots/new");
   const router = useRouter();
   const segment = useSelectedLayoutSegment();
-  const page: Page = segment === "bots" || segment === "replay" || segment === "settings" ? segment : "discover";
+  const page: Page = segment === "bots" || segment === "replay" || segment === "settings" ? segment : "feed";
   const [imports, setImports] = useState<Market[]>([]);
   const [status, setStatus] = useState<{ page: Page; message: string } | null>(null);
   const detailId = page === "bots" ? pathname.match(/^\/bots\/([^/]+)$/)?.[1] : undefined;
@@ -125,12 +126,12 @@ export function Diskari({ accountId, email, children }: { accountId: string; ema
 
   return <div className="app-shell">
     <aside className="sidebar">
-      <Link className="brand" href="/discover" aria-label="Diskari home" onNavigate={() => setStatus(null)}>
+      <Link className="brand" href="/feed" aria-label="Diskari home" onNavigate={() => setStatus(null)}>
         <span className="brand-mark"><Activity size={24} strokeWidth={2.5} /></span><span>Diskari<span className="brand-period">.</span></span>
       </Link>
       <nav className="desktop-nav" aria-label="Workspace">
-        <Link href="/discover" className={`nav-link ${page === "discover" ? "active" : ""}`} aria-current={page === "discover" ? "page" : undefined}
-          onNavigate={() => setStatus(null)}><Compass size={19} /><span>{pages.discover.nav}</span>{page === "discover" && <ChevronRight className="nav-chevron" size={15} />}</Link>
+        <Link href="/feed" className={`nav-link ${page === "feed" ? "active" : ""}`} aria-current={page === "feed" ? "page" : undefined}
+          onNavigate={() => setStatus(null)}><Newspaper size={19} /><span>{pages.feed.nav}</span>{page === "feed" && <ChevronRight className="nav-chevron" size={15} />}</Link>
       </nav>
       <div className="sidebar-bots">
         <div className="sidebar-bots-heading"><h2><Link className="sidebar-bots-link" href="/bots" aria-current={pathname === "/bots" ? "page" : undefined} onNavigate={() => setStatus(null)}>My Bots</Link></h2>
@@ -156,7 +157,7 @@ export function Diskari({ accountId, email, children }: { accountId: string; ema
             ? <button className="secondary-button" onClick={model.reloadWorkspace}>Discard unsynced edits and reload</button>
             : <button className="secondary-button" onClick={model.retrySync}>{model.ready ? "Retry sync" : "Retry loading"}</button>}
         </div> : (page === "bots" || !model.ready) && <p className="workspace-sync" role="status">{syncLabels[model.syncStatus]}</p>}
-        <WorkspaceContext.Provider value={{ model, imports, fork, save, createBot, email,
+        <WorkspaceContext.Provider value={{ model, imports, fork, save, createBot, accountId, email,
           addImport: (market) => setImports((currentImports) => [...currentImports, market]),
         }}>
           {children}
@@ -176,7 +177,7 @@ export function Diskari({ accountId, email, children }: { accountId: string; ema
 
 export function WorkspaceScreen({ page }: { page: Exclude<Page, "bots"> }) {
   const router = useRouter();
-  const { model, imports, fork, addImport, email } = useDiskariWorkspace();
+  const { model, imports, fork, addImport, accountId, email } = useDiskariWorkspace();
 
   if (page === "settings") return <section className="panel account-panel">
     <div className="panel-heading">
@@ -185,7 +186,7 @@ export function WorkspaceScreen({ page }: { page: Exclude<Page, "bots"> }) {
     </div>
     <SignOutButton className="secondary-button" disabled={model.syncStatus === "saving"} />
   </section>;
-  if (page === "discover") return <Discover onFork={fork} ready={model.ready} />;
+  if (page === "feed") return <Discover onFork={fork} ready={model.ready} bots={model.state.bots} accountId={accountId} email={email} />;
   if (!model.ready) return null;
   if (!model.bot) return <p className="notice">Create a bot before running a replay.</p>;
   return <ReplayScreen key={model.bot.id} model={model} imports={imports}
