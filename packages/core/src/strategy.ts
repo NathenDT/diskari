@@ -1,0 +1,155 @@
+import { z } from "zod";
+
+export const signals = ["midpoint", "spread", "priceChange5m", "volume5m", "minutesToClose"] as const;
+export const operators = ["lte", "gte", "lt", "gt"] as const;
+export const signalInfo = {
+  midpoint: { label: "Midpoint", unit: "¢", min: 0, max: 100 },
+  spread: { label: "Bid–ask spread", unit: "¢", min: 0, max: 100 },
+  priceChange5m: { label: "5-min price change", unit: "¢", min: -100, max: 100 },
+  volume5m: { label: "5-min volume", unit: "contracts", min: 0, max: 1_000_000_000 },
+  minutesToClose: { label: "Minutes to close", unit: "min", min: 0, max: 525_600 },
+} satisfies Record<(typeof signals)[number], { label: string; unit: string; min: number; max: number }>;
+
+export const operatorLabels = { lte: "≤", gte: "≥", lt: "<", gt: ">" } as const;
+export const maxConditions = 8;
+
+const conditionShape = z.strictObject({
+  signal: z.enum(signals),
+  operator: z.enum(operators),
+  value: z.number(),
+});
+const groupShape = z.strictObject({
+  match: z.enum(["all", "any"]),
+  conditions: z.array(conditionShape),
+});
+
+// The outline is also the provider's structured output contract. Business validation
+// below is applied again at each boundary, including after an OpenAI response.
+export const strategyShape = z.strictObject({
+  schemaVersion: z.literal(1),
+  name: z.string(),
+  description: z.string(),
+  side: z.enum(["yes", "no"]),
+  contracts: z.number(),
+  maxEntryCostCents: z.number(),
+  cooldownMinutes: z.number(),
+  entry: groupShape,
+  exit: groupShape.nullable(),
+});
+
+export const strategySpec = strategyShape.superRefine((strategy, context) => {
+  const issue = (path: (string | number)[], message: string) => context.addIssue({ code: "custom", path, message });
+  if (!strategy.name.trim() || strategy.name.length > 60) issue(["name"], "Enter a name of 1 to 60 characters.");
+  if (strategy.description.length > 280) issue(["description"], "Keep the description to 280 characters.");
+  const limits = [
+    ["contracts", 1, 10_000, "Contracts"],
+    ["maxEntryCostCents", 1, 10_000_000, "Maximum entry cost in cents"],
+    ["cooldownMinutes", 0, 10_080, "Cooldown in minutes"],
+  ] as const;
+  for (const [field, min, max, label] of limits) {
+    const value = strategy[field];
+    if (!Number.isInteger(value) || value < min || value > max) {
+      issue([field], `${label} must be a whole number from ${min} to ${max.toLocaleString("en-US")}.`);
+    }
+  }
+  for (const group of ["entry", "exit"] as const) {
+    const conditions = strategy[group]?.conditions;
+    if (!conditions) continue;
+    if (conditions.length < 1 || conditions.length > maxConditions) {
+      issue([group, "conditions"], `Add 1 to ${maxConditions} conditions.`);
+    }
+    conditions.forEach(({ signal, value }, index) => {
+      const { min, max, label, unit } = signalInfo[signal];
+      if (value < min || value > max) {
+        issue([group, "conditions", index, "value"], `${label} must be between ${min} and ${max} ${unit}.`);
+      }
+    });
+  }
+});
+
+export type StrategySpec = z.infer<typeof strategySpec>;
+export type Condition = z.infer<typeof conditionShape>;
+export type RuleGroup = z.infer<typeof groupShape>;
+export type RuleField = "entry" | "exit";
+export type StrategyDraft = Omit<StrategySpec, "contracts" | "maxEntryCostCents" | "cooldownMinutes" | RuleField> & {
+  contracts: string;
+  maxEntryCostCents: string;
+  cooldownMinutes: string;
+  entry: DraftGroup;
+  exit: DraftGroup | null;
+};
+export type DraftGroup = Omit<RuleGroup, "conditions"> & { conditions: (Omit<Condition, "value"> & { value: string })[] };
+
+export function toDraft(strategy: StrategySpec): StrategyDraft {
+  const draftGroup = (group: RuleGroup): DraftGroup => ({
+    match: group.match,
+    conditions: group.conditions.map((condition) => ({ ...condition, value: String(condition.value) })),
+  });
+  return {
+    ...strategy,
+    contracts: String(strategy.contracts),
+    maxEntryCostCents: String(strategy.maxEntryCostCents),
+    cooldownMinutes: String(strategy.cooldownMinutes),
+    entry: draftGroup(strategy.entry),
+    exit: strategy.exit ? draftGroup(strategy.exit) : null,
+  };
+}
+
+export function parseDraft(draft: StrategyDraft) {
+  const number = (value: string) => value.trim() ? Number(value) : NaN;
+  const group = (rules: DraftGroup) => ({
+    match: rules.match,
+    conditions: rules.conditions.map((condition) => ({ ...condition, value: number(condition.value) })),
+  });
+  return strategySpec.safeParse({
+    ...draft,
+    name: draft.name.trim(),
+    description: draft.description.trim(),
+    contracts: number(draft.contracts),
+    maxEntryCostCents: number(draft.maxEntryCostCents),
+    cooldownMinutes: number(draft.cooldownMinutes),
+    entry: group(draft.entry),
+    exit: draft.exit ? group(draft.exit) : null,
+  });
+}
+
+const proposalShape = z.strictObject({
+  result: z.discriminatedUnion("type", [
+    z.strictObject({ type: z.literal("proposal"), strategy: strategyShape, explanation: z.string() }),
+    z.strictObject({ type: z.literal("clarification"), question: z.string() }),
+  ]),
+});
+export const proposalOutput = proposalShape;
+
+export const proposalRequest = z.strictObject({
+  prompt: z.string().trim().min(1).max(2_000),
+  currentStrategy: strategySpec.nullable().optional(),
+  feedback: z.string().trim().min(1).max(600).optional(),
+});
+
+export type Proposal = z.infer<typeof proposalOutput>["result"];
+export type ProposalRequest = z.infer<typeof proposalRequest>;
+
+export function conditionLabel(condition: Condition | DraftGroup["conditions"][number]) {
+  const { label, unit } = signalInfo[condition.signal];
+  return `${label} ${operatorLabels[condition.operator]} ${condition.value === "" ? "—" : condition.value}${unit === "¢" ? unit : ` ${unit}`}`
+    .replace("—¢", "—");
+}
+
+export function strategyChanges(before: StrategyDraft, after: StrategySpec) {
+  const comparison = toDraft(after);
+  const describe = (group: DraftGroup | null, empty: string) => group
+    ? `Match ${group.match} · ${group.conditions.map(conditionLabel).join(" · ")}`
+    : empty;
+  const fields = [
+    { label: "Name", before: before.name, after: comparison.name },
+    { label: "Description", before: before.description, after: comparison.description },
+    { label: "Side", before: before.side.toUpperCase(), after: comparison.side.toUpperCase() },
+    { label: "Contracts per entry", before: before.contracts, after: comparison.contracts },
+    { label: "Maximum entry cost (¢)", before: before.maxEntryCostCents, after: comparison.maxEntryCostCents },
+    { label: "Re-entry cooldown (min)", before: before.cooldownMinutes, after: comparison.cooldownMinutes },
+    { label: "Entry rules", before: describe(before.entry, ""), after: describe(comparison.entry, "") },
+    { label: "Exit rules", before: describe(before.exit, "Hold to settlement"), after: describe(comparison.exit, "Hold to settlement") },
+  ];
+  return fields.filter((field) => field.before !== field.after);
+}
