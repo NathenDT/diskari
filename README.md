@@ -1,0 +1,45 @@
+# Diskari
+
+Diskari is a mobile-first prototype for defining, replaying, and revising strategies for Kalshi-style event contracts. It includes a Next.js web app and an Expo app for iOS and Android. The strategy schema, quote import, and deterministic replay engine are shared TypeScript packages.
+
+## Run locally
+
+Use Node.js 22.13 or later and pnpm 10.33.
+
+```sh
+pnpm install
+pnpm dev:web
+```
+
+Open [http://localhost:3000](http://localhost:3000). For the AI assistant, copy `apps/web/.env.example` to `apps/web/.env.local` and set `OPENAI_API_KEY`. The server defaults to `gpt-6-luna`. Set `OPENAI_MODEL` to use another OpenAI Responses model that supports Structured Outputs and low reasoning effort. Restart Next.js after changing the environment. The manual editor, sample gallery, and replay run without a key.
+
+For account access, set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in `apps/web/.env.local`. Open `/sign-up` and confirm the email address in the same browser. For a deployed app, set `AUTH_SITE_URL` to its public origin and add that origin’s `/auth/callback` to Supabase Auth’s redirect URLs. Configure [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp) in Supabase for sign-ups outside the project team.
+
+Copy `apps/mobile/.env.example` to `apps/mobile/.env.local` and set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to the same project URL and publishable key as the web app. In Supabase Auth URL Configuration, add `diskari://auth/callback` to Redirect URLs. Open the confirmation email on the device that started sign-up. A development or installed build registers the `diskari` scheme. On a local simulator, run `pnpm --filter @diskari/mobile exec expo run:ios` or `pnpm --filter @diskari/mobile exec expo run:android` to build and open the app.
+
+Run `pnpm dev:mobile` to start Expo. If testing the Expo app in a browser, add that Expo origin’s `/auth/callback` to Supabase Redirect URLs. To enable the native AI assistant, point `EXPO_PUBLIC_API_URL` at the Next.js origin.
+
+| Client | Example API origin |
+| --- | --- |
+| iOS simulator | `http://127.0.0.1:3000` |
+| Android emulator | `http://10.0.2.2:3000` |
+| Physical device on the same network | `http://192.168.1.20:3000` with the development computer's LAN address |
+
+Restart Expo after changing the environment. The Next.js dev command binds to all interfaces for this workflow. Run the prototype on a trusted local network. The AI route uses the developer's OpenAI key and is intended for local development.
+
+## Build and replay
+
+1. Edit the starter bot, create your own, or select **Use this bot** in Discover. **Use as feedback** on a sample comment opens a private fork with that comment attached to the assistant.
+2. Review the strategy's side, entry and exit conditions, contracts, cost cap, and cooldown. Applying an AI proposal edits the draft. Save a revision to make it available in Replay.
+3. Choose a synthetic market or import a quote CSV using the template in **Import CSV**. The CSV uses one market per file, with oldest-first, unique timestamps, YES bid and ask in dollars, and incremental traded volume per row. Provide a market close time in UTC. Add the settlement time and side together when available.
+4. Run a revision or compare two revisions on identical replay settings. Quotes and fills are simulated with a flat fee per contract and next-quote bid or ask prices. The simulator assumes sufficient depth at the quoted price. A position without a recorded settlement remains open and is marked at the final available bid.
+
+Bots, drafts, and saved revisions sync to your Supabase account. Recent replay summaries are stored on the device, and imported quotes last for the current session. The gallery uses fictional creators and synthetic data. Hosted bots, paper sessions, account sharing, and live order execution are outside this prototype.
+
+## Checks
+
+```sh
+pnpm typecheck
+pnpm test
+pnpm build
+```
