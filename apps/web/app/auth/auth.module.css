@@ -1,0 +1,85 @@
+.page {
+  min-height: 100dvh;
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  padding: 28px 18px;
+}
+
+.content {
+  display: grid;
+  width: min(100%, 416px);
+  gap: 22px;
+}
+
+.brand {
+  margin: 0;
+  text-decoration: none;
+}
+
+.panel {
+  display: grid;
+  gap: 25px;
+  padding: clamp(22px, 6vw, 34px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.panel h1 {
+  font: 700 36px/1.1 var(--heading);
+  letter-spacing: -1.25px;
+}
+
+.form {
+  display: grid;
+  gap: 17px;
+}
+
+.form input,
+.form button {
+  min-height: 46px;
+}
+
+.form button {
+  justify-content: space-between;
+  padding-inline: 15px;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  justify-self: start;
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.back:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.accountPrompt,
+.confirmation,
+.passwordHint {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.passwordHint { font-weight: 400; }
+
+.accountPrompt a {
+  color: var(--accent);
+}
+
+.confirmation {
+  display: grid;
+  gap: 7px;
+}
+
+.confirmation h2 {
+  color: var(--ink);
+  font: 650 20px/1.2 var(--heading);
+}
