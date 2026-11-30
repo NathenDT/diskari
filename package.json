@@ -1,0 +1,15 @@
+{
+  "name": "diskari",
+  "private": true,
+  "packageManager": "pnpm@10.33.0",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:web": "pnpm --filter @diskari/web dev",
+    "dev:mobile": "pnpm --filter @diskari/mobile dev",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test"
+  },
+  "devDependencies": { "turbo": "2.11.13" }
+}
