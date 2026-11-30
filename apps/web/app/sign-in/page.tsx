@@ -3,7 +3,7 @@ import Link from "next/link";
 import { AuthForm } from "../auth/auth-form";
 import { AuthPanel } from "../auth/auth-panel";
 
-export const metadata: Metadata = { title: "Sign in | Diskari" };
+export const metadata: Metadata = { title: "sign in" };
 
 export default async function SignInPage({ searchParams }: PageProps<"/sign-in">) {
   const { confirmation } = await searchParams;

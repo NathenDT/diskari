@@ -3,10 +3,10 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AuthPanel } from "../app/auth/auth-panel";
-import Home from "../app/page";
-import RootLayout from "../app/layout";
-import SignInPage from "../app/sign-in/page";
-import SignUpPage from "../app/sign-up/page";
+import Home, { metadata as homeMetadata } from "../app/page";
+import RootLayout, { metadata as rootMetadata } from "../app/layout";
+import SignInPage, { metadata as signInMetadata } from "../app/sign-in/page";
+import SignUpPage, { metadata as signUpMetadata } from "../app/sign-up/page";
 import { SignOutButton } from "../app/sign-out-button";
 import { deferred } from "../../../test/support/deferred";
 
@@ -21,6 +21,13 @@ beforeEach(() => {
   mocks.signedIn = false;
 });
 afterEach(cleanup);
+
+it("uses a short document title on each public page", () => {
+  expect(rootMetadata.title).toEqual({ default: "diskari", template: "%s" });
+  expect(homeMetadata.title).toBe("diskari");
+  expect(signInMetadata.title).toBe("sign in");
+  expect(signUpMetadata.title).toBe("sign up");
+});
 
 it("advertises the app and forwards signed-in visitors to their feed", async () => {
   const home = await Home();
