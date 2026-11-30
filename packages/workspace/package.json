@@ -1,0 +1,10 @@
+{
+  "name": "@diskari/workspace",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": { "typecheck": "tsc" },
+  "dependencies": { "@diskari/core": "workspace:*", "@supabase/supabase-js": "^2.119.2", "react": "19.3.0" },
+  "devDependencies": { "@types/react": "~19.3.0", "typescript": "6.0.3" }
+}
