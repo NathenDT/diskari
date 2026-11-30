@@ -96,7 +96,7 @@ export function ReplayScreen({ model, imports, addImport, editBot }: {
 }) {
   const { bot } = model;
   const availableMarkets = [...markets, ...imports];
-  const [marketId, setMarketId] = useState(bot.suggestedMarketId);
+  const [marketId, setMarketId] = useState(bot?.suggestedMarketId ?? markets[0].id);
   const market = availableMarkets.find((item) => item.id === marketId) ?? markets[0];
   const initialRange = marketRange(market);
   const [from, setFrom] = useState(formatUtcInput(initialRange.from));
@@ -108,6 +108,7 @@ export function ReplayScreen({ model, imports, addImport, editBot }: {
   const [showImport, setShowImport] = useState(false);
   const [results, setResults] = useState<RunView[]>([]);
   const [error, setError] = useState("");
+  if (!bot) return <p className="notice">Create a bot before running a replay.</p>;
 
   function selectMarket(item: Market) {
     const range = marketRange(item);

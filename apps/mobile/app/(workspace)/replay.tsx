@@ -122,7 +122,7 @@ function Replay() {
   const router = useRouter();
   const { bot } = model;
   const available = [...markets, ...imports];
-  const [marketId, setMarketId] = useState(bot.suggestedMarketId);
+  const [marketId, setMarketId] = useState(bot?.suggestedMarketId ?? markets[0].id);
   const market = available.find((item) => item.id === marketId) ?? markets[0];
   const range = marketRange(market);
   const [from, setFrom] = useState(formatUtcInput(range.from));
@@ -134,6 +134,7 @@ function Replay() {
   const [showImport, setShowImport] = useState(false);
   const [results, setResults] = useState<RunView[]>([]);
   const [error, setError] = useState("");
+  if (!bot) return null;
 
   function selectMarket(next: Market) {
     const selectedRange = marketRange(next);
@@ -199,6 +200,9 @@ export default function ReplayScreen() {
   const { opened } = useLocalSearchParams<{ opened?: string }>();
   if (!model.ready) return <Page title="Historical Replay" subtitle="Test a strategy or compare two revisions on the same quotes">
     <WorkspaceSync />
+  </Page>;
+  if (!model.bot) return <Page title="Historical Replay" subtitle="Test a strategy or compare two revisions on the same quotes">
+    <Label muted>Create a bot before running a replay.</Label>
   </Page>;
   return <Replay key={`${model.bot.id}:${opened ?? ""}`} />;
 }
