@@ -6,8 +6,17 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
+    "icon": "./assets/icon.png",
     "ios": { "bundleIdentifier": "com.diskari.app" },
-    "android": { "package": "com.diskari.app" },
+    "android": {
+      "package": "com.diskari.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "monochromeImage": "./assets/monochrome-icon.png",
+        "backgroundColor": "#68E7B8"
+      }
+    },
+    "web": { "favicon": "./assets/favicon.png" },
     "plugins": ["expo-router"]
   }
 }
