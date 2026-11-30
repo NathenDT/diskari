@@ -13,7 +13,7 @@ export default function RootLayout() {
 function RootStack() {
   const { session, loading } = useSession();
   return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
-    <Stack.Protected guard={loading || !session} redirectTo="/discover">
+    <Stack.Protected guard={loading || !session} redirectTo="/feed">
       <Stack.Screen name="index" />
       <Stack.Screen name="sign-up" />
       <Stack.Screen name="sign-in" />

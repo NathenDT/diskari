@@ -11,7 +11,7 @@ export async function AuthPanel({ title, children, accountPrompt }: {
   children: ReactNode;
   accountPrompt: ReactNode;
 }) {
-  if (await isSignedIn()) redirect("/discover");
+  if (await isSignedIn()) redirect("/feed");
 
   return (
     <main className={styles.page}>

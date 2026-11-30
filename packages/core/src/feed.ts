@@ -1,0 +1,76 @@
+import { z } from "zod";
+import type { CommunityExample } from "./fixtures";
+import { strategySpec } from "./strategy";
+
+export const feedBodyMax = 500;
+export const feedCommentBodyMax = 300;
+
+export const feedPostInput = z.strictObject({
+  authorName: z.string().trim().min(1).max(40),
+  body: z.string().trim().min(1).max(feedBodyMax),
+  marketId: z.string().trim().min(1).max(80),
+  strategy: strategySpec,
+});
+
+export const feedPost = feedPostInput.extend({
+  id: z.uuid(),
+  userId: z.uuid(),
+  createdAt: z.string().min(1),
+  repostOf: z.uuid().nullable().default(null),
+  originalAuthorName: z.string().trim().min(1).max(40).nullable().default(null),
+}).superRefine((post, context) => {
+  if ((post.repostOf === null) !== (post.originalAuthorName === null)) {
+    context.addIssue({ code: "custom", message: "A repost needs the original author.", path: ["repostOf"] });
+  }
+});
+
+export const feedCommentInput = z.strictObject({
+  postId: z.uuid(),
+  authorName: z.string().trim().min(1).max(40),
+  body: z.string().trim().min(1).max(feedCommentBodyMax),
+});
+
+export const feedComment = feedCommentInput.extend({
+  id: z.uuid(),
+  userId: z.uuid(),
+  createdAt: z.string().min(1),
+});
+
+export type FeedPostInput = z.infer<typeof feedPostInput>;
+export type FeedPost = z.infer<typeof feedPost>;
+export type FeedCommentInput = z.infer<typeof feedCommentInput>;
+export type FeedComment = z.infer<typeof feedComment>;
+
+export function feedSourceId(post: { id: string; repostOf: string | null }) {
+  return post.repostOf ?? post.id;
+}
+
+export function authorNameFromEmail(email: string) {
+  const local = email.split("@")[0]?.trim().slice(0, 40) ?? "";
+  return local || "member";
+}
+
+export function exampleFromPost(post: FeedPost): CommunityExample {
+  return {
+    id: post.id,
+    creator: post.originalAuthorName ?? post.authorName,
+    category: "Feed",
+    marketId: post.marketId,
+    strategy: post.strategy,
+    comments: [],
+  };
+}
+
+export function formatFeedTime(createdAt: string, now = Date.now()) {
+  const time = Date.parse(createdAt);
+  if (!Number.isFinite(time)) return "";
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  const elapsed = now - time;
+  if (elapsed < minute) return "now";
+  if (elapsed < hour) return `${Math.floor(elapsed / minute)}m`;
+  if (elapsed < day) return `${Math.floor(elapsed / hour)}h`;
+  if (elapsed < 7 * day) return `${Math.floor(elapsed / day)}d`;
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(time));
+}
