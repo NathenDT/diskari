@@ -5,7 +5,7 @@ import { isSignedIn } from "../utils/supabase/session";
 import styles from "./landing.module.css";
 
 const features = [
-  { title: "Discover bots", text: "Browse sample strategies and try a community bot as your starting point.", icon: Compass },
+  { title: "Discover bots", text: "Browse bots shared in the feed and try one as your starting point.", icon: Compass },
   { title: "Build your own", text: "Choose when your bot enters and exits a trade, then save and refine your rules.", icon: LayoutGrid },
   { title: "Replay a strategy", text: "Test a bot on quote history and compare how two revisions would have performed.", icon: FlaskConical },
 ];

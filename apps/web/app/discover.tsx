@@ -1,16 +1,16 @@
 "use client";
 
-import { ArrowLeft, GitFork, Heart, MessageSquare, Repeat2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { ArrowLeft, ArrowUpRight, GitFork, Heart, MessageCircle, Repeat2, Send, SlidersHorizontal, Trash2 } from "lucide-react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import {
-  authorNameFromEmail, centUnits, conditionLabel, exampleFromPost, examples, feedBodyMax, feedCommentBodyMax, feedSourceId,
-  formatFeedTime, formatMoney, type CommunityExample, type StrategySpec,
+  authorNameFromEmail, centUnits, conditionLabel, exampleFromPost, feedBodyMax, feedCommentBodyMax, feedSourceId,
+  formatFeedTime, formatMoney, type CommunityExample, type FeedComment, type StrategySpec,
 } from "@diskari/core";
-import { savedBotSnapshots, useFeed, type Bot, type FeedEntry } from "@diskari/workspace";
+import { savedBotSnapshots, useDemoDiscussion, useFeed, type Bot, type FeedEntry } from "@diskari/workspace";
 import { createClient } from "../utils/supabase/client";
 
 export function Discover({ onFork, ready, bots, accountId, email }: {
-  onFork: (example: CommunityExample, comment?: CommunityExample["comments"][number]) => void;
+  onFork: (example: CommunityExample) => void;
   ready: boolean;
   bots: Bot[];
   accountId: string;
@@ -21,15 +21,23 @@ export function Discover({ onFork, ready, bots, accountId, email }: {
   const saved = useMemo(() => savedBotSnapshots(bots), [bots]);
   const [body, setBody] = useState("");
   const [botId, setBotId] = useState("");
-  const [open, setOpen] = useState<{ kind: "post" | "sample"; id: string } | null>(null);
+  const [openPostId, setOpenPostId] = useState<string | null>(null);
+  const feedScroll = useRef(0);
   const author = authorNameFromEmail(email);
+  const demo = useDemoDiscussion(accountId, author);
   const selected = saved.find((bot) => bot.id === botId) ?? saved[0];
-  const openedPost = open?.kind === "post" ? feed.posts.find((post) => post.id === open.id) : undefined;
-  const openedSample = open?.kind === "sample" ? examples.find((example) => example.id === open.id) : undefined;
+  const openedPost = openPostId === demo.post?.id ? demo.post : feed.posts.find((post) => post.id === openPostId);
 
-  useEffect(() => {
-    if (!saved.some((bot) => bot.id === botId)) setBotId(saved[0]?.id ?? "");
-  }, [saved, botId]);
+  function openPost(id: string) {
+    feedScroll.current = window.scrollY;
+    setOpenPostId(id);
+    window.scrollTo(0, 0);
+  }
+
+  function closePost() {
+    setOpenPostId(null);
+    requestAnimationFrame(() => window.scrollTo(0, feedScroll.current));
+  }
 
   async function publish(event: FormEvent) {
     event.preventDefault();
@@ -43,135 +51,87 @@ export function Discover({ onFork, ready, bots, accountId, email }: {
     if (posted) setBody("");
   }
 
-  if (openedPost) return <div className="feed">
-    <PostDetail post={openedPost} accountId={accountId} authorName={author} ready={ready}
-      onBack={() => setOpen(null)} onFork={() => onFork(exampleFromPost(openedPost))}
-      onDelete={() => { void feed.remove(openedPost.id); setOpen(null); }}
-      onLike={() => void feed.like(feedSourceId(openedPost))} onRepost={() => void feed.repost(openedPost, author)}
-      onComment={(text) => feed.comment(feedSourceId(openedPost), author, text)}
-      onDeleteComment={(commentId) => void feed.removeComment(feedSourceId(openedPost), commentId)} />
-  </div>;
-
-  if (openedSample) return <div className="feed">
-    <SampleDetail example={openedSample} ready={ready} onBack={() => setOpen(null)} onFork={onFork} />
-  </div>;
+  function renderPost(post: FeedEntry, open = false) {
+    const sourceId = feedSourceId(post);
+    const isDemo = post.id === demo.post?.id;
+    return <PostCard key={post.id} post={post} accountId={accountId} authorName={author} open={open} demo={isDemo}
+      onOpen={() => openPost(post.id)} onBack={closePost} ready={ready}
+      onFork={isDemo ? undefined : () => onFork(exampleFromPost(post))}
+      onDelete={post.userId === accountId ? () => { void feed.remove(post.id); if (open) closePost(); } : undefined}
+      onLike={isDemo ? demo.like : () => void feed.like(sourceId)}
+      onRepost={isDemo ? undefined : () => void feed.repost(post, author)}
+      onComment={isDemo ? demo.comment : (value) => feed.comment(sourceId, author, value)}
+      onDeleteComment={isDemo ? demo.removeComment : (id) => void feed.removeComment(sourceId, id)} />;
+  }
 
   return <div className="feed">
-    <form className="feed-composer" onSubmit={publish}>
-      <div className="feed-composer-row">
-        <Avatar name={author} />
-        <label className="feed-caption">
-          <span className="sr-only">What do you want to say?</span>
-          <textarea value={body} maxLength={feedBodyMax} placeholder="Say what you want"
-            onChange={(event) => setBody(event.target.value)} />
-        </label>
-      </div>
-      <div className="feed-composer-actions">
-        {saved.length > 0 ? <label className="feed-bot-picker">
-          <span>Bot to show</span>
-          <select value={selected?.id ?? ""} onChange={(event) => setBotId(event.target.value)} disabled={!ready}>
-            {saved.map((bot) => <option key={bot.id} value={bot.id}>{bot.name}</option>)}
-          </select>
-        </label> : <p>Save a bot on My Bots before you can show one here.</p>}
-        <button className="primary-button" type="submit" disabled={!ready || !selected || !body.trim() || feed.posting}>
-          {feed.posting ? "Posting…" : "Post"}
-        </button>
-      </div>
-      {feed.error && <p className="notice error" role="alert">{feed.error}</p>}
+    {feed.error && <div className="feed-error">
+      <p className="notice error" role="alert">{feed.error}</p>
       {feed.status === "error" && <button className="secondary-button" type="button" onClick={() => void feed.reload()}>Retry</button>}
-    </form>
+    </div>}
+    {openedPost ? renderPost(openedPost, true) : <>
+      <form className="feed-composer" onSubmit={publish}>
+        <div className="feed-composer-row">
+          <Avatar name={author} />
+          <div className="feed-caption">
+            <label htmlFor="feed-caption">Share a bot</label>
+            <textarea id="feed-caption" value={body} maxLength={feedBodyMax} placeholder="What are you testing?"
+              onChange={(event) => setBody(event.target.value)} />
+          </div>
+        </div>
+        <div className="feed-composer-actions">
+          {saved.length > 0 ? <label className="feed-bot-picker">
+            <SlidersHorizontal size={16} aria-hidden="true" />
+            <span>Bot</span>
+            <select value={selected?.id ?? ""} onChange={(event) => setBotId(event.target.value)} disabled={!ready}>
+              {saved.map((bot) => <option key={bot.id} value={bot.id}>{bot.name}</option>)}
+            </select>
+          </label> : <p>Save a bot in My Bots to share it here</p>}
+          <button className="primary-button" type="submit" disabled={!ready || !selected || !body.trim() || feed.posting}>
+            <Send size={16} aria-hidden="true" /> {feed.posting ? "Posting…" : "Post"}
+          </button>
+        </div>
+      </form>
 
-    {feed.status === "loading" && <p className="feed-status" role="status">Loading the feed…</p>}
-    <div className="feed-list">
-      {feed.posts.map((post) => <FeedItem key={post.id} post={post} accountId={accountId} ready={ready}
-        onOpen={() => setOpen({ kind: "post", id: post.id })}
-        onFork={() => onFork(exampleFromPost(post))} onDelete={() => void feed.remove(post.id)}
-        onLike={() => void feed.like(feedSourceId(post))} onRepost={() => void feed.repost(post, author)} />)}
-    </div>
-
-    <h2 className="feed-section">Sample strategies</h2>
-    <div className="feed-list">
-      {examples.map((example) => <SampleItem key={example.id} example={example} ready={ready}
-        onOpen={() => setOpen({ kind: "sample", id: example.id })} onFork={() => onFork(example)} />)}
-    </div>
+      <section className="feed-timeline" aria-labelledby="feed-timeline-heading">
+        <h2 id="feed-timeline-heading">Discussions</h2>
+        {feed.status === "loading" && <p className="feed-status" role="status">Loading discussions…</p>}
+        {feed.status === "ready" && feed.posts.length === 0 && <p className="feed-status">No community posts yet</p>}
+        {feed.posts.map((post) => renderPost(post))}
+        {demo.post && renderPost(demo.post)}
+      </section>
+    </>}
   </div>;
 }
 
 function Avatar({ name }: { name: string }) {
-  return <span className="feed-avatar" aria-hidden="true">{(name.trim().slice(0, 1) || "?").toUpperCase()}</span>;
+  const initials = name.trim().split(/[._\-\s]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("");
+  return <span className="feed-avatar" aria-hidden="true">{(initials || "?").toUpperCase()}</span>;
 }
 
-function stopRowClick(event: MouseEvent) {
-  event.stopPropagation();
-}
-
-function FeedItem({ post, accountId, ready, onOpen, onFork, onDelete, onLike, onRepost }: {
-  post: FeedEntry;
-  accountId: string;
-  ready: boolean;
-  onOpen: () => void;
-  onFork: () => void;
-  onDelete: () => void;
-  onLike: () => void;
-  onRepost: () => void;
-}) {
-  const author = post.originalAuthorName ?? post.authorName;
-  return <article className="feed-post" onClick={onOpen}>
-    <Avatar name={post.repostOf ? post.authorName : author} />
-    <div>
-      {post.repostOf && <p className="feed-repost-label"><Repeat2 size={14} /> {post.authorName} reposted</p>}
-      <header className="feed-meta">
-        <strong>{author}</strong>
-        <span>@{author}</span>
-        <time dateTime={post.createdAt}>· {formatFeedTime(post.createdAt)}</time>
-        {post.userId === accountId && <button className="text-button feed-delete" type="button" onClick={(event) => { stopRowClick(event); onDelete(); }}>{post.repostOf ? "Undo" : "Delete"}</button>}
-      </header>
-      <p className="feed-body">{post.body}</p>
-      <BotCard strategy={post.strategy} ready={ready} onFork={onFork} />
-      <Actions commentCount={post.comments.length} likeCount={post.likeCount} liked={post.liked}
-        repostCount={post.repostCount} reposted={post.reposted} onComment={onOpen} onLike={onLike} onRepost={onRepost} />
-    </div>
-  </article>;
-}
-
-function SampleItem({ example, ready, onOpen, onFork }: {
-  example: CommunityExample;
-  ready: boolean;
-  onOpen: () => void;
-  onFork: () => void;
-}) {
-  return <article className="feed-post" onClick={onOpen}>
-    <Avatar name={example.creator} />
-    <div>
-      <header className="feed-meta">
-        <strong>{example.creator}</strong>
-        <span>@{example.creator}</span>
-        <span>· {example.category}</span>
-      </header>
-      <p className="feed-body">{example.strategy.description}</p>
-      <BotCard strategy={example.strategy} ready={ready} onFork={onFork} hideDescription />
-      <Actions commentCount={example.comments.length} onComment={onOpen} />
-    </div>
-  </article>;
-}
-
-function PostDetail({ post, accountId, authorName, ready, onBack, onFork, onDelete, onLike, onRepost, onComment, onDeleteComment }: {
+function PostCard({ post, accountId, authorName, open, demo, ready, onOpen, onBack, onFork, onDelete, onLike, onRepost, onComment, onDeleteComment }: {
   post: FeedEntry;
   accountId: string;
   authorName: string;
+  open: boolean;
+  demo: boolean;
   ready: boolean;
+  onOpen: () => void;
   onBack: () => void;
-  onFork: () => void;
-  onDelete: () => void;
+  onFork?: () => void;
+  onDelete?: () => void;
   onLike: () => void;
-  onRepost: () => void;
+  onRepost?: () => void;
   onComment: (body: string) => Promise<boolean>;
-  onDeleteComment: (commentId: string) => void;
+  onDeleteComment: (id: string) => void;
 }) {
-  const reply = useRef<HTMLInputElement>(null);
+  const reply = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const author = post.originalAuthorName ?? post.authorName;
+  const comments = open ? post.comments : post.comments.slice(0, 2);
+  const commentCount = post.comments.length;
+  const commentsLabel = `${commentCount} ${commentCount === 1 ? "reply" : "replies"}`;
 
   async function sendComment(event: FormEvent) {
     event.preventDefault();
@@ -182,123 +142,87 @@ function PostDetail({ post, accountId, authorName, ready, onBack, onFork, onDele
     if (saved) setDraft("");
   }
 
-  return <div className="feed-detail">
-    <button className="feed-back" type="button" onClick={onBack}><ArrowLeft size={18} /> Post</button>
-    <article className="feed-post feed-post-open">
-      <Avatar name={author} />
-      <div>
-        {post.repostOf && <p className="feed-repost-label"><Repeat2 size={14} /> {post.authorName} reposted</p>}
-        <header className="feed-meta">
+  return <article className="feed-post">
+    {open && <button className="feed-back" type="button" onClick={onBack}><ArrowLeft size={16} /> Back to discussions</button>}
+    <div className="feed-post-content">
+      {demo && <p className="feed-demo-label">Demo discussion <span>·</span> Fictional conversation</p>}
+      {post.repostOf && <p className="feed-repost-label"><Repeat2 size={16} /> {post.authorName} reposted</p>}
+      <header className="feed-post-header">
+        <Avatar name={author} />
+        <div className="feed-meta">
           <strong>{author}</strong>
-          {post.userId === accountId && <button className="text-button feed-delete" type="button" onClick={onDelete}>{post.repostOf ? "Undo" : "Delete"}</button>}
-        </header>
-        <span className="feed-handle">@{author}</span>
-      </div>
-    </article>
-    <p className="feed-detail-body">{post.body}</p>
-    <BotCard strategy={post.strategy} ready={ready} onFork={onFork} />
-    <p className="feed-detail-time"><time dateTime={post.createdAt}>{formatFeedTime(post.createdAt)}</time></p>
-    <Actions commentCount={post.comments.length} likeCount={post.likeCount} liked={post.liked}
-      repostCount={post.repostCount} reposted={post.reposted} onComment={() => reply.current?.focus()} onLike={onLike} onRepost={onRepost} />
-    <form className="feed-reply" onSubmit={sendComment}>
-      <Avatar name={authorName} />
-      <label>
-        <span className="sr-only">Post your comment</span>
-        <input ref={reply} value={draft} maxLength={feedCommentBodyMax} placeholder="Post your comment" onChange={(event) => setDraft(event.target.value)} />
-      </label>
-      <button className="primary-button" type="submit" disabled={!draft.trim() || sending}>{sending ? "Sending…" : "Reply"}</button>
-    </form>
-    <div className="feed-thread">
-      {post.comments.length === 0 && <p className="feed-empty">No comments yet.</p>}
-      {post.comments.map((comment) => <article className="feed-comment" key={comment.id}>
-        <Avatar name={comment.authorName} />
-        <div>
-          <header className="feed-meta">
-            <strong>{comment.authorName}</strong>
-            <span>@{comment.authorName}</span>
-            <time dateTime={comment.createdAt}>· {formatFeedTime(comment.createdAt)}</time>
-            {comment.userId === accountId && <button className="text-button feed-delete" type="button" onClick={() => onDeleteComment(comment.id)}>Delete</button>}
-          </header>
-          <p>{comment.body}</p>
+          <time dateTime={post.createdAt}>{formatFeedTime(post.createdAt)}</time>
         </div>
-      </article>)}
+        {onDelete && <button className="feed-icon-button" type="button" aria-label={post.repostOf ? "Undo repost" : "Delete post"} onClick={onDelete}>
+          <Trash2 size={16} aria-hidden="true" />
+        </button>}
+      </header>
+      <p className="feed-body">{post.body}</p>
+      <BotCard strategy={post.strategy} ready={ready} onFork={onFork} />
+      <div className="feed-actions">
+        <button className="feed-action" type="button" onClick={open ? () => reply.current?.focus() : onOpen}>
+          <MessageCircle size={16} aria-hidden="true" /> {commentCount ? commentsLabel : "Reply"}
+        </button>
+        <button className="feed-action" type="button" aria-pressed={post.liked} onClick={onLike}>
+          <Heart size={16} aria-hidden="true" fill={post.liked ? "currentColor" : "none"} />
+          {post.likeCount ? `${post.likeCount} ${post.likeCount === 1 ? "like" : "likes"}` : "Like"}
+        </button>
+        {onRepost && <button className="feed-action" type="button" aria-pressed={post.reposted} onClick={onRepost}>
+          <Repeat2 size={16} aria-hidden="true" /> {post.repostCount ? `${post.repostCount} ${post.repostCount === 1 ? "repost" : "reposts"}` : "Repost"}
+        </button>}
+      </div>
+    </div>
+    {(open || comments.length > 0) && <div className="feed-thread">
+      {open && <h2 className="feed-thread-heading">{commentCount ? commentsLabel : "Replies"}</h2>}
+      {comments.map((comment) => <Reply key={comment.id} comment={comment}
+        onDelete={open && comment.userId === accountId ? () => onDeleteComment(comment.id) : undefined} />)}
+      {open ? <form className="feed-reply" onSubmit={sendComment}>
+        <Avatar name={authorName} />
+        <label>
+          <span className="sr-only">Write a reply</span>
+          <textarea ref={reply} rows={2} value={draft} maxLength={feedCommentBodyMax}
+            placeholder={demo ? "Write a practice reply" : "Write a reply"} onChange={(event) => setDraft(event.target.value)} />
+        </label>
+        <button className="primary-button" type="submit" disabled={!draft.trim() || sending}>{sending ? "Sending…" : "Reply"}</button>
+      </form> : <button className="feed-open-thread" type="button" onClick={onOpen}>
+        {commentCount > comments.length ? `View all ${commentCount} replies` : "Open discussion"} <ArrowUpRight size={16} aria-hidden="true" />
+      </button>}
+    </div>}
+  </article>;
+}
+
+function Reply({ comment, onDelete }: { comment: FeedComment; onDelete?: () => void }) {
+  return <div className="feed-comment">
+    <Avatar name={comment.authorName} />
+    <div>
+      <header className="feed-comment-meta">
+        <strong>{comment.authorName}</strong>
+        <time dateTime={comment.createdAt}>{formatFeedTime(comment.createdAt)}</time>
+        {onDelete && <button className="feed-icon-button" type="button" aria-label="Delete reply" onClick={onDelete}>
+          <Trash2 size={16} aria-hidden="true" />
+        </button>}
+      </header>
+      <p>{comment.body}</p>
     </div>
   </div>;
 }
 
-function SampleDetail({ example, ready, onBack, onFork }: {
-  example: CommunityExample;
-  ready: boolean;
-  onBack: () => void;
-  onFork: (example: CommunityExample, comment?: CommunityExample["comments"][number]) => void;
-}) {
-  return <div className="feed-detail">
-    <button className="feed-back" type="button" onClick={onBack}><ArrowLeft size={18} /> Post</button>
-    <article className="feed-post feed-post-open">
-      <Avatar name={example.creator} />
-      <div>
-        <header className="feed-meta"><strong>{example.creator}</strong></header>
-        <span className="feed-handle">@{example.creator}</span>
-      </div>
-    </article>
-    <p className="feed-detail-body">{example.strategy.description}</p>
-    <BotCard strategy={example.strategy} ready={ready} onFork={() => onFork(example)} hideDescription />
-    <p className="feed-detail-time">{example.category}</p>
-    <div className="feed-thread">
-      <h2 className="feed-thread-title">Comments</h2>
-      {example.comments.map((comment) => <article className="feed-comment" key={comment.id}>
-        <Avatar name={comment.author} />
-        <div>
-          <header className="feed-meta"><strong>{comment.author}</strong><span>@{comment.author}</span></header>
-          <p>{comment.text}</p>
-          <button className="text-button" type="button" disabled={!ready} onClick={() => onFork(example, comment)}>Use this comment</button>
-        </div>
-      </article>)}
-    </div>
-  </div>;
-}
-
-function Actions({ commentCount, likeCount = 0, liked = false, repostCount = 0, reposted = false, onComment, onLike, onRepost }: {
-  commentCount: number;
-  likeCount?: number;
-  liked?: boolean;
-  repostCount?: number;
-  reposted?: boolean;
-  onComment: () => void;
-  onLike?: () => void;
-  onRepost?: () => void;
-}) {
-  return <div className="feed-actions" onClick={stopRowClick}>
-    <button className="feed-action comment" type="button" aria-label={countLabel("Comment", commentCount)} onClick={onComment}>
-      <MessageSquare size={18} />{commentCount > 0 && <span>{commentCount}</span>}
-    </button>
-    {onRepost && <button className="feed-action repost" type="button" aria-pressed={reposted} aria-label={countLabel("Repost", repostCount)} onClick={onRepost}>
-      <Repeat2 size={18} />{repostCount > 0 && <span>{repostCount}</span>}
-    </button>}
-    {onLike && <button className="feed-action like" type="button" aria-pressed={liked} aria-label={countLabel("Like", likeCount)} onClick={onLike}>
-      <Heart size={18} fill={liked ? "currentColor" : "none"} />{likeCount > 0 && <span>{likeCount}</span>}
-    </button>}
-  </div>;
-}
-
-function countLabel(name: string, count: number) {
-  return count > 0 ? `${name}, ${count}` : name;
-}
-
-function BotCard({ strategy, ready, onFork, hideDescription = false }: {
-  strategy: StrategySpec;
-  ready: boolean;
-  onFork: () => void;
-  hideDescription?: boolean;
-}) {
-  return <div className="feed-bot" onClick={stopRowClick}>
+function BotCard({ strategy, ready, onFork }: { strategy: StrategySpec; ready: boolean; onFork?: () => void }) {
+  return <div className="feed-bot">
     <div className="feed-bot-title">
+      <span className="feed-bot-icon"><SlidersHorizontal size={16} aria-hidden="true" /></span>
       <strong>{strategy.name}</strong>
-      <span className={`side-tag ${strategy.side}`}><span />{strategy.side.toUpperCase()}</span>
+      <span className={`side-tag ${strategy.side}`}><span />{strategy.side === "yes" ? "Yes" : "No"}</span>
     </div>
-    {!hideDescription && strategy.description && <p>{strategy.description}</p>}
-    <ul>{strategy.entry.conditions.map((condition, index) => <li key={index}>{conditionLabel(condition)}</li>)}</ul>
-    <p className="feed-bot-meta">{strategy.contracts} contracts per entry · {formatMoney(strategy.maxEntryCostCents * centUnits)} cost cap</p>
-    <button className="secondary-button" type="button" disabled={!ready} onClick={onFork}><GitFork size={16} /> Use this bot</button>
+    {strategy.description && <p>{strategy.description}</p>}
+    <ul aria-label="Entry conditions">
+      {strategy.entry.conditions.map((condition, index) => <li key={index}>{conditionLabel(condition)}</li>)}
+    </ul>
+    <div className="feed-bot-footer">
+      <p>{strategy.contracts} contracts · {formatMoney(strategy.maxEntryCostCents * centUnits)} cap</p>
+      {onFork && <button className="secondary-button" type="button" disabled={!ready} onClick={onFork}>
+        <GitFork size={16} aria-hidden="true" /> Use this bot
+      </button>}
+    </div>
   </div>;
 }

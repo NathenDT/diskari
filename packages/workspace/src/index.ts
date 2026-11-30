@@ -12,6 +12,7 @@ export { localId } from "./persistence";
 export type { Bot, Revision, RunSummary } from "./persistence";
 export { createSupabaseWorkspaceStore, type FeedEntry } from "./supabase";
 export { savedBotSnapshots, useFeed } from "./feed";
+export { useDemoDiscussion } from "./demo-discussion";
 
 export type RunView = { revision: Revision; result: ReplayResult; market: Market; primary: RunSummary };
 type Feedback = { author: string; text: string };

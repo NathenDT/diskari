@@ -24,7 +24,7 @@ const syncLabels = {
 };
 
 const pages = {
-  feed: { nav: "Feed", title: "Feed", text: "Post what you want, show a bot, and try strategies from the feed", icon: Newspaper },
+  feed: { nav: "Feed", title: "Feed", text: "Share a strategy and compare replay notes", icon: Newspaper },
   bots: { nav: "My Bots", title: "My Bots", text: "Strategies saved to your account.", icon: LayoutGrid },
   replay: { nav: "Replay", title: "Historical Replay", text: "Replay a strategy or compare two revisions on the same quote history", icon: FlaskConical },
   settings: { nav: "Settings", title: "Settings", text: "Your account on this workspace", icon: User },
@@ -41,7 +41,7 @@ const WorkspaceContext = createContext<{
   model: ReturnType<typeof useWorkspace>;
   imports: Market[];
   addImport: (market: Market) => void;
-  fork: (example: CommunityExample, comment?: CommunityExample["comments"][number]) => void;
+  fork: (example: CommunityExample) => void;
   save: () => ReturnType<ReturnType<typeof useWorkspace>["save"]>;
   createBot: () => void;
   accountId: string;
@@ -104,10 +104,10 @@ export function Diskari({ accountId, email, children }: { accountId: string; ema
     : detailId ? { title: "Bot", text: "This bot is not in your account." }
     : pages.bots;
 
-  function fork(example: CommunityExample, comment?: CommunityExample["comments"][number]) {
+  function fork(example: CommunityExample) {
     if (!model.ready) return;
-    const created = model.fork(example, comment ?? null);
-    setStatus({ page: "bots", message: comment ? "Feedback added to your private fork." : "Private fork created." });
+    const created = model.fork(example);
+    setStatus({ page: "bots", message: "Private fork created." });
     router.push(`/bots/${created.id}`);
   }
 
@@ -146,7 +146,7 @@ export function Diskari({ accountId, email, children }: { accountId: string; ema
     </aside>
 
     <div className="app-main">
-      <main className="main-content" id="main">
+      <main className={page === "feed" ? "main-content feed-main" : "main-content"} id="main">
         <div className="screen-heading"><div><h1>{current.title}</h1><p>{current.text}</p></div>
           {page === "replay" && <span className="heading-detail"><ArrowDownToLine size={15} /> Quote history</span>}
         </div>
