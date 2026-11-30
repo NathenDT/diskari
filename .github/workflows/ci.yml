@@ -64,6 +64,7 @@ jobs:
           path: |
             apps/web/.next
             !apps/web/.next/cache
+          include-hidden-files: true
           retention-days: 14
           if-no-files-found: error
 
