@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
-import { requireWorkspaceSession } from "../../utils/supabase/session";
+import { requireWorkspaceAccount } from "../../utils/supabase/session";
 import { Diskari } from "../diskari";
 
 export default async function WorkspaceLayout({ children }: { children: ReactNode }) {
-  const accountId = await requireWorkspaceSession();
-  return <Diskari key={accountId} accountId={accountId}>{children}</Diskari>;
+  const account = await requireWorkspaceAccount();
+  return <Diskari key={account.id} accountId={account.id} email={account.email}>{children}</Diskari>;
 }

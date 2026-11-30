@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { Text, View } from "react-native";
+import { Alert, Text, View } from "react-native";
 import {
   conditionLabel, formatMoney, markets, maxConditions, operatorLabels, operators, promptExamples,
   runReplay, signalInfo, signals, strategyChanges, type DraftGroup, type RuleField,
@@ -84,6 +84,7 @@ function Rules({ model, field, group }: { model: WorkspaceModel; field: RuleFiel
 }
 
 function RuleEditor({ model }: { model: WorkspaceModel }) {
+  if (!model.bot) return null;
   const { draft, source } = model.bot;
   const error = (field: keyof typeof draft) => model.validation.success ? undefined : model.validation.error.issues.find((issue) => issue.path[0] === field)?.message;
   return <Card title="Strategy rules" note={model.dirty ? "Draft" : `Version ${model.latest?.number}`} icon="options-outline">
@@ -106,17 +107,27 @@ function RuleEditor({ model }: { model: WorkspaceModel }) {
 
 export default function BuilderScreen() {
   const { model } = useMobileWorkspace();
-  const { draft } = model.bot;
   const router = useRouter();
-  const market = markets.find((item) => item.id === model.bot.suggestedMarketId) ?? markets[0];
+  const draft = model.bot?.draft;
+  const market = markets.find((item) => item.id === model.bot?.suggestedMarketId) ?? markets[0];
   const sample = useMemo(() => model.validation.success ? runReplay(model.validation.data, market, defaultRange(market)) : undefined,
     [model.validation, market]);
   return <Page title="Strategy Builder" subtitle="Build and refine event market strategies"
     action={<Button variant="primary" icon="add" disabled={!model.ready} onPress={() => model.create()}>New bot</Button>}>
     <WorkspaceSync showSynced />
-    {model.ready && <>
+    {model.ready && !model.bot && <Label muted>No bots yet. Create one to start a strategy.</Label>}
+    {model.ready && model.bot && draft && <>
     <Choice label="Active bot" value={model.bot.id}
       choices={model.state.bots.map((item) => ({ value: item.id, label: item.draft.name || "Untitled strategy" }))} onChange={model.select} />
+    <Button icon="trash-outline" onPress={() => {
+      const bot = model.bot;
+      if (!bot) return;
+      const name = bot.draft.name.trim() || "Untitled strategy";
+      Alert.alert("Delete bot", `Delete ${name}? This removes it from your account.`, [
+        { text: "Cancel", style: "cancel" },
+        { text: "Delete", style: "destructive", onPress: () => model.remove(bot.id) },
+      ]);
+    }}>Delete bot</Button>
     <Assistant model={model} />
     <RuleEditor model={model} />
     <Card title="Strategy preview" note={draft.name} icon="pulse">

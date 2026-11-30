@@ -4,7 +4,7 @@ import {
   strategySpec, toDraft, type CommunityExample, type Market, type Proposal, type ReplayResult, type StrategyDraft,
 } from "@diskari/core";
 import {
-  localId, sameDocument, starter, useBotPersistence,
+  botId, localId, sameDocument, starter, useBotPersistence,
   type Bot, type ReplayHistoryStore, type Revision, type RunSummary, type WorkspaceStore,
 } from "./persistence";
 
@@ -19,7 +19,7 @@ type ActiveRequest = { botId: string; controller: AbortController };
 
 export const defaultReplay = { cash: "1000", fee: "0.02" };
 
-export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistoryStore, accountId: string, proposalUrl: string) {
+export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistoryStore, accountId: string, proposalUrl: string, editingNew = false) {
   const {
     workspace, setWorkspace, runs, setRuns, ready, syncStatus, storageError, retrySync, reloadWorkspace,
   } = useBotPersistence(store, replayStorage, accountId);
@@ -29,14 +29,45 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
   const [proposal, setProposal] = useState<ProposalState | null>(null);
   const [busy, setBusy] = useState(false);
   const [aiError, setAiError] = useState("");
+  const [pending, setPending] = useState<Bot | null>(null);
   const request = useRef<ActiveRequest | null>(null);
+  const pendingRef = useRef<Bot | null>(null);
+  const editingRef = useRef(false);
+  const suppressNew = useRef(false);
+  const resetOnNew = useRef(false);
 
   useEffect(() => () => { request.current?.controller.abort(); }, []);
 
   const bot = state.bots.find((item) => item.id === state.activeId) ?? state.bots[0];
-  const validation = useMemo(() => parseDraft(bot.draft), [bot.draft]);
-  const latest = bot.revisions.at(-1);
-  const dirty = !latest || !sameDocument(bot.draft, toDraft(latest.strategy));
+
+  function nextBotId() {
+    return botId([...state.bots.map((item) => item.id), pendingRef.current?.id].filter((id) => id !== undefined));
+  }
+
+  function beginNew() {
+    if (pendingRef.current) return pendingRef.current;
+    const created: Bot = {
+      id: nextBotId(), draft: toDraft(newStrategy), revisions: [], suggestedMarketId: starter.suggestedMarketId,
+    };
+    pendingRef.current = created;
+    resetOnNew.current = true;
+    setPending(created);
+    return created;
+  }
+
+  if (!editingNew) suppressNew.current = false;
+  else if (!suppressNew.current) beginNew();
+  editingRef.current = editingNew && !suppressNew.current && pendingRef.current !== null;
+  const subject = editingRef.current && pendingRef.current ? pendingRef.current : bot;
+  const validation = useMemo(() => parseDraft(subject ? subject.draft : toDraft(newStrategy)), [subject]);
+  const latest = subject?.revisions.at(-1);
+  const dirty = Boolean(subject && (!latest || !sameDocument(subject.draft, toDraft(latest.strategy))));
+
+  useEffect(() => {
+    if (!resetOnNew.current) return;
+    resetOnNew.current = false;
+    resetAssistant();
+  }, [pending]);
 
   function resetAssistant(nextFeedback: Feedback | null = null) {
     request.current?.controller.abort();
@@ -49,16 +80,47 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
   }
 
   function select(id: string) {
-    if (id === bot.id) return;
+    if (id === bot?.id || !state.bots.some((item) => item.id === id)) return;
     resetAssistant();
     setWorkspace((current) => ({ ...current, activeId: id }));
   }
 
   function create() {
-    const created: Bot = { id: localId(), draft: toDraft(newStrategy), revisions: [], suggestedMarketId: starter.suggestedMarketId };
+    const created: Bot = { id: nextBotId(), draft: toDraft(newStrategy), revisions: [], suggestedMarketId: starter.suggestedMarketId };
     resetAssistant();
     setWorkspace((current) => ({ ...current, activeId: created.id, bots: [...current.bots, created] }));
     return created;
+  }
+
+  function remove(id: string) {
+    if (!ready || !state.bots.some((item) => item.id === id)) return false;
+    if (pendingRef.current?.id === id) {
+      pendingRef.current = null;
+      setPending(null);
+    }
+    resetAssistant();
+    setWorkspace((current) => {
+      const bots = current.bots.filter((item) => item.id !== id);
+      const activeId = bots.some((item) => item.id === current.activeId) ? current.activeId : bots[0]?.id ?? "";
+      return { ...current, bots, activeId };
+    });
+    return true;
+  }
+
+  function commitNew() {
+    const current = pendingRef.current;
+    if (!ready || !editingRef.current || !current) return null;
+    const parsed = parseDraft(current.draft);
+    if (!parsed.success) return null;
+    const revision = { number: 1, savedAt: Date.now(), strategy: parsed.data };
+    const created: Bot = { ...current, draft: toDraft(revision.strategy), revisions: [revision] };
+    suppressNew.current = true;
+    editingRef.current = false;
+    pendingRef.current = null;
+    setPending(null);
+    resetAssistant();
+    setWorkspace((workspace) => ({ ...workspace, activeId: created.id, bots: [...workspace.bots, created] }));
+    return created.id;
   }
 
   function fork(example: CommunityExample, selectedFeedback: Feedback | null = null) {
@@ -69,7 +131,7 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
       return existing;
     }
     const created: Bot = {
-      id: localId(),
+      id: nextBotId(),
       draft: toDraft(example.strategy),
       revisions: [{ number: 1, savedAt: Date.now(), strategy: example.strategy }],
       source: { exampleId: example.id, creator: example.creator, name: example.strategy.name },
@@ -80,6 +142,13 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
   }
 
   function updateDraft(update: (draft: StrategyDraft) => StrategyDraft) {
+    const currentPending = pendingRef.current;
+    if (editingRef.current && currentPending) {
+      const next = { ...currentPending, draft: update(currentPending.draft) };
+      pendingRef.current = next;
+      setPending(next);
+      return;
+    }
     setWorkspace((current) => ({
       ...current,
       bots: current.bots.map((item) => item.id === current.activeId ? { ...item, draft: update(item.draft) } : item),
@@ -87,12 +156,13 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
   }
 
   function save() {
-    if (!ready || !validation.success) return null;
+    if (!ready || !subject || editingRef.current || !validation.success) return null;
     if (!dirty && latest) return latest;
     const revision = { number: (latest?.number ?? 0) + 1, savedAt: Date.now(), strategy: validation.data };
+    const savedId = subject.id;
     setWorkspace((current) => ({
       ...current,
-      bots: current.bots.map((item) => item.id === bot.id
+      bots: current.bots.map((item) => item.id === savedId
         ? { ...item, draft: toDraft(revision.strategy), revisions: [...item.revisions, revision] }
         : item),
     }));
@@ -102,14 +172,15 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
   async function generate() {
     if (request.current) return;
     const description = prompt.trim() || (feedback ? "Apply the selected feedback if it can be expressed in the available strategy rules." : "");
+    if (!subject) return setAiError("Create a bot before asking for a revision.");
     if (!description) return setAiError("Describe a strategy, or choose a starter prompt.");
     if (!validation.success) return setAiError("Fix the highlighted fields before asking OpenAI to revise this draft.");
     if (!proposalUrl) return setAiError("Set EXPO_PUBLIC_API_URL to connect to the Diskari development API.");
     setAiError("");
     setProposal(null);
     const controller = new AbortController();
-    const active = { controller, botId: bot.id };
-    const base = bot.draft;
+    const active = { controller, botId: subject.id };
+    const base = subject.draft;
     request.current = active;
     setBusy(true);
     const timeout = setTimeout(() => controller.abort(), 30_000);
@@ -144,7 +215,7 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
     }
   }
 
-  const stale = Boolean(proposal && (proposal.botId !== bot.id || !sameDocument(proposal.base, bot.draft)));
+  const stale = Boolean(subject && proposal && (proposal.botId !== subject.id || !sameDocument(proposal.base, subject.draft)));
 
   function apply() {
     if (!proposal || stale || proposal.result.type !== "proposal") return;
@@ -159,8 +230,8 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
   }
 
   return {
-    state, bot, ready, syncStatus, storageError, retrySync, reloadWorkspace,
-    validation, latest, dirty, select, create, fork, updateDraft, save,
+    state, bot, subject, ready, syncStatus, storageError, retrySync, reloadWorkspace,
+    validation, latest, dirty, select, create, beginNew, commitNew, remove, fork, updateDraft, save,
     prompt, setPrompt, feedback, setFeedback, proposal, setProposal, busy, aiError, generate, stale, apply, record,
   };
 }
