@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "Diskari",
+    "slug": "diskari",
+    "scheme": "diskari",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "ios": { "bundleIdentifier": "com.diskari.app" },
+    "android": { "package": "com.diskari.app" },
+    "plugins": ["expo-router"]
+  }
+}
