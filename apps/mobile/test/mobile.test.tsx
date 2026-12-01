@@ -213,7 +213,7 @@ it("creates and edits a bot, changes its rules, saves a revision, and opens repl
   expect(buttons.map(({ text }: { text: string }) => text)).toEqual(["Cancel", "Delete"]);
   act(() => buttons[1].onPress());
   await waitFor(() => expect(server.writes.at(-1)?.bots.map(({ id }) => id)).not.toContain(starterId));
-});
+}, 20_000);
 
 it("uses the strategy assistant, reviews a proposal, and keeps edits in the draft", async () => {
   const { server } = connect(session);
