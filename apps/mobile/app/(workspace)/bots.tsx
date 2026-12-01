@@ -91,7 +91,7 @@ function RuleEditor({ model }: { model: WorkspaceModel }) {
     {source && <Label muted>Forked from {source.name} by @{source.creator}</Label>}
     <Field label="Strategy name" value={draft.name} maxLength={60} error={error("name")}
       onChangeText={(name) => model.updateDraft((current) => ({ ...current, name }))} />
-    <Choice label="Contract side" value={draft.side} choices={[{ value: "yes", label: "YES" }, { value: "no", label: "NO" }]}
+    <Choice label="Contract side" value={draft.side} choices={[{ value: "yes", label: "YES" }, { value: "no", label: "NO" }, { value: "higher", label: "HIGHER" }]}
       onChange={(side) => model.updateDraft((current) => ({ ...current, side }))} />
     <Field label="Description" value={draft.description} maxLength={280}
       onChangeText={(description) => model.updateDraft((current) => ({ ...current, description }))} />

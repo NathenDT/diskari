@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowUpRight, GitFork, Heart, MessageCircle, Repeat2, Send, 
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import {
   authorNameFromEmail, centUnits, conditionLabel, exampleFromPost, feedBodyMax, feedCommentBodyMax, feedSourceId,
-  formatFeedTime, formatMoney, type CommunityExample, type FeedComment, type StrategySpec,
+  formatFeedTime, formatMoney, sideLabel, type CommunityExample, type FeedComment, type StrategySpec,
 } from "@diskari/core";
 import { savedBotSnapshots, useDemoDiscussion, useFeed, type Bot, type FeedEntry } from "@diskari/workspace";
 import { createClient } from "../utils/supabase/client";
@@ -212,7 +212,7 @@ function BotCard({ strategy, ready, onFork }: { strategy: StrategySpec; ready: b
     <div className="feed-bot-title">
       <span className="feed-bot-icon"><SlidersHorizontal size={16} aria-hidden="true" /></span>
       <strong>{strategy.name}</strong>
-      <span className={`side-tag ${strategy.side}`}><span />{strategy.side === "yes" ? "Yes" : "No"}</span>
+      <span className={`side-tag ${strategy.side}`}><span />{sideLabel(strategy.side)}</span>
     </div>
     {strategy.description && <p>{strategy.description}</p>}
     <ul aria-label="Entry conditions">

@@ -50,6 +50,24 @@ export const starterStrategy: StrategySpec = {
   exit: { match: "all", conditions: [{ signal: "midpoint", operator: "gte", value: 85 }] },
 };
 
+export const btc15mStrategy: StrategySpec = {
+  schemaVersion: 1,
+  name: "BTC 15m favorite",
+  description: "In the last 2.5 minutes, buy the side priced above 95¢ and hold to settlement.",
+  side: "higher",
+  contracts: 1,
+  maxEntryCostCents: 10_000,
+  cooldownMinutes: 15,
+  entry: {
+    match: "all",
+    conditions: [
+      { signal: "minutesToClose", operator: "lte", value: 2.5 },
+      { signal: "midpoint", operator: "gte", value: 95 },
+    ],
+  },
+  exit: null,
+};
+
 export const newStrategy: StrategySpec = {
   schemaVersion: 1,
   name: "Untitled strategy",

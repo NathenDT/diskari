@@ -20,7 +20,7 @@ export type Market = {
   id: string;
   label: string;
   context: string;
-  source: "synthetic" | "import";
+  source: "synthetic" | "import" | "kalshi";
   closeTime: number;
   settlement?: { time: number; outcome: "yes" | "no" };
   quotes: Quote[];
@@ -48,6 +48,26 @@ export function formatMoney(units: number, signed = false) {
   const digits = (Math.abs(units) / dollarUnits).toFixed(4).replace(/(\.\d{2}.*?)0+$/, "$1");
   const prefix = units < 0 ? "−" : signed && units > 0 ? "+" : "";
   return `${prefix}$${digits.replace(/\B(?=(\d{3})+\.)/g, ",")}`;
+}
+
+export function marketSourceLabel(source: Market["source"]) {
+  if (source === "synthetic") return "Sample data";
+  if (source === "kalshi") return "Kalshi";
+  return "Imported quotes";
+}
+
+export function marketSourceShort(source: Market["source"]) {
+  if (source === "synthetic") return "sample";
+  if (source === "kalshi") return "Kalshi";
+  return "CSV";
+}
+
+export function dollarUnitsFromText(text: string) {
+  const trimmed = text.trim();
+  if (!/^(?:\d{1,9}(?:\.\d{0,6})?|\.\d{1,6})$/.test(trimmed)) return NaN;
+  const [whole, fraction = ""] = trimmed.split(".");
+  const micros = Number(whole) * 1_000_000 + Number(fraction.padEnd(6, "0").slice(0, 6));
+  return Math.round(micros / 100);
 }
 
 export function priceUnits(text: string) {

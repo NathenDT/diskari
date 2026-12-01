@@ -8,7 +8,7 @@ import {
   type Bot, type ReplayHistoryStore, type Revision, type RunSummary, type WorkspaceStore,
 } from "./persistence";
 
-export { localId } from "./persistence";
+export { btc15mBot, localId } from "./persistence";
 export type { Bot, Revision, RunSummary } from "./persistence";
 export { createSupabaseWorkspaceStore, type FeedEntry } from "./supabase";
 export { savedBotSnapshots, useFeed } from "./feed";

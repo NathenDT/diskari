@@ -1,5 +1,5 @@
 import { starterStrategy, toDraft } from "../../packages/core/src";
-import type { BotWorkspace } from "../../packages/workspace/src/persistence";
+import { btc15mBot, type BotWorkspace } from "../../packages/workspace/src/persistence";
 
 export const accountId = "00000000-0000-4000-8000-000000000001";
 export const starterId = "initial-closing-bell";
@@ -13,7 +13,7 @@ export function savedWorkspace(compare = false): BotWorkspace {
   if (compare) revisions.push({ number: 2, savedAt: 1, strategy: { ...starterStrategy, contracts: 5 } });
   return { version: 1, activeId: starterId, bots: [{
     id: starterId, suggestedMarketId: marketId, draft: toDraft(revisions.at(-1)!.strategy), revisions,
-  }] };
+  }, btc15mBot] };
 }
 
 export function workspaceServer(workspace: BotWorkspace = savedWorkspace()) {

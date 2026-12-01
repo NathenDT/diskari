@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
   authorNameFromEmail, centUnits, conditionLabel, exampleFromPost, feedBodyMax, feedCommentBodyMax, feedSourceId,
-  formatFeedTime, formatMoney,
+  formatFeedTime, formatMoney, sideLabel,
 } from "@diskari/core";
 import { savedBotSnapshots, useDemoDiscussion, useFeed, type FeedEntry } from "@diskari/workspace";
 import { useMobileWorkspace } from "../../src/context";
@@ -147,7 +147,7 @@ function FeedPostCard({ post, accountId, ready, demo, open, onOpen, onUse, onDel
       <View style={[layout.inset, styles.bot]}>
         <View style={layout.between}>
           <Text style={styles.author}>{strategy.name}</Text>
-          <Text style={styles.side}>{strategy.side === "yes" ? "Yes" : "No"}</Text>
+          <Text style={styles.side}>{sideLabel(strategy.side)}</Text>
         </View>
         {Boolean(strategy.description) && <Label muted>{strategy.description}</Label>}
         {strategy.entry.conditions.map((condition, index) => <Label muted key={index}>{conditionLabel(condition)}</Label>)}

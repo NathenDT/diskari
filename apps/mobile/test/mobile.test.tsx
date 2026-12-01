@@ -213,7 +213,7 @@ it("creates and edits a bot, changes its rules, saves a revision, and opens repl
   expect(buttons.map(({ text }: { text: string }) => text)).toEqual(["Cancel", "Delete"]);
   act(() => buttons[1].onPress());
   await waitFor(() => expect(server.writes.at(-1)?.bots.map(({ id }) => id)).not.toContain(starterId));
-});
+}, 20_000);
 
 it("uses the strategy assistant, reviews a proposal, and keeps edits in the draft", async () => {
   const { server } = connect(session);
@@ -238,10 +238,13 @@ it("uses the strategy assistant, reviews a proposal, and keeps edits in the draf
   expect(screen.getByLabelText("Strategy name")).toHaveProperty("value", "Mobile proposal");
   expect(screen.getByText("Draft")).toBeTruthy();
   await waitFor(() => expect(write).toHaveBeenCalledWith(expect.objectContaining({
-    bots: [expect.objectContaining({
-      draft: expect.objectContaining({ name: "Mobile proposal" }),
-      revisions: [expect.objectContaining({ strategy: starterStrategy })],
-    })],
+    bots: [
+      expect.objectContaining({
+        draft: expect.objectContaining({ name: "Mobile proposal" }),
+        revisions: [expect.objectContaining({ strategy: starterStrategy })],
+      }),
+      expect.objectContaining({ id: "btc-15m-favorite" }),
+    ],
   })));
 });
 

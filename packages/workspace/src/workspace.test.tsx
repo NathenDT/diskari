@@ -4,13 +4,13 @@ import { examples, markets, starterStrategy, toDraft } from "@diskari/core";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultRange, executeRun, replayInput, useWorkspace } from "./index";
-import { botId, localId, sameDocument, starter, useBotPersistence, type BotWorkspace } from "./persistence";
+import { botId, btc15mBot, localId, sameDocument, starter, useBotPersistence, type BotWorkspace } from "./persistence";
 import { deferred } from "../../../test/support/deferred";
 
 afterEach(cleanup);
 
 const accountId = "user-1";
-const initial: BotWorkspace = { version: 1, bots: [starter], activeId: starter.id };
+const initial: BotWorkspace = { version: 1, bots: [starter, btc15mBot], activeId: starter.id };
 function stores(remote: unknown = initial) {
   return {
     store: { read: vi.fn<() => Promise<unknown>>().mockResolvedValue(remote),
@@ -39,14 +39,14 @@ describe("workspace bots and revisions", () => {
     expect(result.current.commitNew()).toBeNull();
     await waitFor(() => expect(result.current.ready).toBe(true));
     expect(result.current.subject?.id).not.toBe(starter.id);
-    expect(result.current.state.bots).toEqual([starter]);
+    expect(result.current.state.bots).toEqual([starter, btc15mBot]);
     updateName(result, "");
     expect(result.current.commitNew()).toBeNull();
     expect(result.current.save()).toBeNull();
     updateName(result, "New replay bot");
     act(() => expect(result.current.commitNew()).toEqual(expect.any(String)));
     expect(result.current.latest).toMatchObject({ number: 1, strategy: { name: "New replay bot" } });
-    expect(result.current.state.bots).toHaveLength(2);
+    expect(result.current.state.bots).toHaveLength(3);
     rerender({ editingNew: false });
     await waitFor(() => expect(store.write).toHaveBeenCalledWith(expect.objectContaining({
       activeId: result.current.bot.id,
@@ -82,6 +82,8 @@ describe("workspace bots and revisions", () => {
     act(() => result.current.remove(fork.id));
     expect(result.current.bot.id).toBe(starter.id);
     act(() => result.current.remove(starter.id));
+    expect(result.current.bot.id).toBe(btc15mBot.id);
+    act(() => result.current.remove(btc15mBot.id));
     expect(result.current.state.activeId).toBe("");
     expect(result.current.bot).toBeUndefined();
     await waitFor(() => expect(result.current.syncStatus).toBe("saved"));
@@ -121,6 +123,7 @@ describe("workspace proposal handling", () => {
     await act(() => result.current.generate());
     expect(result.current.aiError).toMatch(/EXPO_PUBLIC_API_URL/);
     act(() => result.current.remove(starter.id));
+    act(() => result.current.remove(btc15mBot.id));
     await act(() => result.current.generate());
     expect(result.current.aiError).toMatch(/Create a bot/);
     expect(fetch).not.toHaveBeenCalled();
@@ -197,6 +200,13 @@ describe("workspace persistence", () => {
     const { result } = renderHook(() => useBotPersistence(store, history, accountId));
     await waitFor(() => expect(result.current.syncStatus).toBe("saved"));
     expect(store.write).toHaveBeenCalledWith(initial);
+    const legacy = { version: 1 as const, bots: [starter], activeId: starter.id };
+    store.read.mockResolvedValue(legacy);
+    act(() => result.current.reloadWorkspace());
+    await waitFor(() => expect(result.current.workspace.bots.map((bot) => bot.id)).toEqual([starter.id, btc15mBot.id]));
+    await waitFor(() => expect(store.write).toHaveBeenLastCalledWith(expect.objectContaining({
+      bots: [starter, btc15mBot],
+    })));
     expect(result.current.runs).toEqual([]);
   });
 

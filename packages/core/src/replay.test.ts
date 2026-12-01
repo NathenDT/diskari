@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  csvTemplate, dollarUnits, formatUtcInput, importMarket, minuteMs, parseDraft, parseUtcInput,
-  priceUnits, runReplay, starterStrategy, strategyChanges, strategySpec, toDraft, type Market, type StrategySpec,
+  appendQuote, btc15mStrategy, csvTemplate, dollarUnits, dollarUnitsFromText, favoriteSide, formatUtcInput,
+  importMarket, marketFromCandles, minuteMs, parseDraft, parseUtcInput, priceUnits, quotesFromCandles,
+  runReplay, starterStrategy, strategyChanges, strategySpec, toDraft, type Market, type StrategySpec,
 } from "./index";
 
 const start = Date.parse("2025-03-19T19:00:00Z");
@@ -99,6 +100,79 @@ describe("historical replay", () => {
 });
 
 const details = { label: "Uploaded market", closeTime: "2025-03-19T19:04:00", settlementTime: "", outcome: "" } as const;
+
+describe("higher-priced side", () => {
+  const close = timestamp(10);
+  function window(prices: [number, number][], outcome?: "yes" | "no"): Market {
+    return {
+      id: "btc-window", label: "BTC 15m", source: "kalshi", context: "Kalshi", closeTime: close,
+      quotes: prices.map(([yesBid, yesAsk], index) => ({ time: timestamp(index), yesBid, yesAsk, volume: 1 })),
+      settlement: outcome ? { time: close, outcome } : undefined,
+    };
+  }
+
+  it("buys the side above 95¢ only inside the last 2.5 minutes", () => {
+    const quiet = Array.from({ length: 8 }, () => [5000, 5200] as [number, number]);
+    const market = window([...quiet, [9600, 9800], [9600, 9800], [9700, 9900]]);
+    const bought = runReplay(btc15mStrategy, market, { from: timestamp(0), to: close, cash: 100 * dollarUnits, fee: 0 });
+    expect(bought.trades[0]).toMatchObject({ type: "entry", side: "yes", time: timestamp(9), price: 9800 });
+    const early = window([...quiet, [9600, 9800]]);
+    early.closeTime = timestamp(8);
+    expect(runReplay(btc15mStrategy, early, { from: timestamp(0), to: timestamp(8), cash: 100 * dollarUnits, fee: 0 }).trades).toHaveLength(0);
+  });
+
+  it("buys NO when that side is the one above 95¢ and prefers the higher midpoint when both match", () => {
+    const noMarket = window([[200, 400], [200, 400], [200, 400]]);
+    noMarket.closeTime = timestamp(2);
+    const boughtNo = runReplay(btc15mStrategy, noMarket, { from: timestamp(0), to: timestamp(2), cash: 100 * dollarUnits, fee: 0 });
+    expect(boughtNo.trades[0]).toMatchObject({ side: "no", price: 9800 });
+
+    const either: StrategySpec = {
+      ...btc15mStrategy,
+      entry: { match: "all", conditions: [{ signal: "spread", operator: "lte", value: 3 }] },
+    };
+    const yesLeads = runReplay(either, window([[7000, 7200], [7000, 7200]]), { from: timestamp(0), to: timestamp(2), cash: 100 * dollarUnits, fee: 0 });
+    expect(yesLeads.trades[0]?.side).toBe("yes");
+    const noLeads = runReplay(either, window([[2000, 2200], [2000, 2200]]), { from: timestamp(0), to: timestamp(2), cash: 100 * dollarUnits, fee: 0 });
+    expect(noLeads.trades[0]?.side).toBe("no");
+  });
+});
+
+describe("Kalshi candlesticks", () => {
+  const candle = (minute: number, bid: string, ask: string, volume = "3.00") => ({
+    end_period_ts: (start + minute * minuteMs) / 1000,
+    yes_bid: { close_dollars: bid },
+    yes_ask: { close_dollars: ask },
+    volume_fp: volume,
+  });
+
+  it("maps close prices into quotes and keeps the latest duplicate minute", () => {
+    expect(dollarUnitsFromText("0.96005")).toBe(9601);
+    expect(favoriteSide(9600, 9800, 2)).toBe("yes");
+    expect(favoriteSide(200, 400, 2)).toBe("no");
+    expect(favoriteSide(9600, 9800, 3)).toBeNull();
+    const quotes = quotesFromCandles([
+      candle(1, "0.4500", "0.4700", "2.50"),
+      { end_period_ts: "bad" },
+      candle(1, "0.4600", "0.4800", "4.00"),
+      candle(2, "0.5000", "0.4000"),
+      candle(2, "0.9100", "0.9300", "1.00"),
+    ]);
+    expect(quotes).toEqual([
+      { time: timestamp(1), yesBid: 4600, yesAsk: 4800, volume: 4 },
+      { time: timestamp(2), yesBid: 9100, yesAsk: 9300, volume: 1 },
+    ]);
+    const market = marketFromCandles({
+      ticker: "KXBTC15M-TEST", title: "Bitcoin up", closeTime: timestamp(2), outcome: "yes", candles: [
+        candle(1, "0.4500", "0.4700"), candle(2, "0.9100", "0.9300"), candle(3, "0.9900", "1.0000"),
+      ],
+    });
+    expect(market.quotes).toHaveLength(2);
+    expect(market.settlement).toEqual({ time: timestamp(2), outcome: "yes" });
+    expect(appendQuote(market, { time: timestamp(2), yesBid: 9500, yesAsk: 9700, volume: 0 }).quotes[1].yesBid).toBe(9500);
+    expect(() => quotesFromCandles([candle(1, "0.1000", "0.2000")])).toThrow(/enough quotes/);
+  });
+});
 
 describe("quote imports and strategy validation", () => {
   it("reads the CSV template and preserves fractional timestamps and prices", () => {
