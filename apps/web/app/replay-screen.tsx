@@ -3,10 +3,11 @@
 import { BarChart3, ChevronDown, Clock3, Download, FileUp, GitCompare, History, Play } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import {
-  blankImport, csvTemplate, formatMoney, formatUtcInput, marketRange, markets, maxCsvBytes,
-  importMarket, type ImportDetails, type Market,
+  blankImport, csvTemplate, formatMoney, formatUtcInput, importMarket, marketRange, marketSourceLabel,
+  marketSourceShort, markets, maxCsvBytes, type ImportDetails, type Market,
 } from "@diskari/core";
-import { defaultReplay, executeRun, localId, replayInput, type RunView, type WorkspaceModel } from "@diskari/workspace";
+import { btc15mBot, defaultReplay, executeRun, localId, replayInput, type RunView, type WorkspaceModel } from "@diskari/workspace";
+import { KalshiMarket } from "./kalshi-market";
 import { EquityChart } from "./chart";
 
 function downloadTemplate() {
@@ -69,7 +70,7 @@ function ResultPanel({ run }: { run: RunView }) {
     <div className="panel-heading">
       <span className="feature-icon"><BarChart3 size={19} /></span>
       <div><h2>Version {revision.number} result</h2><p>{market.label}</p></div>
-      <span className="neutral-tag">{market.source === "synthetic" ? "Sample data" : "Imported quotes"}</span>
+      <span className="neutral-tag">{marketSourceLabel(market.source)}</span>
     </div>
     <div className="result-metrics">
       <div><span>Simulated net P&L</span><strong className={result.netPnl < 0 ? "negative" : "positive"}>{formatMoney(result.netPnl, true)}</strong></div>
@@ -136,6 +137,8 @@ export function ReplayScreen({ model, imports, addImport, editBot }: {
   }
 
   return <div className="screen-stack">
+    <KalshiMarket series={bot.kalshiSeries ?? ""} showSignal={bot.id === btc15mBot.id}
+      onLoad={(item) => { addImport(item); selectMarket(item); }} />
     <section className="panel replay-settings">
       <div className="panel-heading"><span className="feature-icon"><Play size={18} /></span>
         <div><h2>Configure replay</h2><p>Test a saved strategy against historical quotes.</p></div></div>
@@ -147,7 +150,7 @@ export function ReplayScreen({ model, imports, addImport, editBot }: {
           </select><ChevronDown size={14} /></span></label>
           <label className="field-label">Historical market<span className="select-wrap"><select value={market.id}
             onChange={(event) => { const next = availableMarkets.find((item) => item.id === event.target.value); if (next) selectMarket(next); }}>
-            {availableMarkets.map((item) => <option key={item.id} value={item.id}>{item.label} ({item.source === "synthetic" ? "sample" : "CSV"})</option>)}
+            {availableMarkets.map((item) => <option key={item.id} value={item.id}>{item.label} ({marketSourceShort(item.source)})</option>)}
           </select><ChevronDown size={14} /></span></label>
           <label className="field-label">Strategy revision<span className="select-wrap"><select value={version}
             onChange={(event) => { const next = Number(event.target.value); setVersion(next); if (next === comparison) setComparison(0); }}>
@@ -179,7 +182,7 @@ export function ReplayScreen({ model, imports, addImport, editBot }: {
     {model.state.runs.length > 0 && <section className="panel recent-runs">
       <div className="panel-heading"><span className="feature-icon cool"><History size={19} /></span><div><h2>Recent replays</h2><p>Summary results saved on this device.</p></div></div>
       <ul>{model.state.runs.slice(0, 12).map((run) => <li key={run.id}><Clock3 size={16} />
-        <div><strong>{run.strategyName} · v{run.revision}</strong><span>{run.market} · {run.source === "synthetic" ? "Sample data" : "Imported quotes"}</span></div>
+        <div><strong>{run.strategyName} · v{run.revision}</strong><span>{run.market} · {marketSourceLabel(run.source)}</span></div>
         <strong className={run.netPnl < 0 ? "negative" : "positive"}>{formatMoney(run.netPnl, true)}</strong></li>)}</ul>
     </section>}
   </div>;

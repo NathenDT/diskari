@@ -107,11 +107,17 @@ it("creates an account bot after checking rules and editing entry and exit group
 it("shows an AI clarification and applies a reviewed proposal before saving and opening replay", async () => {
   const server = workspaceServer();
   connect(server);
-  const request = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(Response.json({ type: "clarification", question: "Which side?" }))
-    .mockResolvedValueOnce(Response.json({
-      type: "proposal", strategy: { ...starterStrategy, side: "no" }, explanation: "Switched the contract side.",
-    }));
+  const proposals = [
+    Response.json({ type: "clarification", question: "Which side?" }),
+    Response.json({ type: "proposal", strategy: { ...starterStrategy, side: "no" }, explanation: "Switched the contract side." }),
+  ];
+  const request = vi.fn<typeof fetch>(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("/api/kalshi/markets")) return Response.json({ configured: true, series: null, current: null, recent: [] });
+    const next = proposals.shift();
+    if (!next) throw new Error(`Unexpected request ${url}`);
+    return next;
+  });
   vi.stubGlobal("fetch", request);
   await openPage("/bots/" + starterId, await BotDetailPage({ params: Promise.resolve({ id: starterId }) }));
   await screen.findByRole("heading", { name: "Strategy rules" });
@@ -139,6 +145,9 @@ it("requires explicit deletion confirmation and displays a missing bot", async (
   click("Cancel");
   expect(server.writes).toEqual([]);
   click("Delete Closing Bell");
+  click("Delete");
+  expect((await screen.findAllByText("BTC 15m favorite")).length).toBeGreaterThan(0);
+  click("Delete BTC 15m favorite");
   click("Delete");
   expect(await screen.findByText(/No bots yet. Create one/)).toBeTruthy();
   await waitFor(() => expect(server.writes.at(-1)?.bots).toEqual([]));
@@ -248,6 +257,51 @@ it("opens the account menu, closes it with Escape and navigation, and shows the 
   fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
   expect(screen.queryByRole("menu")).toBeNull();
   await waitFor(() => expect(button("Sign out")).toHaveProperty("disabled", false));
+});
+
+it("saves a Kalshi key and loads a BTC window into replay", async () => {
+  const keyId = "a952bcbe-ec3b-4b5b-b8f9-11dae589608c";
+  const market = {
+    id: "KXBTC15M-OLD", label: "Bitcoin earlier", context: "Kalshi", source: "kalshi" as const,
+    closeTime: Date.parse("2025-03-19T19:15:00Z"),
+    settlement: { time: Date.parse("2025-03-19T19:15:00Z"), outcome: "yes" as const },
+    quotes: [
+      { time: Date.parse("2025-03-19T19:13:00Z"), yesBid: 4000, yesAsk: 4200, volume: 1 },
+      { time: Date.parse("2025-03-19T19:14:00Z"), yesBid: 9600, yesAsk: 9800, volume: 1 },
+    ],
+  };
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes("/api/kalshi/markets?ticker=")) return Response.json({ market });
+    if (url.includes("/api/kalshi/markets?series=")) {
+      const series = new URL(url, "http://localhost").searchParams.get("series");
+      return Response.json({
+        configured: true, series,
+        current: { ticker: `${series}-LIVE`, title: series === "KXHIGHNY" ? "NYC high" : "Open contract", closeTime: Date.now() + 120_000, minutesToClose: 2, yesBid: 3000, yesAsk: 3400 },
+        recent: [{ ticker: "KXBTC15M-OLD", title: "Bitcoin earlier", closeTime: market.closeTime, result: "yes" }],
+      });
+    }
+    if (url.includes("/api/kalshi/markets")) return Response.json({ configured: true, series: null, current: null, recent: [] });
+    if (init?.method === "POST") {
+      return Response.json({ user: { configured: true, keyId } });
+    }
+    return Response.json({ user: { configured: false, keyId: null } });
+  }));
+  const view = await openPage("/settings", await SettingsPage());
+  change("Your Kalshi key ID", keyId);
+  await userEvent.upload(field("Your Kalshi key file"), new File(["-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----"], "kalshi.txt", { type: "text/plain" }));
+  await waitFor(() => expect(button("Save your Kalshi key")).toHaveProperty("disabled", false));
+  click("Save your Kalshi key");
+  expect(await screen.findByText("Saved · a952bcbe…608c")).toBeTruthy();
+  view.unmount();
+  await openPage("/replay", await ReplayPage());
+  expect(await screen.findByLabelText("Series ticker")).toBeTruthy();
+  change("Series ticker", "KXHIGHNY");
+  click("Load series");
+  expect(await screen.findByText("NYC high · 2m 00s to close")).toBeTruthy();
+  change("Market window", "KXBTC15M-OLD");
+  click("Load into replay");
+  expect(await screen.findByRole("option", { name: "Bitcoin earlier (Kalshi)" })).toBeTruthy();
 });
 
 it("requires the workspace provider for consumers", () => {

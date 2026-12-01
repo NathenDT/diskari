@@ -5,8 +5,8 @@ import { isAvailableAsync, shareAsync } from "expo-sharing";
 import { useState } from "react";
 import { Platform, Text, View } from "react-native";
 import {
-  blankImport, csvTemplate, formatMoney, formatUtcInput, importMarket, marketRange, markets,
-  maxCsvBytes, type ImportDetails, type Market,
+  blankImport, csvTemplate, formatMoney, formatUtcInput, importMarket, marketRange, marketSourceLabel,
+  marketSourceShort, markets, maxCsvBytes, type ImportDetails, type Market,
 } from "@diskari/core";
 import { defaultReplay, executeRun, localId, replayInput, type RunView } from "@diskari/workspace";
 import { useMobileWorkspace } from "../../src/context";
@@ -96,7 +96,7 @@ function ImportForm({ onImport }: { onImport: (market: Market) => void }) {
 function Result({ run }: { run: RunView }) {
   const { result, revision, market } = run;
   const [limit, setLimit] = useState(10);
-  return <Card title={`Version ${revision.number} result`} note={`${market.label} · ${market.source === "synthetic" ? "Sample data" : "Imported quotes"}`} icon="bar-chart-outline">
+  return <Card title={`Version ${revision.number} result`} note={`${market.label} · ${marketSourceLabel(market.source)}`} icon="bar-chart-outline">
     <View style={layout.row}>
       <Metric name="Simulated P&L" value={formatMoney(result.netPnl, true)} tint={result.netPnl < 0 ? colors.error : colors.accent} />
       <Metric name="Max drawdown" value={formatMoney(result.drawdown)} />
@@ -167,7 +167,7 @@ function Replay() {
       {!model.latest && <Button variant="text" onPress={() => router.navigate("/bots")}>Save a strategy revision first</Button>}
       <Choice label="Bot" value={bot.id} choices={model.state.bots.map((item) => ({ value: item.id, label: item.draft.name || "Untitled strategy" }))} onChange={model.select} />
       <Choice label="Historical market" value={market.id}
-        choices={available.map((item) => ({ value: item.id, label: `${item.label} (${item.source === "synthetic" ? "sample" : "CSV"})` }))}
+        choices={available.map((item) => ({ value: item.id, label: `${item.label} (${marketSourceShort(item.source)})` }))}
         onChange={(id) => { const next = available.find((item) => item.id === id); if (next) selectMarket(next); }} />
       <Choice label="Strategy revision" value={version} choices={revisionChoices.length ? revisionChoices : [{ value: 0, label: "No saved revision" }]}
         onChange={(next) => { setVersion(next); if (next === comparison) setComparison(0); }} />
@@ -189,7 +189,7 @@ function Replay() {
     {model.state.runs.length > 0 && <Card title="Recent replays" icon="time-outline" note="Summary results saved on this device">
       {model.state.runs.slice(0, 12).map((item) => <View key={item.id} style={layout.inset}>
         <View style={layout.between}><Label>{item.strategyName} · v{item.revision}</Label><Label>{formatMoney(item.netPnl, true)}</Label></View>
-        <Label muted>{item.market} · {item.source === "synthetic" ? "Sample data" : "Imported quotes"}</Label>
+        <Label muted>{item.market} · {marketSourceLabel(item.source)}</Label>
       </View>)}
     </Card>}
   </Page>;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { parseDraft, starterStrategy, strategySpec, toDraft, type Market, type StrategyDraft, type StrategySpec } from "@diskari/core";
+import { btc15mSeries, btc15mStrategy, parseDraft, starterStrategy, strategySpec, toDraft, type Market, type StrategyDraft, type StrategySpec } from "@diskari/core";
 
 export type Revision = { number: number; strategy: StrategySpec; savedAt: number };
 export type Bot = {
@@ -8,6 +8,7 @@ export type Bot = {
   revisions: Revision[];
   source?: { exampleId: string; creator: string; name: string };
   suggestedMarketId: string;
+  kalshiSeries?: string;
 };
 export type RunSummary = {
   id: string;
@@ -40,7 +41,24 @@ export const starter: Bot = {
   revisions: [{ number: 1, strategy: starterStrategy, savedAt: 0 }],
   suggestedMarketId: "rate-decision",
 };
-const initialWorkspace: BotWorkspace = { version: 1, bots: [starter], activeId: starter.id };
+export const btc15mBot: Bot = {
+  id: "btc-15m-favorite",
+  draft: toDraft(btc15mStrategy),
+  revisions: [{ number: 1, strategy: btc15mStrategy, savedAt: 0 }],
+  suggestedMarketId: "kxbtc15m",
+  kalshiSeries: btc15mSeries,
+};
+const initialWorkspace: BotWorkspace = { version: 1, bots: [starter, btc15mBot], activeId: starter.id };
+
+export function withBtc15mBot(workspace: BotWorkspace): BotWorkspace {
+  const index = workspace.bots.findIndex((bot) => bot.id === btc15mBot.id);
+  if (index < 0) return { ...workspace, bots: [...workspace.bots, btc15mBot] };
+  const current = workspace.bots[index];
+  if (current.kalshiSeries) return workspace;
+  const bots = workspace.bots.slice();
+  bots[index] = { ...current, kalshiSeries: btc15mBot.kalshiSeries };
+  return { ...workspace, bots };
+}
 
 export function localId() {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -120,7 +138,7 @@ export function useBotPersistence(store: WorkspaceStore, replayStorage: ReplayHi
         pending.current = null;
         unacknowledged.current = null;
         blocked.current = false;
-        setWorkspace(snapshot ?? initialWorkspace);
+        setWorkspace(snapshot ? withBtc15mBot(snapshot) : initialWorkspace);
         setRuns(history);
         setReady(true);
         setSyncStatus(snapshot ? "saved" : "saving");

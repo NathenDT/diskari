@@ -8,8 +8,10 @@ export const runtime = "nodejs";
 const instructions = `
 You edit Diskari's declarative strategy specification for simulated binary event contracts.
 Return either a full proposal with a brief description of the changes or a concise clarification.
-Use schemaVersion 1. "yes" or "no" applies to every condition and position. An entry opens a position
-of the given number of contracts and an exit closes that position. At most one position is open.
+Use schemaVersion 1. "yes" or "no" trades that side. "higher" buys the side whose midpoint, spread,
+and 5-minute price change meet the entry rules; if both sides match, it buys the higher midpoint.
+Minutes to close and volume apply to the market either way. An entry opens one position and an exit
+closes it. At most one position is open.
 All numeric prices and price changes in conditions use cents of a dollar. A rule's match mode is all or any.
 Signals: midpoint and spread (0..100 cents), priceChange5m (-100..100 cents, current minus 5 minutes
 ago), volume5m (0..1 billion contracts), minutesToClose (0..525600 minutes). Operators are lte, gte, lt, gt.

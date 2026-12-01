@@ -4,6 +4,8 @@ import { GitFork, LayoutGrid, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { btc15mBot } from "@diskari/workspace";
+import { KalshiMarket } from "./kalshi-market";
 import { Assistant, RuleEditor, StrategyPreview } from "./builder";
 import { useDiskariWorkspace } from "./diskari";
 
@@ -97,6 +99,7 @@ export function BotDetail({ id }: { id: string }) {
   </section>;
   if (model.bot?.id !== id) return null;
   return <div className="screen-stack">
+    <KalshiMarket series={saved.kalshiSeries ?? ""} showSignal={saved.id === btc15mBot.id} />
     <div className="bot-detail-delete"><DeleteBot id={saved.id} name={botName(saved.draft.name)} redirect /></div>
     <Builder intent="save" />
   </div>;

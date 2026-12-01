@@ -238,10 +238,13 @@ it("uses the strategy assistant, reviews a proposal, and keeps edits in the draf
   expect(screen.getByLabelText("Strategy name")).toHaveProperty("value", "Mobile proposal");
   expect(screen.getByText("Draft")).toBeTruthy();
   await waitFor(() => expect(write).toHaveBeenCalledWith(expect.objectContaining({
-    bots: [expect.objectContaining({
-      draft: expect.objectContaining({ name: "Mobile proposal" }),
-      revisions: [expect.objectContaining({ strategy: starterStrategy })],
-    })],
+    bots: [
+      expect.objectContaining({
+        draft: expect.objectContaining({ name: "Mobile proposal" }),
+        revisions: [expect.objectContaining({ strategy: starterStrategy })],
+      }),
+      expect.objectContaining({ id: "btc-15m-favorite" }),
+    ],
   })));
 });
 

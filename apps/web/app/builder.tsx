@@ -142,7 +142,7 @@ export function RuleEditor({ model, onSave, intent = "save" }: { model: Workspac
       </label>
       <fieldset className="side-picker"><legend className="field-label">Contract side</legend>
         <div className="segmented">
-          {(["yes", "no"] as const).map((side) => <button key={side} type="button" aria-pressed={draft.side === side}
+          {(["yes", "no", "higher"] as const).map((side) => <button key={side} type="button" aria-pressed={draft.side === side}
             onClick={() => model.updateDraft((current) => ({ ...current, side }))}>{side.toUpperCase()}</button>)}
         </div>
       </fieldset>

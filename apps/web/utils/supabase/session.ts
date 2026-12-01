@@ -21,8 +21,14 @@ export async function requireWorkspaceSession() {
   return userId;
 }
 
-export async function requireWorkspaceAccount() {
+export async function readWorkspaceAccount() {
   const claims = await workspaceClaims();
-  if (!claims?.sub) redirect("/");
-  return { id: claims.sub, email: claims.email ?? "" };
+  if (!claims?.sub) return null;
+  return { id: claims.sub, email: typeof claims.email === "string" ? claims.email : "" };
+}
+
+export async function requireWorkspaceAccount() {
+  const account = await readWorkspaceAccount();
+  if (!account) redirect("/");
+  return account;
 }

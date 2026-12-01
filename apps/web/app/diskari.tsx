@@ -12,6 +12,7 @@ import { createSupabaseWorkspaceStore, useWorkspace } from "@diskari/workspace";
 import { createClient } from "../utils/supabase/client";
 import { ReplayScreen } from "./replay-screen";
 import { Discover } from "./discover";
+import { KalshiKeys } from "./kalshi-keys";
 import { SignOutButton } from "./sign-out-button";
 
 const replayStorage = {
@@ -158,7 +159,9 @@ export function Diskari({ accountId, email, children }: { accountId: string; ema
             : <button className="secondary-button" onClick={model.retrySync}>{model.ready ? "Retry sync" : "Retry loading"}</button>}
         </div> : (page === "bots" || !model.ready) && <p className="workspace-sync" role="status">{syncLabels[model.syncStatus]}</p>}
         <WorkspaceContext.Provider value={{ model, imports, fork, save, createBot, accountId, email,
-          addImport: (market) => setImports((currentImports) => [...currentImports, market]),
+          addImport: (market) => setImports((currentImports) => [
+            ...currentImports.filter((item) => item.id !== market.id), market,
+          ]),
         }}>
           {children}
         </WorkspaceContext.Provider>
@@ -179,13 +182,16 @@ export function WorkspaceScreen({ page }: { page: Exclude<Page, "bots"> }) {
   const router = useRouter();
   const { model, imports, fork, addImport, accountId, email } = useDiskariWorkspace();
 
-  if (page === "settings") return <section className="panel account-panel">
-    <div className="panel-heading">
-      <span className="feature-icon"><User size={18} /></span>
-      <div><h2>Account</h2><p>{email ? `Signed in as ${email}` : "Signed in"}</p></div>
-    </div>
-    <SignOutButton className="secondary-button" disabled={model.syncStatus === "saving"} />
-  </section>;
+  if (page === "settings") return <div className="settings-stack">
+    <section className="panel account-panel">
+      <div className="panel-heading">
+        <span className="feature-icon"><User size={18} /></span>
+        <div><h2>Account</h2><p>{email ? `Signed in as ${email}` : "Signed in"}</p></div>
+      </div>
+      <SignOutButton className="secondary-button" disabled={model.syncStatus === "saving"} />
+    </section>
+    <KalshiKeys />
+  </div>;
   if (page === "feed") return <Discover onFork={fork} ready={model.ready} bots={model.state.bots} accountId={accountId} email={email} />;
   if (!model.ready) return null;
   if (!model.bot) return <p className="notice">Create a bot before running a replay.</p>;

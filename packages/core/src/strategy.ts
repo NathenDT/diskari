@@ -1,6 +1,9 @@
 import { z } from "zod";
 
 export const signals = ["midpoint", "spread", "priceChange5m", "volume5m", "minutesToClose"] as const;
+export const strategySides = ["yes", "no", "higher"] as const;
+export type StrategySide = (typeof strategySides)[number];
+export type ContractSide = Exclude<StrategySide, "higher">;
 export const operators = ["lte", "gte", "lt", "gt"] as const;
 export const signalInfo = {
   midpoint: { label: "Midpoint", unit: "¢", min: 0, max: 100 },
@@ -29,7 +32,7 @@ export const strategyShape = z.strictObject({
   schemaVersion: z.literal(1),
   name: z.string(),
   description: z.string(),
-  side: z.enum(["yes", "no"]),
+  side: z.enum(strategySides),
   contracts: z.number(),
   maxEntryCostCents: z.number(),
   cooldownMinutes: z.number(),
@@ -129,6 +132,12 @@ export const proposalRequest = z.strictObject({
 
 export type Proposal = z.infer<typeof proposalOutput>["result"];
 export type ProposalRequest = z.infer<typeof proposalRequest>;
+
+export function sideLabel(side: StrategySide) {
+  if (side === "yes") return "Yes";
+  if (side === "no") return "No";
+  return "Higher";
+}
 
 export function conditionLabel(condition: Condition | DraftGroup["conditions"][number]) {
   const { label, unit } = signalInfo[condition.signal];
