@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { Analytics } from "@vercel/analytics/next";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AuthPanel } from "../app/auth/auth-panel";
@@ -33,6 +34,7 @@ it("advertises the app and forwards signed-in visitors to their feed", async () 
   const home = await Home();
   const layout = RootLayout({ children: home });
   expect(layout.props.lang).toBe("en");
+  expect(layout.props.children.props.children[1].type).toBe(Analytics);
   render(home);
   expect(screen.getByRole("link", { name: "Sign up" }).getAttribute("href")).toBe("/sign-up");
   expect(screen.getByRole("heading", { name: "Replay a strategy" })).toBeTruthy();
