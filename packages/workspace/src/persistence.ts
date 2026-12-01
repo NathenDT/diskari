@@ -2,6 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { btc15mSeries, btc15mStrategy, parseDraft, starterStrategy, strategySpec, toDraft, type Market, type StrategyDraft, type StrategySpec } from "@diskari/core";
 
 export type Revision = { number: number; strategy: StrategySpec; savedAt: number };
+export type ChatChange = { label: string; before: string; after: string };
+export type ChatMessage =
+  | { id: string; role: "user"; text: string }
+  | { id: string; role: "assistant"; kind: "text"; text: string; tone?: "error" }
+  | { id: string; role: "assistant"; kind: "question"; question: string; options: string[] }
+  | { id: string; role: "assistant"; kind: "proposal"; explanation: string; changes: ChatChange[]; status: "open" | "applied" | "dismissed" | "superseded" };
 export type Bot = {
   id: string;
   draft: StrategyDraft;
@@ -9,6 +15,7 @@ export type Bot = {
   source?: { exampleId: string; creator: string; name: string };
   suggestedMarketId: string;
   kalshiSeries?: string;
+  messages?: ChatMessage[];
 };
 export type RunSummary = {
   id: string;
@@ -84,6 +91,55 @@ export function sameDocument(left: unknown, right: unknown) {
   return serialize(left) === serialize(right);
 }
 
+function boundedText(value: unknown, max: number) {
+  return typeof value === "string" && value.trim() && value.length <= max ? value : "";
+}
+
+function readMessage(value: unknown): ChatMessage | null {
+  if (!value || typeof value !== "object") return null;
+  const message = value as { id?: unknown; role?: unknown; kind?: unknown; text?: unknown; tone?: unknown; question?: unknown; options?: unknown; explanation?: unknown; changes?: unknown; status?: unknown };
+  if (typeof message.id !== "string" || !message.id || message.id.length > 80) return null;
+  if (message.role === "user") {
+    const text = boundedText(message.text, 2000);
+    return text ? { id: message.id, role: "user", text } : null;
+  }
+  if (message.role !== "assistant") return null;
+  if (message.kind === "text") {
+    const text = boundedText(message.text, 2000);
+    if (!text) return null;
+    return message.tone === "error"
+      ? { id: message.id, role: "assistant", kind: "text", text, tone: "error" }
+      : { id: message.id, role: "assistant", kind: "text", text };
+  }
+  if (message.kind === "question") {
+    const question = boundedText(message.question, 600);
+    if (!question || !Array.isArray(message.options)) return null;
+    const options = message.options.filter((option) => typeof option === "string" && option.trim() && option.length <= 80).slice(0, 4);
+    return { id: message.id, role: "assistant", kind: "question", question, options };
+  }
+  if (message.kind !== "proposal") return null;
+  const explanation = boundedText(message.explanation, 600);
+  const status = message.status;
+  if (!explanation || (status !== "open" && status !== "applied" && status !== "dismissed" && status !== "superseded") || !Array.isArray(message.changes)) return null;
+  const changes = message.changes.flatMap((change) => {
+    if (!change || typeof change !== "object") return [];
+    const item = change as { label?: unknown; before?: unknown; after?: unknown };
+    if (typeof item.label !== "string" || typeof item.before !== "string" || typeof item.after !== "string") return [];
+    if (!item.label || item.label.length > 80 || item.before.length > 2000 || item.after.length > 2000) return [];
+    return [{ label: item.label, before: item.before, after: item.after }];
+  }).slice(0, 8);
+  return { id: message.id, role: "assistant", kind: "proposal", explanation, changes, status };
+}
+
+function readMessages(value: unknown) {
+  if (!Array.isArray(value)) return undefined;
+  const messages = value.flatMap((item) => {
+    const message = readMessage(item);
+    return message ? [message] : [];
+  }).slice(-80);
+  return messages.length ? messages : undefined;
+}
+
 function readBots(value: unknown): BotWorkspace | null {
   if (!value || typeof value !== "object") return null;
   const data = value as Partial<BotWorkspace>;
@@ -99,8 +155,16 @@ function readBots(value: unknown): BotWorkspace | null {
       return false;
     }
   })) return null;
-  const activeId = bots.find((bot) => bot.id === data.activeId)?.id ?? bots[0]?.id ?? "";
-  return { version: 1, bots, activeId };
+  const readable = bots.map((bot) => {
+    const messages = readMessages(bot.messages);
+    if (!messages) {
+      const { messages: _removed, ...rest } = bot;
+      return rest;
+    }
+    return { ...bot, messages };
+  });
+  const activeId = readable.find((bot) => bot.id === data.activeId)?.id ?? readable[0]?.id ?? "";
+  return { version: 1, bots: readable, activeId };
 }
 
 type SyncStatus = "loading" | "saved" | "saving" | "error" | "conflict";

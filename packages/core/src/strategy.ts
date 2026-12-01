@@ -119,7 +119,7 @@ export function parseDraft(draft: StrategyDraft) {
 const proposalShape = z.strictObject({
   result: z.discriminatedUnion("type", [
     z.strictObject({ type: z.literal("proposal"), strategy: strategyShape, explanation: z.string() }),
-    z.strictObject({ type: z.literal("clarification"), question: z.string() }),
+    z.strictObject({ type: z.literal("clarification"), question: z.string(), options: z.array(z.string()) }),
   ]),
 });
 export const proposalOutput = proposalShape;

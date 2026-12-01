@@ -5,11 +5,11 @@ import {
 } from "@diskari/core";
 import {
   botId, localId, sameDocument, starter, useBotPersistence,
-  type Bot, type ReplayHistoryStore, type Revision, type RunSummary, type WorkspaceStore,
+  type Bot, type ChatMessage, type ReplayHistoryStore, type Revision, type RunSummary, type WorkspaceStore,
 } from "./persistence";
 
 export { btc15mBot, localId } from "./persistence";
-export type { Bot, Revision, RunSummary } from "./persistence";
+export type { Bot, ChatMessage, Revision, RunSummary } from "./persistence";
 export { createSupabaseWorkspaceStore, type FeedEntry } from "./supabase";
 export { savedBotSnapshots, useFeed } from "./feed";
 export { useDemoDiscussion } from "./demo-discussion";
@@ -143,6 +143,27 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
     return created;
   }
 
+  function setChat(messages: ChatMessage[]) {
+    const nextMessages = messages.slice(-80);
+    const stored = nextMessages.length ? nextMessages : undefined;
+    const currentPending = pendingRef.current;
+    if (editingRef.current && currentPending) {
+      if (sameDocument(currentPending.messages, stored)) return;
+      const next = stored ? { ...currentPending, messages: stored } : { ...currentPending, messages: undefined };
+      pendingRef.current = next;
+      setPending(next);
+      return;
+    }
+    setWorkspace((current) => {
+      const bot = current.bots.find((item) => item.id === current.activeId);
+      if (!bot || sameDocument(bot.messages, stored)) return current;
+      return {
+        ...current,
+        bots: current.bots.map((item) => item.id === current.activeId ? { ...item, messages: stored } : item),
+      };
+    });
+  }
+
   function updateDraft(update: (draft: StrategyDraft) => StrategyDraft) {
     const currentPending = pendingRef.current;
     if (editingRef.current && currentPending) {
@@ -233,7 +254,7 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
 
   return {
     state, bot, subject, ready, syncStatus, storageError, retrySync, reloadWorkspace,
-    validation, latest, dirty, select, create, beginNew, commitNew, remove, fork, updateDraft, save,
+    validation, latest, dirty, select, create, beginNew, commitNew, remove, fork, updateDraft, setChat, save,
     prompt, setPrompt, feedback, setFeedback, proposal, setProposal, busy, aiError, generate, stale, apply, record,
   };
 }

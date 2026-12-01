@@ -69,7 +69,7 @@ describe("strategy proposal route", () => {
 
   it("returns a clarification using the configured model", async () => {
     vi.stubEnv("OPENAI_MODEL", "test-model");
-    const result = { type: "clarification", question: "What price?" };
+    const result = { type: "clarification", question: "What price?", options: [] };
     parse.mockResolvedValue({ output_parsed: { result } });
     const response = await POST(request());
     expect(response.status).toBe(200);
@@ -77,10 +77,20 @@ describe("strategy proposal route", () => {
     expect(parse).toHaveBeenCalledWith(expect.objectContaining({ model: "test-model" }), expect.anything());
   });
 
+  it("keeps up to four short clarification choices", async () => {
+    parse.mockResolvedValue({ output_parsed: { result: {
+      type: "clarification",
+      question: "Which side?",
+      options: [" YES ", "", "NO", "x".repeat(81), "Hold", "Extra"],
+    } } });
+    const response = await POST(request());
+    expect(await response.json()).toEqual({ type: "clarification", question: "Which side?", options: ["YES", "NO", "Hold", "Extra"] });
+  });
+
   it.each([
     ["missing output", null, /no complete proposal/],
-    ["blank question", { type: "clarification", question: " " }, /invalid clarification/],
-    ["overlong question", { type: "clarification", question: "a".repeat(601) }, /invalid clarification/],
+    ["blank question", { type: "clarification", question: " ", options: [] }, /invalid clarification/],
+    ["overlong question", { type: "clarification", question: "a".repeat(601), options: [] }, /invalid clarification/],
     ["invalid rules", { type: "proposal", strategy: { ...newStrategy, contracts: 0 }, explanation: "Change" }, /outside the supported parameters/],
     ["blank explanation", { type: "proposal", strategy: newStrategy, explanation: "" }, /outside the supported parameters/],
     ["overlong explanation", { type: "proposal", strategy: newStrategy, explanation: "a".repeat(601) }, /outside the supported parameters/],

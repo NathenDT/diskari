@@ -104,35 +104,94 @@ it("creates an account bot after checking rules and editing entry and exit group
   expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/bots\/[a-z0-9]+$/));
 });
 
-it("shows an AI clarification and applies a reviewed proposal before saving and opening replay", async () => {
+it("opens a new bot as a chat and keeps the strategy beside it", async () => {
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValue(Response.json({ type: "clarification", question: "Which market?" }));
+  vi.stubGlobal("fetch", request);
+  await openPage("/bots/new", await NewBotPage());
+  expect(await screen.findByRole("heading", { name: "What should this bot do?" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "New bot" })).toBeNull();
+  expect(screen.getByRole("region", { name: "Strategy rules" })).toBeTruthy();
+  click(/Price threshold/);
+  expect(await screen.findByText(/Buy five YES contracts when the YES midpoint/)).toBeTruthy();
+  expect(await screen.findByText("Which market?")).toBeTruthy();
+  expect(screen.getByLabelText("Your answer")).toBeTruthy();
+  expect(request).toHaveBeenCalledWith("/api/strategy-proposals", expect.objectContaining({
+    method: "POST",
+    body: expect.stringContaining("Buy five YES contracts"),
+  }));
+});
+
+it("creates a bot from a chat answer without leaving the transcript", async () => {
   const server = workspaceServer();
   connect(server);
-  const proposals = [
-    Response.json({ type: "clarification", question: "Which side?" }),
-    Response.json({ type: "proposal", strategy: { ...starterStrategy, side: "no" }, explanation: "Switched the contract side." }),
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ type: "clarification", question: "Which contract side?", options: ["YES", "NO"] }))
+    .mockResolvedValueOnce(Response.json({
+      type: "proposal",
+      strategy: { ...starterStrategy, name: "Threshold Fade", side: "no" },
+      explanation: "Named it Threshold Fade and used the NO side.",
+    }));
+  vi.stubGlobal("fetch", request);
+  await openPage("/bots/new", await NewBotPage());
+  await screen.findByRole("heading", { name: "What should this bot do?" });
+  click(/Price threshold/);
+  const chat = () => within(screen.getByRole("region", { name: "Strategy chat" }));
+  expect(await screen.findByText("Which contract side?")).toBeTruthy();
+  fireEvent.click(chat().getByRole("button", { name: "NO" }));
+  expect(await screen.findByText("Named it Threshold Fade and used the NO side.")).toBeTruthy();
+  await waitFor(() => expect(screen.getByLabelText("Strategy name")).toHaveProperty("value", "Threshold Fade"));
+  fireEvent.click(chat().getByRole("button", { name: "Create bot" }));
+  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.revisions[0].strategy).toMatchObject({ name: "Threshold Fade", side: "no" }));
+  expect(server.writes.at(-1)?.bots.at(-1)?.messages).toEqual(expect.arrayContaining([
+    expect.objectContaining({ role: "user", text: "NO" }),
+    expect.objectContaining({ role: "assistant", kind: "question", question: "Which contract side?" }),
+  ]));
+  expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/bots\/[a-z0-9]+$/));
+  expect(String(request.mock.calls[1]?.[1]?.body)).toContain("Which contract side?");
+  expect(String(request.mock.calls[1]?.[1]?.body)).toContain("User: NO");
+});
+
+it("shows the saved conversation when a bot is opened again", async () => {
+  const workspace = savedWorkspace();
+  workspace.bots[0].messages = [
+    { id: "user-1", role: "user", text: "Use a tighter spread." },
+    {
+      id: "assistant-1", role: "assistant", kind: "proposal", explanation: "Tightened the spread.",
+      changes: [{ label: "Entry rules", before: "Old", after: "New" }], status: "applied",
+    },
   ];
-  const request = vi.fn<typeof fetch>(async (input: RequestInfo | URL) => {
-    const url = String(input);
-    if (url.includes("/api/kalshi/markets")) return Response.json({ configured: true, series: null, current: null, recent: [] });
-    const next = proposals.shift();
-    if (!next) throw new Error(`Unexpected request ${url}`);
-    return next;
-  });
+  connect(workspaceServer(workspace));
+  await openPage("/bots/" + starterId, await BotDetailPage({ params: Promise.resolve({ id: starterId }) }));
+  expect(await screen.findByText("Use a tighter spread.")).toBeTruthy();
+  expect(screen.getByText("Tightened the spread.")).toBeTruthy();
+  expect(screen.getByText("Added to the draft.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Price threshold/ })).toBeNull();
+});
+
+it("revises a saved bot from the chat, then saves and opens replay", async () => {
+  const server = workspaceServer();
+  connect(server);
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ type: "clarification", question: "Which side?", options: ["YES", "NO"] }))
+    .mockResolvedValueOnce(Response.json({
+      type: "proposal", strategy: { ...starterStrategy, side: "no" }, explanation: "Switched the contract side.",
+    }));
   vi.stubGlobal("fetch", request);
   await openPage("/bots/" + starterId, await BotDetailPage({ params: Promise.resolve({ id: starterId }) }));
-  await screen.findByRole("heading", { name: "Strategy rules" });
-  click("Generate strategy");
-  expect(await screen.findByText(/Describe a strategy, or choose/)).toBeTruthy();
-  click("Price threshold");
-  click("Generate strategy");
+  expect(await screen.findByRole("heading", { name: "How should this strategy change?" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { level: 1, name: "Closing Bell" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "AI Strategy Assistant" })).toBeNull();
+  const chat = () => within(screen.getByRole("region", { name: "Strategy chat" }));
+  fireEvent.click(chat().getByRole("button", { name: /Price threshold/ }));
   expect(await screen.findByText("Which side?")).toBeTruthy();
-  change("Describe your strategy", "Use the NO side");
-  click("Generate strategy");
+  fireEvent.click(chat().getByRole("button", { name: "NO" }));
   expect(await screen.findByText("Switched the contract side.")).toBeTruthy();
-  click("Apply to draft");
-  expect(button("NO").getAttribute("aria-pressed")).toBe("true");
-  click("Save and open replay");
+  await waitFor(() => expect(button("NO").getAttribute("aria-pressed")).toBe("true"));
+  expect(chat().getByText("Added to the draft.")).toBeTruthy();
+  fireEvent.click(chat().getByRole("button", { name: "Save revision" }));
   await waitFor(() => expect(server.writes.at(-1)?.bots[0].revisions.at(-1)?.strategy.side).toBe("no"));
+  click("Open in replay");
   expect(router.push).toHaveBeenCalledWith("/replay");
 });
 

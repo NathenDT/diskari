@@ -89,6 +89,23 @@ describe("workspace bots and revisions", () => {
     await waitFor(() => expect(result.current.syncStatus).toBe("saved"));
   });
 
+  it("keeps chat history on a new bot and on a saved revision", async () => {
+    const { result } = setupWorkspace(true);
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    const history = [{ id: "1", role: "user" as const, text: "Buy YES under 35¢." }];
+    act(() => result.current.setChat(history));
+    expect(result.current.subject?.messages).toEqual(history);
+    expect(result.current.state.bots[0].messages).toBeUndefined();
+    updateName(result, "Threshold");
+    act(() => result.current.commitNew());
+    expect(result.current.bot.messages).toEqual(history);
+    act(() => result.current.setChat([
+      ...history,
+      { id: "2", role: "assistant", kind: "text", text: "Saved the first version." },
+    ]));
+    expect(result.current.bot.messages).toHaveLength(2);
+  });
+
   it("stores at most 30 replay summaries on the device", async () => {
     const { result, history, store } = setupWorkspace();
     await waitFor(() => expect(result.current.ready).toBe(true));
@@ -253,6 +270,26 @@ describe("workspace persistence", () => {
     act(() => result.current.reloadWorkspace());
     await waitFor(() => expect(result.current.syncStatus).toBe("saved"));
     expect(result.current.bot.draft.name).toBe("Cloud edit");
+  });
+
+  it("keeps readable chat history and drops malformed messages", async () => {
+    const { store, history } = stores({
+      ...initial,
+      bots: [{
+        ...starter,
+        messages: [
+          { id: "1", role: "user", text: "Use NO." },
+          { role: "user", text: "Missing id" },
+          { id: "2", role: "assistant", kind: "question", question: "Which side?", options: ["YES", "NO", ""] },
+        ],
+      }],
+    });
+    const { result } = renderHook(() => useBotPersistence(store, history, accountId));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.workspace.bots[0].messages).toEqual([
+      { id: "1", role: "user", text: "Use NO." },
+      { id: "2", role: "assistant", kind: "question", question: "Which side?", options: ["YES", "NO"] },
+    ]);
   });
 
   it("compares JSONB documents independent of object key order", () => {

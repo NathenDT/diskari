@@ -95,6 +95,7 @@ export function Diskari({ accountId, email, children }: { accountId: string; ema
   const router = useRouter();
   const segment = useSelectedLayoutSegment();
   const page: Page = segment === "bots" || segment === "replay" || segment === "settings" ? segment : "feed";
+  const chatting = /^\/bots\/[^/]+$/.test(pathname);
   const [imports, setImports] = useState<Market[]>([]);
   const [status, setStatus] = useState<{ page: Page; message: string } | null>(null);
   const detailId = page === "bots" ? pathname.match(/^\/bots\/([^/]+)$/)?.[1] : undefined;
@@ -147,10 +148,10 @@ export function Diskari({ accountId, email, children }: { accountId: string; ema
     </aside>
 
     <div className="app-main">
-      <main className={page === "feed" ? "main-content feed-main" : "main-content"} id="main">
-        <div className="screen-heading"><div><h1>{current.title}</h1><p>{current.text}</p></div>
+      <main className={chatting ? "main-content bot-chat-main" : page === "feed" ? "main-content feed-main" : "main-content"} id="main">
+        {!chatting && <div className="screen-heading"><div><h1>{current.title}</h1><p>{current.text}</p></div>
           {page === "replay" && <span className="heading-detail"><ArrowDownToLine size={15} /> Quote history</span>}
-        </div>
+        </div>}
         <div className="sr-only" role="status">{status?.page === page ? status.message : ""}</div>
         {model.storageError ? <div className="workspace-notice notice error">
           <p role="alert">{model.storageError}</p>
