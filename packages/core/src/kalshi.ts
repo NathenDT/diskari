@@ -12,12 +12,25 @@ export function favoriteSide(yesBid: number, yesAsk: number, minutesToClose: num
   return yesMid >= noMid ? "yes" : "no";
 }
 
-const candle = z.object({
+const currentCandle = z.object({
   end_period_ts: z.number(),
   yes_bid: z.object({ close_dollars: z.string() }),
   yes_ask: z.object({ close_dollars: z.string() }),
   volume_fp: z.string(),
 });
+
+const historicalCandle = z.object({
+  end_period_ts: z.number(),
+  yes_bid: z.object({ close: z.string() }),
+  yes_ask: z.object({ close: z.string() }),
+  volume: z.string(),
+}).transform((record) => ({
+  end_period_ts: record.end_period_ts,
+  yes_bid: { close_dollars: record.yes_bid.close },
+  yes_ask: { close_dollars: record.yes_ask.close },
+  volume_fp: record.volume,
+}));
+const candle = z.union([currentCandle, historicalCandle]);
 
 export function quotesFromCandles(candles: unknown): Quote[] {
   if (!Array.isArray(candles)) throw new Error("Kalshi did not return candlesticks.");

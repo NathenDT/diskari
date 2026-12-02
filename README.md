@@ -11,7 +11,7 @@ pnpm install
 pnpm dev:web
 ```
 
-Open [http://localhost:3000](http://localhost:3000). For the AI assistant, copy `apps/web/.env.example` to `apps/web/.env.local` and set `OPENAI_API_KEY`. The server defaults to `gpt-6-luna`. Set `OPENAI_MODEL` to use another OpenAI Responses model that supports Structured Outputs and low reasoning effort. Restart Next.js after changing the environment. The manual editor, sample gallery, and replay run without a key.
+Open [http://localhost:3000](http://localhost:3000). For the AI assistant, copy `apps/web/.env.example` to `apps/web/.env.local` and set `OPENAI_API_KEY`. The server defaults to `gpt-6-luna`. Set `OPENAI_MODEL` to use another OpenAI Responses model that supports Structured Outputs and low reasoning effort. Restart Next.js after changing the environment. For Kalshi quotes and historical replay in bot chat, configure the server’s read-only `KALSHI_ACCESS_KEY_ID` and `KALSHI_PRIVATE_KEY`. Manual rules and CSV replay use no API keys.
 
 For account access, set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in `apps/web/.env.local`. Open `/sign-up` and confirm the email address in the same browser. For a deployed app, set `AUTH_SITE_URL` to its public origin and add that origin’s `/auth/callback` to Supabase Auth’s redirect URLs. Configure [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp) in Supabase for sign-ups outside the project team.
 
@@ -29,9 +29,9 @@ Restart Expo after changing the environment. The Next.js dev command binds to al
 
 ## Build and replay
 
-1. Edit the starter bot, create your own, or select **Use this bot** in Discover. **Use as feedback** on a sample comment opens a private fork with that comment attached to the assistant.
-2. Review the strategy's side, entry and exit conditions, contracts, cost cap, and cooldown. Applying an AI proposal edits the draft. Save a revision to make it available in Replay.
-3. Choose a synthetic market or import a quote CSV using the template in **Import CSV**. The CSV uses one market per file, with oldest-first, unique timestamps, YES bid and ask in dollars, and incremental traded volume per row. Provide a market close time in UTC. Add the settlement time and side together when available.
+1. On web, open a bot or create one in **My Bots**. Describe the rules and name a Kalshi series or market in chat. Sending the first message creates a named draft in **My Bots**. Use **Strategy** to edit rules directly. **Use as feedback** on a Feed comment opens a private fork with the comment attached.
+2. Review the proposed rules and market, then select **Apply to draft**. Chat replays the rules on one settled market or up to five recent markets in a series and shows the simulated results. Select **Save revision** to save the rules and target. Use **Run replay** to replay the current draft again.
+3. In the standalone **Replay** view, choose a synthetic market or import a quote CSV using the template in **Import CSV**. The CSV uses one market per file, with oldest-first, unique timestamps, YES bid and ask in dollars, and incremental traded volume per row. Provide a market close time in UTC. Add the settlement time and side together when available.
 4. Run a revision or compare two revisions on identical replay settings. Quotes and fills are simulated with a flat fee per contract and next-quote bid or ask prices. The simulator assumes sufficient depth at the quoted price. A position without a recorded settlement remains open and is marked at the final available bid.
 
 Bots, drafts, and saved revisions sync to your Supabase account. Recent replay summaries are stored on the device, and imported quotes last for the current session. The gallery uses fictional creators and synthetic data. Hosted bots, paper sessions, account sharing, and live order execution are outside this prototype.

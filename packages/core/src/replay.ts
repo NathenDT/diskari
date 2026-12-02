@@ -1,6 +1,8 @@
 import { centUnits, dollarUnits, minuteMs, sideQuote, type Market } from "./market";
 import { strategySpec, type Condition, type ContractSide, type RuleGroup, type StrategySpec } from "./strategy";
 
+export const defaultReplay = { cash: "1000", fee: "0.02" };
+
 export type ReplayOptions = { from: number; to: number; cash: number; fee: number };
 export type EquityPoint = { time: number; equity: number };
 export type Trade = {

@@ -4,9 +4,7 @@ import { GitFork, LayoutGrid, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { btc15mBot } from "@diskari/workspace";
 import { BotChat } from "./bot-chat";
-import { KalshiMarket } from "./kalshi-market";
 import { useDiskariWorkspace } from "./diskari";
 
 function botName(name: string) {
@@ -84,8 +82,5 @@ export function BotDetail({ id }: { id: string }) {
     <Link className="secondary-button" href="/bots">Back to bots</Link>
   </section>;
   if (model.bot?.id !== id) return null;
-  return <div className="screen-stack">
-    {saved.kalshiSeries && <KalshiMarket series={saved.kalshiSeries} showSignal={saved.id === btc15mBot.id} />}
-    <BotChat key={saved.id} intent="save" toolbar={<DeleteBot id={saved.id} name={botName(saved.draft.name)} redirect />} />
-  </div>;
+  return <BotChat key={saved.id} intent="save" toolbar={<DeleteBot id={saved.id} name={botName(saved.draft.name)} redirect />} />;
 }

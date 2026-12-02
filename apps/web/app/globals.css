@@ -672,3 +672,94 @@ input::placeholder, textarea::placeholder { color: #8996a0; opacity: 1; }
     padding: 16px 16px calc(83px + env(safe-area-inset-bottom));
   }
 }
+
+.bot-chat-toolbar {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.bot-chat-name {
+  flex: 1 1 120px;
+  min-width: 0;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bot-chat-target, .chat-kalshi-quote, .bot-chat-target-picker {
+  width: min(100%, 760px);
+}
+.bot-chat-target { overflow-wrap: anywhere; }
+.bot-chat-target-picker {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 10px;
+  padding: 12px;
+}
+.chat-kalshi-quote {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 12px;
+}
+.chat-kalshi-quote .panel-heading { margin: 0; }
+.chat-kalshi-quote h2, .chat-replay h2 { font-size: 15px; }
+.chat-kalshi-quote .live-prices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+.chat-kalshi-quote .live-price {
+  min-width: 0;
+  padding: 6px 8px;
+}
+.chat-kalshi-quote .live-price strong { font-size: 13px; }
+.bot-chat .full-strategy dd { display: block; }
+.bot-chat .full-strategy dd span { color: var(--ink); text-decoration: none; }
+.chat-replay {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  background: var(--inset);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.chat-replay .secondary-button { justify-self: start; }
+.chat-replay-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.chat-replay-metrics dt, .chat-replay-markets details > p { font-size: 13px; color: var(--muted); }
+.chat-replay-metrics dd { margin: 2px 0 0; font-weight: 650; font-size: 19px; }
+.chat-replay-markets details { padding: 8px 0; border-top: 1px solid var(--line); }
+.chat-replay-markets summary, .chat-replay-skipped summary { cursor: pointer; font-size: 13px; }
+.chat-replay-markets summary strong { margin-inline-start: 6px; }
+.chat-replay-markets details > p { margin: 4px 0 0; }
+.chat-replay-skipped ul { margin: 6px 0 0; padding-inline-start: 20px; font-size: 13px; }
+@media (max-width: 700px) {
+  .bot-chat { gap: 10px; }
+  .bot-chat.is-empty {
+    justify-content: flex-start;
+    overflow-y: auto;
+  }
+  .bot-chat.is-empty .bot-chat-toolbar,
+  .bot-chat.is-empty .bot-chat-toolbar.has-actions { position: static; align-self: stretch; }
+  .bot-chat.is-empty h1 { font-size: 24px; }
+  .bot-chat.is-empty > .bot-chat-form,
+  .bot-chat.is-empty > .bot-chat-examples { flex-shrink: 0; }
+  .bot-chat-example { padding: 10px 12px; }
+  .chat-kalshi-quote .feature-icon { display: none; }
+  .chat-kalshi-quote .panel-heading { min-width: 0; }
+  .chat-kalshi-quote .panel-heading p {
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

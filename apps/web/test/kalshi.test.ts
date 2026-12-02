@@ -1,8 +1,11 @@
+import { newStrategy, type KalshiReplaySummary, type KalshiTarget, type StrategySpec } from "@diskari/core";
 import { constants, generateKeyPairSync, verify } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { POST as replayPost } from "../app/api/kalshi/replay/route";
 import { GET as marketsGet } from "../app/api/kalshi/markets/route";
 import { DELETE, GET, POST } from "../app/api/kalshi/credentials/route";
 import { assertPrivateKey, decryptPrivateKey, encryptPrivateKey, signKalshiRequest } from "../utils/kalshi/crypto";
+import { resolveTarget } from "../utils/kalshi/targets";
 import { bookPrices, listedMarkets } from "../utils/kalshi/market";
 
 const mocks = vi.hoisted(() => ({ account: vi.fn(), service: vi.fn() }));
@@ -157,5 +160,160 @@ describe("Kalshi market route", () => {
     expect(listedMarkets({ markets: [{ ticker: 1 }] })).toEqual([]);
     expect(() => listedMarkets({})).toThrow(/unexpected market list/);
     expect(bookPrices({ orderbook_fp: { yes_dollars: [], no_dollars: [] } })).toBeNull();
+  });
+});
+
+const btc: KalshiTarget = { kind: "series", ticker: "KXBTC15M", title: "Bitcoin 15-minute" };
+const oldMarket: KalshiTarget = { kind: "market", ticker: "KXBTC15M-ARCHIVED", title: "Archived Bitcoin" };
+const simulated: StrategySpec = {
+  ...newStrategy, side: "yes", contracts: 2, maxEntryCostCents: 1000,
+  entry: { match: "all", conditions: [{ signal: "midpoint", operator: "lte", value: 50 }] }, exit: null,
+};
+const closeTime = Date.parse("2025-03-19T19:15:00Z");
+const quoteTime = (minutes: number) => closeTime + minutes * 60_000;
+function record(ticker: string, settled = true, age = 0) {
+  return {
+    ticker, title: ticker, series_ticker: btc.ticker, market_type: "binary",
+    open_time: "2024-01-01T00:00:00Z",
+    close_time: new Date(quoteTime(-age)).toISOString(),
+    settlement_ts: settled ? new Date(quoteTime(-age + 1)).toISOString() : null,
+    status: settled ? "finalized" : "determined", result: settled ? "yes" : "no",
+  };
+}
+function candles(archived: boolean, age = 0) {
+  return { candlesticks: [-2, -1, 0].map((offset) => {
+    const time = quoteTime(offset - age) / 1000;
+    return archived
+      ? { end_period_ts: time, yes_bid: { close: "0.3800" }, yes_ask: { close: "0.4000" }, volume: "3.00" }
+      : { end_period_ts: time, yes_bid: { close_dollars: "0.3800" }, yes_ask: { close_dollars: "0.4000" }, volume_fp: "3.00" };
+  }) };
+}
+
+describe("Kalshi chat targets and replay", () => {
+  function replay(target: KalshiTarget = btc, strategy: StrategySpec = simulated) {
+    return replayPost(request("/api/kalshi/replay", "POST", { target, strategy }));
+  }
+
+  beforeEach(() => {
+    vi.stubEnv("KALSHI_ACCESS_KEY_ID", keyId);
+    vi.stubEnv("KALSHI_PRIVATE_KEY", pem);
+  });
+
+  it("verifies exact and named targets and returns plausible catalog choices", async () => {
+    const source = vi.fn<typeof fetch>(async (input) => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith("/series/KXBTC15M")) return Response.json({ series: btc });
+      if (path.endsWith("/series")) return Response.json({ series: [
+        { ticker: "KXHIGHTOR", title: "Toronto daily high temperature" },
+        { ticker: "KXLOWTOR", title: "Toronto daily low temperature" },
+        { title: "Broken entry" },
+      ] });
+      if (path.endsWith("/historical/markets/KXBTC15M-ARCHIVED")) {
+        return Response.json({ market: { ...record(oldMarket.ticker), title: oldMarket.title } });
+      }
+      return new Response(null, { status: 404 });
+    });
+    const credential = { privateKey: pem, keyId };
+    expect(await resolveTarget({ kind: "name", query: "Bitcoin 15 minute market" }, credential, source)).toEqual([btc]);
+    expect(await resolveTarget({ kind: "name", query: "kxbtc15m" }, credential, source)).toEqual([btc]);
+    expect(await resolveTarget({ kind: "name", query: "Bitcoin (KXBTC15M)" }, credential, source)).toEqual([btc]);
+    expect(await resolveTarget({ kind: "name", query: oldMarket.ticker }, credential, source)).toEqual([oldMarket]);
+    expect(await resolveTarget({ kind: "name", query: "Toronto daily temperature" }, credential, source)).toMatchObject([
+      { kind: "series", ticker: "KXHIGHTOR" }, { kind: "series", ticker: "KXLOWTOR" },
+    ]);
+    expect(await resolveTarget({ kind: "name", query: "Toronto daily high temperature" }, credential, source)).toMatchObject([{ ticker: "KXHIGHTOR" }]);
+    expect(await resolveTarget({ kind: "ticker", query: "kxbtc15m-archived" }, credential, source)).toEqual([oldMarket]);
+    expect(await resolveTarget({ kind: "ticker", query: "bad ticker" }, credential, source)).toEqual([]);
+    expect(await resolveTarget({ kind: "name", query: "Unknown title" }, credential, source)).toEqual([]);
+  });
+
+  it("verifies a manually entered ticker without loading a quote history", async () => {
+    const source = vi.fn<typeof fetch>(async (input) => new URL(String(input)).pathname.endsWith("/series/KXBTC15M")
+      ? Response.json({ series: btc }) : new Response(null, { status: 404 }));
+    vi.stubGlobal("fetch", source);
+    const verified = await marketsGet(request("/api/kalshi/markets?target=kxbtc15m"));
+    expect(verified.status).toBe(200);
+    expect(await verified.json()).toEqual({ target: btc });
+    expect(source).toHaveBeenCalledTimes(1);
+
+    expect((await marketsGet(request("/api/kalshi/markets?target=kxbad"))).status).toBe(404);
+    expect((await marketsGet(request("/api/kalshi/markets?target=bad%20ticker"))).status).toBe(400);
+  });
+
+  it("uses fresh and archived candles for a series and reports partial results deterministically", async () => {
+    const normal = "KXBTC15M-RECENT";
+    const missing = "KXBTC15M-NODATA";
+    const source = vi.fn<typeof fetch>(async (input) => {
+      const { pathname, searchParams } = new URL(String(input));
+      if (pathname.endsWith("/historical/markets")) {
+        return Response.json({ markets: [{ ...record(oldMarket.ticker, true, 100), result: "no" }] });
+      }
+      if (pathname.endsWith("/markets")) return Response.json({ markets: [record(missing, true, 5), record(normal)] });
+      expect(searchParams.get("period_interval")).toBe("1");
+      expect(Number(searchParams.get("end_ts")) - Number(searchParams.get("start_ts"))).toBe(4000 * 60);
+      if (pathname.includes(missing)) return Response.json({ candlesticks: [] });
+      return Response.json(candles(pathname.includes("/historical/"), pathname.includes(oldMarket.ticker) ? 100 : 0));
+    });
+    vi.stubGlobal("fetch", source);
+    const first = await replay();
+    expect(first.status).toBe(200);
+    const summary = await first.json() as KalshiReplaySummary;
+    expect(await (await replay()).json()).toEqual(summary);
+    expect(summary.skipped).toEqual([{ ticker: missing, reason: expect.stringMatching(/enough quotes/) }]);
+    expect(summary.markets).toMatchObject([
+      { ticker: normal, from: quoteTime(-2), to: quoteTime(1), netPnl: 11600, fills: 1 },
+      { ticker: oldMarket.ticker, outcome: "no", netPnl: -8400, fills: 1 },
+    ]);
+    expect(summary.markets.reduce((sum, market) => sum + market.netPnl, 0)).toBe(3200);
+  });
+
+  it("replays a single archived ticker and distinguishes zero fills from no history", async () => {
+    let settled = true;
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input) => {
+      const path = new URL(String(input)).pathname;
+      if (path.includes("/historical/") && path.endsWith("/candlesticks")) return Response.json(candles(true));
+      if (path.includes("/historical/")) return Response.json({ market: record(oldMarket.ticker, settled) });
+      return new Response(null, { status: 404 });
+    }));
+    const strategy = { ...simulated, maxEntryCostCents: 1 };
+    expect(await (await replay(oldMarket, strategy)).json()).toMatchObject({
+      markets: [{ ticker: oldMarket.ticker, netPnl: 0, fills: 0 }], skipped: [],
+    });
+    settled = false;
+    expect(await (await replay(oldMarket)).json()).toMatchObject({
+      markets: [], skipped: [{ reason: expect.stringMatching(/no settled/) }],
+    });
+  });
+
+  it("bounds the most recent sample and retries candle reads after archival", async () => {
+    const listings = Array.from({ length: 7 }, (_, index) => record(`KXBTC15M-${index}`, true, index * 10)).reverse();
+    const source = vi.fn<typeof fetch>(async (input) => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith("/markets")) return Response.json({ markets: listings });
+      if (path.includes("/historical/")) return Response.json(candles(true));
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal("fetch", source);
+    const result = await (await replay()).json() as KalshiReplaySummary;
+    const tickers = [...result.markets, ...result.skipped].map(({ ticker }) => ticker).sort();
+    expect(tickers).toEqual(["KXBTC15M-0", "KXBTC15M-1", "KXBTC15M-2", "KXBTC15M-3", "KXBTC15M-4"]);
+    expect(source.mock.calls.filter(([input]) => String(input).includes("/historical/markets/"))).toHaveLength(5);
+  });
+
+  it("rejects unauthorized, malformed, or unconfigured requests and maps upstream failures", async () => {
+    mocks.account.mockResolvedValueOnce(null);
+    expect((await replay()).status).toBe(401);
+    expect((await replay(btc, { ...simulated, contracts: 0 })).status).toBe(400);
+    const malformed = new Request("http://diskari.test/api/kalshi/replay", {
+      method: "POST", body: "{", headers: { "content-type": "application/json" },
+    });
+    expect((await replayPost(malformed)).status).toBe(400);
+    vi.stubEnv("KALSHI_ACCESS_KEY_ID", "");
+    expect((await replay()).status).toBe(503);
+    vi.stubEnv("KALSHI_ACCESS_KEY_ID", keyId);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 429 })));
+    const upstream = await replay();
+    expect(upstream.status).toBe(502);
+    expect(upstream.headers.get("cache-control")).toBe("no-store");
   });
 });

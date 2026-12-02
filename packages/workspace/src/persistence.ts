@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { btc15mSeries, btc15mStrategy, parseDraft, starterStrategy, strategySpec, toDraft, type Market, type StrategyDraft, type StrategySpec } from "@diskari/core";
+import { btc15mSeries, btc15mStrategy, kalshiTarget, kalshiTicker, parseDraft, starterStrategy, strategySpec, toDraft, type KalshiTarget, type Market, type StrategyDraft, type StrategySpec } from "@diskari/core";
 
-export type Revision = { number: number; strategy: StrategySpec; savedAt: number };
+export type Revision = { number: number; strategy: StrategySpec; savedAt: number; kalshiTarget?: KalshiTarget };
 export type ChatChange = { label: string; before: string; after: string };
 export type ChatMessage =
   | { id: string; role: "user"; text: string }
   | { id: string; role: "assistant"; kind: "text"; text: string; tone?: "error" }
   | { id: string; role: "assistant"; kind: "question"; question: string; options: string[] }
-  | { id: string; role: "assistant"; kind: "proposal"; explanation: string; changes: ChatChange[]; status: "open" | "applied" | "dismissed" | "superseded" };
+  | { id: string; role: "assistant"; kind: "replay"; target: KalshiTarget }
+  | { id: string; role: "assistant"; kind: "proposal"; explanation: string; changes: ChatChange[]; status: "open" | "applied" | "dismissed" | "superseded"; target?: KalshiTarget; kalshiIssue?: string; replay?: boolean; full?: boolean };
 export type Bot = {
   id: string;
   draft: StrategyDraft;
@@ -15,6 +16,7 @@ export type Bot = {
   source?: { exampleId: string; creator: string; name: string };
   suggestedMarketId: string;
   kalshiSeries?: string;
+  kalshiTarget?: KalshiTarget;
   messages?: ChatMessage[];
 };
 export type RunSummary = {
@@ -57,11 +59,17 @@ export const btc15mBot: Bot = {
 };
 const initialWorkspace: BotWorkspace = { version: 1, bots: [starter, btc15mBot], activeId: starter.id };
 
+export function botKalshiTarget(bot?: Bot): KalshiTarget | undefined {
+  if (bot?.kalshiTarget) return bot.kalshiTarget;
+  const legacy = kalshiTicker.safeParse(typeof bot?.kalshiSeries === "string" ? bot.kalshiSeries.trim().toUpperCase() : undefined);
+  return legacy.success ? { kind: "series", ticker: legacy.data, title: legacy.data } : undefined;
+}
+
 export function withBtc15mBot(workspace: BotWorkspace): BotWorkspace {
   const index = workspace.bots.findIndex((bot) => bot.id === btc15mBot.id);
   if (index < 0) return { ...workspace, bots: [...workspace.bots, btc15mBot] };
   const current = workspace.bots[index];
-  if (current.kalshiSeries) return workspace;
+  if (botKalshiTarget(current)) return workspace;
   const bots = workspace.bots.slice();
   bots[index] = { ...current, kalshiSeries: btc15mBot.kalshiSeries };
   return { ...workspace, bots };
@@ -97,7 +105,7 @@ function boundedText(value: unknown, max: number) {
 
 function readMessage(value: unknown): ChatMessage | null {
   if (!value || typeof value !== "object") return null;
-  const message = value as { id?: unknown; role?: unknown; kind?: unknown; text?: unknown; tone?: unknown; question?: unknown; options?: unknown; explanation?: unknown; changes?: unknown; status?: unknown };
+  const message = value as Record<string, unknown>;
   if (typeof message.id !== "string" || !message.id || message.id.length > 80) return null;
   if (message.role === "user") {
     const text = boundedText(message.text, 2000);
@@ -117,6 +125,10 @@ function readMessage(value: unknown): ChatMessage | null {
     const options = message.options.filter((option) => typeof option === "string" && option.trim() && option.length <= 80).slice(0, 4);
     return { id: message.id, role: "assistant", kind: "question", question, options };
   }
+  const target = kalshiTarget.safeParse(message.target);
+  if (message.kind === "replay") {
+    return target.success ? { id: message.id, role: "assistant", kind: "replay", target: target.data } : null;
+  }
   if (message.kind !== "proposal") return null;
   const explanation = boundedText(message.explanation, 600);
   const status = message.status;
@@ -128,7 +140,14 @@ function readMessage(value: unknown): ChatMessage | null {
     if (!item.label || item.label.length > 80 || item.before.length > 2000 || item.after.length > 2000) return [];
     return [{ label: item.label, before: item.before, after: item.after }];
   }).slice(0, 8);
-  return { id: message.id, role: "assistant", kind: "proposal", explanation, changes, status };
+  const kalshiIssue = boundedText(message.kalshiIssue, 300);
+  return {
+    id: message.id, role: "assistant", kind: "proposal", explanation, changes, status,
+    ...(target.success ? { target: target.data } : {}),
+    ...(kalshiIssue ? { kalshiIssue } : {}),
+    ...(message.full === true ? { full: true } : {}),
+    ...(target.success && message.replay === true && status === "applied" ? { replay: true } : {}),
+  };
 }
 
 function readMessages(value: unknown) {
@@ -156,12 +175,18 @@ function readBots(value: unknown): BotWorkspace | null {
     }
   })) return null;
   const readable = bots.map((bot) => {
-    const messages = readMessages(bot.messages);
-    if (!messages) {
-      const { messages: _removed, ...rest } = bot;
-      return rest;
-    }
-    return { ...bot, messages };
+    const { kalshiTarget: rawTarget, messages: rawMessages, ...rest } = bot;
+    const target = kalshiTarget.safeParse(rawTarget);
+    const messages = readMessages(rawMessages);
+    return {
+      ...rest,
+      revisions: bot.revisions.map(({ kalshiTarget: rawRevisionTarget, ...revision }) => {
+        const revisionTarget = kalshiTarget.safeParse(rawRevisionTarget);
+        return revisionTarget.success ? { ...revision, kalshiTarget: revisionTarget.data } : revision;
+      }),
+      ...(target.success ? { kalshiTarget: target.data } : {}),
+      ...(messages ? { messages } : {}),
+    };
   });
   const activeId = readable.find((bot) => bot.id === data.activeId)?.id ?? readable[0]?.id ?? "";
   return { version: 1, bots: readable, activeId };
