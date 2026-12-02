@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
-import { csvTemplate, starterStrategy } from "@diskari/core";
+import { csvTemplate, promptExamples, starterStrategy, type KalshiReplaySummary, type KalshiTarget } from "@diskari/core";
 import { createClient } from "@supabase/supabase-js";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -17,7 +17,7 @@ import SettingsPage, { metadata as settingsMetadata } from "../app/(workspace)/s
 import { useDiskariWorkspace } from "../app/diskari";
 
 const router = vi.hoisted(() => ({
-  pathname: "/feed", push: vi.fn(), requireWorkspaceSession: vi.fn(), requireWorkspaceAccount: vi.fn(), client: vi.fn(),
+  pathname: "/feed", push: vi.fn(), replace: vi.fn(), requireWorkspaceSession: vi.fn(), requireWorkspaceAccount: vi.fn(), client: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -52,8 +52,19 @@ async function openPage(path: string, page: ReactNode) {
   return render(await WorkspaceLayout({ children: page }));
 }
 
+async function followNewChat(view: Awaited<ReturnType<typeof openPage>>) {
+  expect(router.replace).toHaveBeenCalledOnce();
+  const [path] = router.replace.mock.calls[0] as [string];
+  expect(path).toMatch(/^\/bots\/[a-z0-9]+$/);
+  const id = path.split("/").at(-1)!;
+  router.pathname = path;
+  view.rerender(await WorkspaceLayout({ children: await BotDetailPage({ params: Promise.resolve({ id }) }) }));
+  return id;
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
+  window.localStorage.clear();
   router.requireWorkspaceSession.mockResolvedValue(accountId);
   router.requireWorkspaceAccount.mockResolvedValue({ id: accountId, email: "tester@example.test" });
   connect(workspaceServer());
@@ -104,35 +115,152 @@ it("creates an account bot after checking rules and editing entry and exit group
   expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/bots\/[a-z0-9]+$/));
 });
 
-it("shows an AI clarification and applies a reviewed proposal before saving and opening replay", async () => {
+it("creates and lists the new chat before the first assistant reply", async () => {
   const server = workspaceServer();
   connect(server);
-  const proposals = [
-    Response.json({ type: "clarification", question: "Which side?" }),
-    Response.json({ type: "proposal", strategy: { ...starterStrategy, side: "no" }, explanation: "Switched the contract side." }),
-  ];
-  const request = vi.fn<typeof fetch>(async (input: RequestInfo | URL) => {
-    const url = String(input);
-    if (url.includes("/api/kalshi/markets")) return Response.json({ configured: true, series: null, current: null, recent: [] });
-    const next = proposals.shift();
-    if (!next) throw new Error(`Unexpected request ${url}`);
-    return next;
+  let finish!: (result: Response) => void;
+  const response = new Promise<Response>((resolve) => { finish = resolve; });
+  const request = vi.fn<typeof fetch>().mockReturnValue(response);
+  vi.stubGlobal("fetch", request);
+  const view = await openPage("/bots/new", await NewBotPage());
+  expect(await screen.findByRole("heading", { name: "What should this bot do?" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Strategy rules" })).toBeTruthy();
+  expect(server.writes).toHaveLength(0);
+  const firstMessage = "Buy YES in daily NYC temperature markets";
+  sendChat(firstMessage);
+  const id = await followNewChat(view);
+  expect(screen.getByRole("log").textContent).toContain(firstMessage);
+  expect(screen.getByText("Drafting the strategy…")).toBeTruthy();
+  expect(screen.getByRole("link", { name: firstMessage }).getAttribute("href")).toBe(`/bots/${id}`);
+  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)).toMatchObject({
+    id, draft: { name: firstMessage }, revisions: [], messages: [{ role: "user", text: firstMessage }],
+  }));
+  expect(request).toHaveBeenCalledExactlyOnceWith("/api/strategy-proposals", expect.objectContaining({
+    method: "POST",
+    body: expect.stringContaining(firstMessage),
+  }));
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toMatchObject({
+    currentStrategy: null, kalshi: { currentTarget: null, nameChat: true },
   });
+
+  router.pathname = `/bots/${starterId}`;
+  view.rerender(await WorkspaceLayout({ children: await BotDetailPage({ params: Promise.resolve({ id: starterId }) }) }));
+  await screen.findByRole("heading", { name: "How should this strategy change?" });
+  await act(() => finish(Response.json({ type: "clarification", question: "Which city?", chatTitle: "Daily NYC Temperature" })));
+  expect(screen.queryByText("Which city?")).toBeNull();
+  router.pathname = `/bots/${id}`;
+  view.rerender(await WorkspaceLayout({ children: await BotDetailPage({ params: Promise.resolve({ id }) }) }));
+  expect(await screen.findByText("Which city?")).toBeTruthy();
+  expect(screen.getByLabelText("Your answer")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Daily NYC Temperature" }).getAttribute("href")).toBe(`/bots/${id}`);
+  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.draft.name).toBe("Daily NYC Temperature"));
+
+  router.pathname = "/bots";
+  view.rerender(await WorkspaceLayout({ children: await BotsPage() }));
+  expect(screen.getByRole("link", { name: /Daily NYC Temperature.*Draft/ }).getAttribute("href")).toBe(`/bots/${id}`);
+});
+
+it("continues a clarification in the same bot and saves version one explicitly", async () => {
+  const server = workspaceServer();
+  connect(server);
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ type: "clarification", question: "Which contract side?", options: ["YES", "NO"] }))
+    .mockResolvedValueOnce(Response.json({
+      type: "proposal",
+      strategy: { ...starterStrategy, name: "Threshold Fade", side: "no" },
+      explanation: "Named it Threshold Fade and used the NO side.",
+    }));
+  vi.stubGlobal("fetch", request);
+  const view = await openPage("/bots/new", await NewBotPage());
+  await screen.findByRole("heading", { name: "What should this bot do?" });
+  const example = promptExamples[0];
+  expect(screen.queryByText(example.text)).toBeNull();
+  const card = button(/Price threshold/);
+  expect(card.textContent).toContain(example.description);
+  fireEvent.click(card);
+  expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body)).prompt).toBe(`User: ${example.text}`);
+  const id = await followNewChat(view);
+  const chat = () => within(screen.getByRole("region", { name: "Strategy chat" }));
+  expect(await screen.findByText("Which contract side?")).toBeTruthy();
+  fireEvent.click(chat().getByRole("button", { name: "NO" }));
+  expect(await screen.findByText("Named it Threshold Fade and used the NO side.")).toBeTruthy();
+  expect(field("Strategy name")).not.toHaveProperty("value", "Threshold Fade");
+  fireEvent.click(chat().getByRole("button", { name: "Apply to draft" }));
+  await waitFor(() => expect(field("Strategy name")).toHaveProperty("value", "Threshold Fade"));
+  fireEvent.click(chat().getByRole("button", { name: "Save revision" }));
+  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.revisions[0].strategy).toMatchObject({ name: "Threshold Fade", side: "no" }));
+  expect(server.writes.at(-1)?.bots.at(-1)?.messages).toEqual(expect.arrayContaining([
+    expect.objectContaining({ role: "user", text: "NO" }),
+    expect.objectContaining({ role: "assistant", kind: "question", question: "Which contract side?" }),
+  ]));
+  expect(server.writes.at(-1)?.bots.filter((bot) => bot.id === id)).toHaveLength(1);
+  expect(router.replace).toHaveBeenCalledOnce();
+  const continuation = JSON.parse(String(request.mock.calls[1]?.[1]?.body));
+  expect(continuation.currentStrategy).toBeNull();
+  expect(continuation.prompt).toContain("Which contract side?");
+  expect(continuation.prompt).toContain("User: NO");
+});
+
+it("keeps the first chat and its fallback name when the proposal service fails", async () => {
+  const server = workspaceServer();
+  connect(server);
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "The AI service is unavailable." }, { status: 502 })));
+  const view = await openPage("/bots/new", await NewBotPage());
+  await screen.findByRole("heading", { name: "What should this bot do?" });
+  sendChat("A Bitcoin strategy with a spread filter");
+  const id = await followNewChat(view);
+  expect(await screen.findByText("The AI service is unavailable.")).toBeTruthy();
+  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)).toMatchObject({
+    id, draft: { name: "A Bitcoin strategy with a spread filter" }, revisions: [],
+    messages: [
+      { role: "user", text: "A Bitcoin strategy with a spread filter" },
+      { role: "assistant", text: "The AI service is unavailable." },
+    ],
+  }));
+});
+
+it("shows the saved conversation when a bot is opened again", async () => {
+  const workspace = savedWorkspace();
+  workspace.bots[0].messages = [
+    { id: "user-1", role: "user", text: "Use a tighter spread." },
+    {
+      id: "assistant-1", role: "assistant", kind: "proposal", explanation: "Tightened the spread.",
+      changes: [{ label: "Entry rules", before: "Old", after: "New" }], status: "applied",
+    },
+  ];
+  connect(workspaceServer(workspace));
+  await openPage("/bots/" + starterId, await BotDetailPage({ params: Promise.resolve({ id: starterId }) }));
+  expect(await screen.findByText("Use a tighter spread.")).toBeTruthy();
+  expect(screen.getByText("Tightened the spread.")).toBeTruthy();
+  expect(screen.getByText("Added to the draft.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Price threshold/ })).toBeNull();
+});
+
+it("revises a saved bot from the chat, then saves and opens replay", async () => {
+  const server = workspaceServer();
+  connect(server);
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ type: "clarification", question: "Which side?", options: ["YES", "NO"] }))
+    .mockResolvedValueOnce(Response.json({
+      type: "proposal", strategy: { ...starterStrategy, side: "no" }, explanation: "Switched the contract side.",
+    }));
   vi.stubGlobal("fetch", request);
   await openPage("/bots/" + starterId, await BotDetailPage({ params: Promise.resolve({ id: starterId }) }));
-  await screen.findByRole("heading", { name: "Strategy rules" });
-  click("Generate strategy");
-  expect(await screen.findByText(/Describe a strategy, or choose/)).toBeTruthy();
-  click("Price threshold");
-  click("Generate strategy");
+  expect(await screen.findByRole("heading", { name: "How should this strategy change?" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { level: 1, name: "Closing Bell" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "AI Strategy Assistant" })).toBeNull();
+  const chat = () => within(screen.getByRole("region", { name: "Strategy chat" }));
+  fireEvent.click(chat().getByRole("button", { name: /Price threshold/ }));
   expect(await screen.findByText("Which side?")).toBeTruthy();
-  change("Describe your strategy", "Use the NO side");
-  click("Generate strategy");
+  fireEvent.click(chat().getByRole("button", { name: "NO" }));
   expect(await screen.findByText("Switched the contract side.")).toBeTruthy();
-  click("Apply to draft");
-  expect(button("NO").getAttribute("aria-pressed")).toBe("true");
-  click("Save and open replay");
+  expect(button("NO").getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(chat().getByRole("button", { name: "Apply to draft" }));
+  await waitFor(() => expect(button("NO").getAttribute("aria-pressed")).toBe("true"));
+  expect(chat().getByText("Added to the draft.")).toBeTruthy();
+  fireEvent.click(chat().getByRole("button", { name: "Save revision" }));
   await waitFor(() => expect(server.writes.at(-1)?.bots[0].revisions.at(-1)?.strategy.side).toBe("no"));
+  click("Open in replay");
   expect(router.push).toHaveBeenCalledWith("/replay");
 });
 
@@ -312,3 +440,150 @@ function MissingWorkspace() {
   useDiskariWorkspace();
   return null;
 }
+
+const btcTarget: KalshiTarget = { kind: "series", ticker: "KXBTC15M", title: "Bitcoin 15-minute" };
+const candleStart = Date.parse("2025-03-19T19:13:00Z");
+const btcReplay: KalshiReplaySummary = {
+  target: btcTarget, cash: 10_000_000, fee: 200,
+  markets: [
+    { ticker: "KXBTC15M-A", title: "Bitcoin earlier", from: candleStart, to: candleStart + 120_000, outcome: "yes", netPnl: 2500, drawdown: 400, fills: 2 },
+    { ticker: "KXBTC15M-B", title: "Bitcoin before that", from: candleStart - 900_000, to: candleStart - 780_000, outcome: "no", netPnl: 0, drawdown: 0, fills: 0 },
+  ],
+  skipped: [{ ticker: "KXBTC15M-C", reason: "Fewer than two usable quotes." }],
+};
+function quoteSnapshot() {
+  return Response.json({
+    configured: true, series: btcTarget.ticker, recent: [],
+    current: { ticker: "KXBTC15M-LIVE", title: "Bitcoin now", minutesToClose: 5, yesBid: 5800, yesAsk: 6000 },
+  });
+}
+function sendChat(text: string) {
+  change("Describe your strategy", text);
+  click("Send");
+}
+
+it("resolves a chat market choice and automatically replays the explicitly applied new bot", async () => {
+  const server = workspaceServer();
+  connect(server);
+  const strategy = { ...starterStrategy, name: "Bitcoin favorite", side: "higher" as const, exit: null };
+  const proposal = vi.fn()
+    .mockImplementationOnce(() => Response.json({ type: "clarification", question: "Which Kalshi series?", options: ["Bitcoin 15-minute (KXBTC15M)", "Bitcoin hourly (KXBTC)"] }))
+    .mockImplementationOnce(() => Response.json({ type: "proposal", strategy, explanation: "Buy the higher side.", kalshiTarget: btcTarget }));
+  const replay = vi.fn((_input: unknown) => Response.json(btcReplay));
+  vi.stubGlobal("fetch", vi.fn(async (path: string, options?: RequestInit) => {
+    if (path === "/api/strategy-proposals") return proposal(JSON.parse(String(options?.body)));
+    if (path === "/api/kalshi/replay") return replay(JSON.parse(String(options?.body)));
+    return quoteSnapshot();
+  }));
+  const view = await openPage("/bots/new", await NewBotPage());
+  await screen.findByRole("heading", { name: "What should this bot do?" });
+  sendChat("Buy the higher side in Bitcoin markets at 95 cents in the last few minutes.");
+  const id = await followNewChat(view);
+  fireEvent.click(await screen.findByRole("button", { name: "Bitcoin 15-minute (KXBTC15M)" }));
+  await screen.findByText("Buy the higher side.");
+  const chat = within(screen.getByRole("region", { name: "Strategy chat" }));
+  expect(chat.getByText("Hold to settlement")).toBeTruthy();
+  expect(chat.getByText("Bitcoin 15-minute")).toBeTruthy();
+  expect(proposal).toHaveBeenLastCalledWith(expect.objectContaining({
+    kalshi: { currentTarget: null }, prompt: expect.stringContaining("User: Bitcoin 15-minute (KXBTC15M)"),
+  }));
+  expect(replay).not.toHaveBeenCalled();
+  expect(chat.queryByRole("button", { name: "Create bot" })).toBeNull();
+  click("Apply to draft");
+  expect(await chat.findByText("2 markets replayed", { exact: false })).toBeTruthy();
+  expect(replay).toHaveBeenCalledExactlyOnceWith({ target: btcTarget, strategy });
+  expect(chat.getByText(/1 market skipped/)).toBeTruthy();
+  expect(within(chat.getByRole("region", { name: "Kalshi quote snapshot" })).getAllByText(/58¢/)).toHaveLength(1);
+  expect(server.writes.at(-1)?.bots.at(-1)?.revisions).toEqual([]);
+  fireEvent.click(chat.getByRole("button", { name: "Save revision" }));
+  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.revisions[0].kalshiTarget).toEqual(btcTarget));
+  const created = server.writes.at(-1)!.bots.at(-1)!;
+  expect(created.id).toBe(id);
+  expect(created.kalshiTarget).toEqual(btcTarget);
+  expect(JSON.stringify(created)).not.toContain("netPnl");
+  view.unmount();
+  await openPage(`/bots/${created.id}`, await BotDetailPage({ params: Promise.resolve({ id: created.id }) }));
+  expect(await screen.findByText("Buy the higher side.")).toBeTruthy();
+  expect(await screen.findByRole("region", { name: "Kalshi replay results" })).toBeTruthy();
+});
+
+it("applies target-only revisions and retries replay with the original rules after edits", async () => {
+  const server = workspaceServer();
+  connect(server);
+  const target = { kind: "market", ticker: "KXBTC15M-A", title: "Bitcoin at noon" } as const;
+  const replay = vi.fn()
+    .mockImplementationOnce(() => Response.json({ error: "Kalshi history is temporarily unavailable." }, { status: 502 }))
+    .mockImplementationOnce(() => Response.json({ ...btcReplay, target, markets: [{ ...btcReplay.markets[1], ticker: target.ticker, title: target.title }], skipped: [] }));
+  vi.stubGlobal("fetch", vi.fn(async (path: string, options?: RequestInit) => {
+    if (path === "/api/strategy-proposals") return Response.json({
+      type: "proposal", strategy: starterStrategy, explanation: "Changed the replay target.", kalshiTarget: target,
+    });
+    return replay(JSON.parse(String(options?.body)));
+  }));
+  await openPage(`/bots/${starterId}`, await BotDetailPage({ params: Promise.resolve({ id: starterId }) }));
+  await screen.findByRole("heading", { name: "How should this strategy change?" });
+  sendChat("Use KXBTC15M-A instead.");
+  await screen.findByText("Changed the replay target.");
+  expect(button("Apply to draft")).toHaveProperty("disabled", false);
+  click("Apply to draft");
+  expect((await screen.findByRole("alert")).textContent).toBe("Kalshi history is temporarily unavailable.");
+  expect(server.writes.at(-1)?.bots[0].revisions).toHaveLength(1);
+  fireEvent.click(within(screen.getByRole("region", { name: "Strategy chat" })).getByRole("button", { name: "Save revision" }));
+  await waitFor(() => expect(server.writes.at(-1)?.bots[0].revisions[1].kalshiTarget).toEqual(target));
+  change("Contracts / entry", "17");
+  click("Retry replay");
+  expect(await screen.findByText("1 market replayed", { exact: false })).toBeTruthy();
+  expect(replay.mock.calls.map(([body]) => body)).toEqual(Array(2).fill({ target, strategy: starterStrategy }));
+  expect(within(screen.getByRole("region", { name: "Kalshi replay results" })).getByText("0", { exact: true })).toBeTruthy();
+});
+
+it("replays an unlinked saved strategy by verifying a ticker directly", async () => {
+  const server = workspaceServer();
+  connect(server);
+  const lookup = vi.fn()
+    .mockImplementationOnce(() => Response.json({ error: "Kalshi could not find that market or series ticker." }, { status: 404 }))
+    .mockImplementationOnce(() => Response.json({ target: btcTarget }));
+  const replay = vi.fn((_input: unknown) => Response.json(btcReplay));
+  const request = vi.fn(async (path: string, options?: RequestInit) => {
+    if (path.includes("?target=")) return lookup(path);
+    if (path === "/api/kalshi/replay") return replay(JSON.parse(String(options?.body)));
+    return quoteSnapshot();
+  });
+  vi.stubGlobal("fetch", request);
+  await openPage(`/bots/${starterId}`, await BotDetailPage({ params: Promise.resolve({ id: starterId }) }));
+  fireEvent.click(await screen.findByRole("button", { name: "Run replay" }));
+  change("Kalshi market or series ticker", "KXUNKNOWN");
+  click("Link and replay");
+  await screen.findByText("Kalshi could not find that market or series ticker.");
+  expect(replay).not.toHaveBeenCalled();
+  change("Kalshi market or series ticker", "kxbtc15m");
+  click("Link and replay");
+  expect(await screen.findByRole("region", { name: "Kalshi replay results" })).toBeTruthy();
+  expect(lookup).toHaveBeenLastCalledWith("/api/kalshi/markets?target=kxbtc15m");
+  expect(replay).toHaveBeenCalledExactlyOnceWith({ strategy: starterStrategy, target: btcTarget });
+  expect(request.mock.calls.some(([path]) => path === "/api/strategy-proposals")).toBe(false);
+  await waitFor(() => expect(server.writes.at(-1)?.bots[0].kalshiTarget).toEqual(btcTarget));
+  expect(server.writes.at(-1)?.bots[0].revisions).toHaveLength(1);
+});
+
+it("keeps a late replay on the original bot when the user switches chat", async () => {
+  const workspace = savedWorkspace();
+  workspace.bots[0].kalshiTarget = btcTarget;
+  connect(workspaceServer(workspace));
+  let finish!: (response: Response) => void;
+  const response = new Promise<Response>((resolve) => { finish = resolve; });
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => path === "/api/kalshi/replay" ? response : quoteSnapshot()));
+  const botPage = (id: string) => BotDetailPage({ params: Promise.resolve({ id }) });
+  const view = await openPage(`/bots/${starterId}`, await botPage(starterId));
+  fireEvent.click(await screen.findByRole("button", { name: "Run replay" }));
+  await screen.findByText("Replaying settled Kalshi markets…");
+  const otherId = workspace.bots[1].id;
+  router.pathname = `/bots/${otherId}`;
+  view.rerender(await WorkspaceLayout({ children: await botPage(otherId) }));
+  await screen.findByRole("heading", { name: "How should this strategy change?" });
+  await act(() => finish(Response.json(btcReplay)));
+  expect(screen.queryByRole("region", { name: "Kalshi replay results" })).toBeNull();
+  router.pathname = `/bots/${starterId}`;
+  view.rerender(await WorkspaceLayout({ children: await botPage(starterId) }));
+  expect(await screen.findByRole("region", { name: "Kalshi replay results" })).toBeTruthy();
+});

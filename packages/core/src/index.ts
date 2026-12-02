@@ -3,4 +3,5 @@ export * from "./market";
 export * from "./replay";
 export * from "./fixtures";
 export * from "./kalshi";
+export * from "./kalshi-target";
 export * from "./feed";

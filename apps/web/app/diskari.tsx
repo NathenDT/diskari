@@ -10,11 +10,14 @@ import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, 
 import type { CommunityExample, Market } from "@diskari/core";
 import { createSupabaseWorkspaceStore, useWorkspace } from "@diskari/workspace";
 import { createClient } from "../utils/supabase/client";
+import { useBotChatSession } from "./bot-chat-session";
+import { useChatReplays } from "./bot-replay";
 import { ReplayScreen } from "./replay-screen";
 import { Discover } from "./discover";
 import { KalshiKeys } from "./kalshi-keys";
 import { SignOutButton } from "./sign-out-button";
 
+const strategyProposalUrl = "/api/strategy-proposals";
 const replayStorage = {
   read: async (key: string) => window.localStorage.getItem(key),
   write: async (key: string, value: string) => window.localStorage.setItem(key, value),
@@ -41,6 +44,8 @@ function accountName(email: string) {
 const WorkspaceContext = createContext<{
   model: ReturnType<typeof useWorkspace>;
   imports: Market[];
+  chatReplays: ReturnType<typeof useChatReplays>;
+  chatSession: ReturnType<typeof useBotChatSession>;
   addImport: (market: Market) => void;
   fork: (example: CommunityExample) => void;
   save: () => ReturnType<ReturnType<typeof useWorkspace>["save"]>;
@@ -91,12 +96,18 @@ function AccountMenu({ email, disabled, current }: { email: string; disabled: bo
 export function Diskari({ accountId, email, children }: { accountId: string; email: string; children: ReactNode }) {
   const store = useMemo(() => createSupabaseWorkspaceStore(createClient, accountId), [accountId]);
   const pathname = usePathname();
-  const model = useWorkspace(store, replayStorage, accountId, "/api/strategy-proposals", pathname === "/bots/new");
+  const model = useWorkspace(store, replayStorage, accountId, strategyProposalUrl, pathname === "/bots/new");
+  const chatReplays = useChatReplays(accountId);
   const router = useRouter();
   const segment = useSelectedLayoutSegment();
   const page: Page = segment === "bots" || segment === "replay" || segment === "settings" ? segment : "feed";
+  const chatting = /^\/bots\/[^/]+$/.test(pathname);
   const [imports, setImports] = useState<Market[]>([]);
   const [status, setStatus] = useState<{ page: Page; message: string } | null>(null);
+  const chatSession = useBotChatSession(model, strategyProposalUrl, (id) => {
+    setStatus({ page: "bots", message: "New bot created." });
+    router.replace(`/bots/${id}`);
+  });
   const detailId = page === "bots" ? pathname.match(/^\/bots\/([^/]+)$/)?.[1] : undefined;
   const detailBot = detailId && detailId !== "new" ? model.state.bots.find((item) => item.id === detailId) : undefined;
   const current = page !== "bots" ? pages[page]
@@ -147,10 +158,10 @@ export function Diskari({ accountId, email, children }: { accountId: string; ema
     </aside>
 
     <div className="app-main">
-      <main className={page === "feed" ? "main-content feed-main" : "main-content"} id="main">
-        <div className="screen-heading"><div><h1>{current.title}</h1><p>{current.text}</p></div>
+      <main className={chatting ? "main-content bot-chat-main" : page === "feed" ? "main-content feed-main" : "main-content"} id="main">
+        {!chatting && <div className="screen-heading"><div><h1>{current.title}</h1><p>{current.text}</p></div>
           {page === "replay" && <span className="heading-detail"><ArrowDownToLine size={15} /> Quote history</span>}
-        </div>
+        </div>}
         <div className="sr-only" role="status">{status?.page === page ? status.message : ""}</div>
         {model.storageError ? <div className="workspace-notice notice error">
           <p role="alert">{model.storageError}</p>
@@ -158,7 +169,7 @@ export function Diskari({ accountId, email, children }: { accountId: string; ema
             ? <button className="secondary-button" onClick={model.reloadWorkspace}>Discard unsynced edits and reload</button>
             : <button className="secondary-button" onClick={model.retrySync}>{model.ready ? "Retry sync" : "Retry loading"}</button>}
         </div> : (page === "bots" || !model.ready) && <p className="workspace-sync" role="status">{syncLabels[model.syncStatus]}</p>}
-        <WorkspaceContext.Provider value={{ model, imports, fork, save, createBot, accountId, email,
+        <WorkspaceContext.Provider value={{ model, imports, chatReplays, chatSession, fork, save, createBot, accountId, email,
           addImport: (market) => setImports((currentImports) => [
             ...currentImports.filter((item) => item.id !== market.id), market,
           ]),

@@ -25,8 +25,8 @@ function remaining(minutes: number) {
   return `${Math.floor(total / 60)}m ${String(total % 60).padStart(2, "0")}s to close`;
 }
 
-export function KalshiMarket({ series: preset = "", showSignal = false, onLoad }: {
-  series?: string; showSignal?: boolean; onLoad?: (market: Market) => void;
+export function KalshiMarket({ series: preset = "", showSignal = false, compact = false, onLoad }: {
+  series?: string; showSignal?: boolean; compact?: boolean; onLoad?: (market: Market) => void;
 }) {
   const [draft, setDraft] = useState(preset);
   const [series, setSeries] = useState(preset);
@@ -47,7 +47,10 @@ export function KalshiMarket({ series: preset = "", showSignal = false, onLoad }
     let running = true;
     async function load() {
       try {
-        const response = await fetch(series ? `/api/kalshi/markets?series=${encodeURIComponent(series)}` : "/api/kalshi/markets");
+        const params = new URLSearchParams();
+        if (series) params.set("series", series);
+        if (compact) params.set("snapshot", "quote");
+        const response = await fetch(`/api/kalshi/markets${params.size ? `?${params}` : ""}`);
         const body = await response.json() as Snapshot & { error?: string };
         if (!response.ok) throw new Error(body.error || "The Kalshi market could not be loaded.");
         if (!running) return;
@@ -60,9 +63,9 @@ export function KalshiMarket({ series: preset = "", showSignal = false, onLoad }
     }
     void load();
     if (!series) return () => { running = false; };
-    const timer = window.setInterval(() => void load(), 5000);
+    const timer = window.setInterval(() => void load(), compact ? 15_000 : 5000);
     return () => { running = false; window.clearInterval(timer); };
-  }, [series]);
+  }, [series, compact]);
 
   function applySeries(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -97,15 +100,15 @@ export function KalshiMarket({ series: preset = "", showSignal = false, onLoad }
   const signal = showSignal && current && typeof current.yesBid === "number" && typeof current.yesAsk === "number"
     ? favoriteSide(current.yesBid, current.yesAsk, current.minutesToClose) : null;
 
-  return <section className="panel">
+  return <section className={compact ? "panel chat-kalshi-quote" : "panel"} aria-label={compact ? "Kalshi quote snapshot" : undefined}>
     <div className="panel-heading">
       <span className="feature-icon"><Activity size={18} /></span>
       <div>
-        <h2>Kalshi market</h2>
-        <p>{current ? `${current.title} · ${remaining(current.minutesToClose)}` : "Load any series to see its open contract"}</p>
+        <h2>{compact ? series : "Kalshi market"}</h2>
+        <p>{current ? `${current.title} · ${remaining(current.minutesToClose)}` : compact ? "Kalshi quote snapshot" : "Load any series to see its open contract"}</p>
       </div>
     </div>
-    <form className="key-form" onSubmit={applySeries}>
+    {!compact && <form className="key-form" onSubmit={applySeries}>
       <label className="field-label">Series ticker
         <input value={draft} autoCapitalize="characters" spellCheck={false} placeholder="e.g. KXBTC15M"
           onChange={(event) => setDraft(event.target.value)} />
@@ -113,7 +116,7 @@ export function KalshiMarket({ series: preset = "", showSignal = false, onLoad }
       <div className="button-row">
         <button className="secondary-button" type="submit" disabled={!draft.trim()}>Load series</button>
       </div>
-    </form>
+    </form>}
     {snapshot?.configured === false && <p className="notice">Live Kalshi markets are not configured for this app.</p>}
     {!snapshot && !error && series && <p className="text-muted">Loading {series}…</p>}
     {error && <p className="notice error">{error}</p>}

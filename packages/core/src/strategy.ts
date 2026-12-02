@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { kalshiTarget, type KalshiTarget } from "./kalshi-target";
 
 export const signals = ["midpoint", "spread", "priceChange5m", "volume5m", "minutesToClose"] as const;
 export const strategySides = ["yes", "no", "higher"] as const;
@@ -119,7 +120,7 @@ export function parseDraft(draft: StrategyDraft) {
 const proposalShape = z.strictObject({
   result: z.discriminatedUnion("type", [
     z.strictObject({ type: z.literal("proposal"), strategy: strategyShape, explanation: z.string() }),
-    z.strictObject({ type: z.literal("clarification"), question: z.string() }),
+    z.strictObject({ type: z.literal("clarification"), question: z.string(), options: z.array(z.string()) }),
   ]),
 });
 export const proposalOutput = proposalShape;
@@ -128,9 +129,13 @@ export const proposalRequest = z.strictObject({
   prompt: z.string().trim().min(1).max(2_000),
   currentStrategy: strategySpec.nullable().optional(),
   feedback: z.string().trim().min(1).max(600).optional(),
+  kalshi: z.strictObject({ currentTarget: kalshiTarget.nullable(), nameChat: z.literal(true).optional() }).optional(),
 });
 
-export type Proposal = z.infer<typeof proposalOutput>["result"];
+type GeneratedProposal = z.infer<typeof proposalOutput>["result"];
+export type Proposal = (Exclude<GeneratedProposal, { type: "proposal" }> |
+  (Extract<GeneratedProposal, { type: "proposal" }> & { kalshiTarget?: KalshiTarget; kalshiIssue?: string }))
+  & { chatTitle?: string };
 export type ProposalRequest = z.infer<typeof proposalRequest>;
 
 export function sideLabel(side: StrategySide) {
@@ -145,20 +150,28 @@ export function conditionLabel(condition: Condition | DraftGroup["conditions"][n
     .replace("—¢", "—");
 }
 
-export function strategyChanges(before: StrategyDraft, after: StrategySpec) {
-  const comparison = toDraft(after);
+export function strategyFields(strategy: StrategySpec) {
+  return describeDraft(toDraft(strategy));
+}
+
+function describeDraft(draft: StrategyDraft) {
   const describe = (group: DraftGroup | null, empty: string) => group
     ? `Match ${group.match} · ${group.conditions.map(conditionLabel).join(" · ")}`
     : empty;
-  const fields = [
-    { label: "Name", before: before.name, after: comparison.name },
-    { label: "Description", before: before.description, after: comparison.description },
-    { label: "Side", before: before.side.toUpperCase(), after: comparison.side.toUpperCase() },
-    { label: "Contracts per entry", before: before.contracts, after: comparison.contracts },
-    { label: "Maximum entry cost (¢)", before: before.maxEntryCostCents, after: comparison.maxEntryCostCents },
-    { label: "Re-entry cooldown (min)", before: before.cooldownMinutes, after: comparison.cooldownMinutes },
-    { label: "Entry rules", before: describe(before.entry, ""), after: describe(comparison.entry, "") },
-    { label: "Exit rules", before: describe(before.exit, "Hold to settlement"), after: describe(comparison.exit, "Hold to settlement") },
+  return [
+    { label: "Name", value: draft.name },
+    { label: "Description", value: draft.description },
+    { label: "Side", value: draft.side.toUpperCase() },
+    { label: "Contracts per entry", value: draft.contracts },
+    { label: "Maximum entry cost (¢)", value: draft.maxEntryCostCents },
+    { label: "Re-entry cooldown (min)", value: draft.cooldownMinutes },
+    { label: "Entry rules", value: describe(draft.entry, "") },
+    { label: "Exit rules", value: describe(draft.exit, "Hold to settlement") },
   ];
-  return fields.filter((field) => field.before !== field.after);
+}
+
+export function strategyChanges(before: StrategyDraft, after: StrategySpec) {
+  const draftFields = describeDraft(before);
+  return strategyFields(after).flatMap(({ label, value }, index) =>
+    draftFields[index].value === value ? [] : [{ label, before: draftFields[index].value, after: value }]);
 }

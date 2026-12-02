@@ -3,7 +3,12 @@ import OpenAI from "openai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../app/api/strategy-proposals/route";
 
-const parse = vi.hoisted(() => vi.fn());
+const { parse, account, key, resolve } = vi.hoisted(() => ({
+  parse: vi.fn(), account: vi.fn(), key: vi.fn(), resolve: vi.fn(),
+}));
+vi.mock("../utils/supabase/session", () => ({ readWorkspaceAccount: account }));
+vi.mock("../utils/kalshi/app-key", () => ({ readAppKey: key }));
+vi.mock("../utils/kalshi/targets", () => ({ resolveTarget: resolve }));
 vi.mock("openai", async (importOriginal) => {
   const { default: SDK } = await importOriginal<typeof import("openai")>();
   return {
@@ -30,6 +35,9 @@ async function expectError(input: Request, status: number, error: RegExp) {
 
 beforeEach(() => {
   parse.mockReset();
+  resolve.mockReset();
+  account.mockReset().mockResolvedValue({ id: "account" });
+  key.mockReset().mockReturnValue({ keyId: "test-key", privateKey: "fixture" });
   vi.stubEnv("OPENAI_API_KEY", "test-key");
   vi.stubEnv("OPENAI_MODEL", "");
 });
@@ -69,7 +77,7 @@ describe("strategy proposal route", () => {
 
   it("returns a clarification using the configured model", async () => {
     vi.stubEnv("OPENAI_MODEL", "test-model");
-    const result = { type: "clarification", question: "What price?" };
+    const result = { type: "clarification", question: "What price?", options: [] };
     parse.mockResolvedValue({ output_parsed: { result } });
     const response = await POST(request());
     expect(response.status).toBe(200);
@@ -77,10 +85,20 @@ describe("strategy proposal route", () => {
     expect(parse).toHaveBeenCalledWith(expect.objectContaining({ model: "test-model" }), expect.anything());
   });
 
+  it("keeps up to four short clarification choices", async () => {
+    parse.mockResolvedValue({ output_parsed: { result: {
+      type: "clarification",
+      question: "Which side?",
+      options: [" YES ", "", "NO", "x".repeat(81), "Hold", "Extra"],
+    } } });
+    const response = await POST(request());
+    expect(await response.json()).toEqual({ type: "clarification", question: "Which side?", options: ["YES", "NO", "Hold", "Extra"] });
+  });
+
   it.each([
     ["missing output", null, /no complete proposal/],
-    ["blank question", { type: "clarification", question: " " }, /invalid clarification/],
-    ["overlong question", { type: "clarification", question: "a".repeat(601) }, /invalid clarification/],
+    ["blank question", { type: "clarification", question: " ", options: [] }, /invalid clarification/],
+    ["overlong question", { type: "clarification", question: "a".repeat(601), options: [] }, /invalid clarification/],
     ["invalid rules", { type: "proposal", strategy: { ...newStrategy, contracts: 0 }, explanation: "Change" }, /outside the supported parameters/],
     ["blank explanation", { type: "proposal", strategy: newStrategy, explanation: "" }, /outside the supported parameters/],
     ["overlong explanation", { type: "proposal", strategy: newStrategy, explanation: "a".repeat(601) }, /outside the supported parameters/],
@@ -96,5 +114,57 @@ describe("strategy proposal route", () => {
   ] as const)("maps %s to a retryable response", async (_case, error, status, message) => {
     parse.mockRejectedValue(error);
     await expectError(request(), status, message);
+  });
+});
+
+describe("Kalshi proposal mode", () => {
+  const kalshiInput = JSON.stringify({ ...validInput, kalshi: { currentTarget: null } });
+  const result = { type: "proposal", strategy: newStrategy, explanation: "Use the requested series." };
+  const intent = { kind: "name", query: "Bitcoin 15 minutes" };
+  const target = { kind: "series", title: "Bitcoin 15-minute", ticker: "KXBTC15M" };
+
+  beforeEach(() => {
+    parse.mockResolvedValue({ output_parsed: { result, target: intent } });
+  });
+
+  it("returns a title based on the first message even when clarifying", async () => {
+    parse.mockResolvedValueOnce({ output_parsed: {
+      result: { type: "clarification", question: "Which side?", options: ["YES", "NO"] },
+      target: null, chatTitle: "  Bitcoin Threshold  ",
+    } });
+    const opening = JSON.stringify({ ...validInput, kalshi: { currentTarget: null, nameChat: true } });
+    expect(await (await POST(request(opening))).json()).toMatchObject({
+      type: "clarification", question: "Which side?", chatTitle: "Bitcoin Threshold",
+    });
+  });
+
+  it("requires an account before asking the model for Kalshi targets", async () => {
+    account.mockResolvedValueOnce(null);
+    await expectError(request(kalshiInput), 401, /Sign in/);
+    expect(parse).not.toHaveBeenCalled();
+  });
+
+  it("returns only a server-verified Kalshi target", async () => {
+    resolve.mockResolvedValueOnce([target]);
+    expect(await (await POST(request(kalshiInput))).json()).toEqual({ ...result, kalshiTarget: target });
+    expect(resolve).toHaveBeenCalledWith(intent, { keyId: "test-key", privateKey: "fixture" });
+  });
+
+  it("returns ticker choices for an ambiguous market and asks for a ticker if nothing matches", async () => {
+    resolve.mockResolvedValueOnce([target, { ...target, title: "Bitcoin hourly", ticker: "KXBTC" }]).mockResolvedValueOnce([]);
+    expect(await (await POST(request(kalshiInput))).json()).toMatchObject({
+      type: "clarification", options: ["Bitcoin 15-minute (KXBTC15M)", "Bitcoin hourly (KXBTC)"],
+    });
+    expect(await (await POST(request(kalshiInput))).json()).toMatchObject({
+      type: "clarification", question: expect.stringMatching(/exact Kalshi market or series ticker/), options: [],
+    });
+  });
+
+  it("returns editable rules when verifying the target fails", async () => {
+    key.mockReturnValueOnce(null);
+    resolve.mockRejectedValueOnce(new Error("Temporary failure"));
+    expect(await (await POST(request(kalshiInput))).json()).toMatchObject({ ...result, kalshiIssue: expect.stringMatching(/configured/) });
+    const withTarget = JSON.stringify({ ...validInput, kalshi: { currentTarget: target } });
+    expect(await (await POST(request(withTarget))).json()).toMatchObject({ ...result, kalshiIssue: expect.stringMatching(/keep its current target/) });
   });
 });

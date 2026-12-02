@@ -4,9 +4,7 @@ import { GitFork, LayoutGrid, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { btc15mBot } from "@diskari/workspace";
-import { KalshiMarket } from "./kalshi-market";
-import { Assistant, RuleEditor, StrategyPreview } from "./builder";
+import { BotChat } from "./bot-chat";
 import { useDiskariWorkspace } from "./diskari";
 
 function botName(name: string) {
@@ -29,20 +27,6 @@ function DeleteBot({ id, name, redirect }: { id: string; name: string; redirect?
   return redirect
     ? <button type="button" className="secondary-button" onClick={() => setConfirming(true)}><Trash2 size={16} /> Delete bot</button>
     : <button type="button" className="icon-button" aria-label={`Delete ${name}`} onClick={() => setConfirming(true)}><Trash2 size={15} /></button>;
-}
-
-function Builder({ intent }: { intent: "create" | "save" }) {
-  const router = useRouter();
-  const { model, save, createBot } = useDiskariWorkspace();
-  const onSave = intent === "create" ? createBot : save;
-  const onReplay = intent === "create" ? createBot : () => { if (save()) router.push("/replay"); };
-  return <div className="builder-grid">
-    <div className="screen-stack">
-      <Assistant model={model} />
-      <RuleEditor model={model} onSave={onSave} intent={intent} />
-    </div>
-    <StrategyPreview model={model} onReplay={onReplay} intent={intent} />
-  </div>;
 }
 
 export function BotList() {
@@ -82,7 +66,7 @@ export function BotList() {
 export function BotCreate() {
   const { model } = useDiskariWorkspace();
   if (!model.ready) return null;
-  return <Builder intent="create" />;
+  return <BotChat intent="create" />;
 }
 
 export function BotDetail({ id }: { id: string }) {
@@ -98,9 +82,5 @@ export function BotDetail({ id }: { id: string }) {
     <Link className="secondary-button" href="/bots">Back to bots</Link>
   </section>;
   if (model.bot?.id !== id) return null;
-  return <div className="screen-stack">
-    <KalshiMarket series={saved.kalshiSeries ?? ""} showSignal={saved.id === btc15mBot.id} />
-    <div className="bot-detail-delete"><DeleteBot id={saved.id} name={botName(saved.draft.name)} redirect /></div>
-    <Builder intent="save" />
-  </div>;
+  return <BotChat key={saved.id} intent="save" toolbar={<DeleteBot id={saved.id} name={botName(saved.draft.name)} redirect />} />;
 }

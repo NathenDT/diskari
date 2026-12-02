@@ -1,16 +1,18 @@
 import {
-  appendQuote, dollarUnits, dollarUnitsFromText, marketFromCandles, minuteMs, type Market,
+  appendQuote, dollarUnits, dollarUnitsFromText, kalshiTicker, marketFromCandles, minuteMs, type Market,
 } from "@diskari/core";
 import { signKalshiRequest } from "./crypto";
 
 const apiBase = "https://external-api.kalshi.com/trade-api/v2";
-const tickerPattern = /^[A-Z0-9_-]{1,80}$/;
 export type ListedMarket = {
   ticker: string;
   title: string;
   series: string;
   closeTime: number;
   openTime: number | null;
+  settlementTime: number | null;
+  settled: boolean;
+  binary: boolean;
   result: "yes" | "no" | "";
   yesBid: number | null;
   yesAsk: number | null;
@@ -30,11 +32,17 @@ export type SeriesSnapshot = {
   recent: { ticker: string; title: string; closeTime: number; result: "yes" | "no" | "" }[];
 };
 
-type Credential = { keyId: string; privateKey: string };
+export type Credential = { keyId: string; privateKey: string };
+
+export class KalshiHttpError extends Error {
+  constructor(readonly status: number) {
+    super(`Kalshi market data is unavailable (${status}).`);
+  }
+}
 
 export function normalizeKalshiTicker(value: string, label: string) {
   const ticker = value.trim().toUpperCase();
-  if (!tickerPattern.test(ticker)) throw new Error(`Enter a Kalshi ${label}.`);
+  if (!kalshiTicker.safeParse(ticker).success) throw new Error(`Enter a Kalshi ${label}.`);
   return ticker;
 }
 
@@ -62,8 +70,9 @@ export async function kalshiGet(pathAndQuery: string, credential: Credential, fe
       "KALSHI-ACCESS-SIGNATURE": signKalshiRequest(credential.privateKey, timestamp, "GET", url.pathname),
     },
     cache: "no-store",
+    signal: AbortSignal.timeout(5000),
   });
-  if (!response.ok) throw new Error(`Kalshi market data is unavailable (${response.status}).`);
+  if (!response.ok) throw new KalshiHttpError(response.status);
   return response.json() as Promise<unknown>;
 }
 
@@ -83,17 +92,24 @@ export function listedMarkets(payload: unknown): ListedMarket[] {
   return markets.flatMap((item) => {
     if (!item || typeof item !== "object") return [];
     const record = item as Record<string, unknown>;
-    if (typeof record.ticker !== "string" || typeof record.title !== "string" || typeof record.close_time !== "string") return [];
+    if (typeof record.ticker !== "string" || !kalshiTicker.safeParse(record.ticker).success
+      || typeof record.close_time !== "string") return [];
     const closeTime = Date.parse(record.close_time);
     if (!Number.isFinite(closeTime)) return [];
     const openTime = typeof record.open_time === "string" ? Date.parse(record.open_time) : NaN;
+    const parsedSettlement = typeof record.settlement_ts === "string" ? Date.parse(record.settlement_ts) : NaN;
+    const settlementTime = Number.isFinite(parsedSettlement) && parsedSettlement >= closeTime ? parsedSettlement : null;
     const result = record.result === "yes" || record.result === "no" ? record.result : "";
     return [{
       ticker: record.ticker,
-      title: record.title,
+      title: (typeof record.title === "string" && record.title.trim())
+        || (typeof record.yes_sub_title === "string" && record.yes_sub_title.trim()) || record.ticker,
       series: seriesTicker(record, record.ticker),
       closeTime,
       openTime: Number.isFinite(openTime) ? openTime : null,
+      settlementTime,
+      settled: record.status === "finalized" || record.status === "settled" || settlementTime !== null || (record.status == null && !!result),
+      binary: record.market_type !== "scalar" && !record.mve_collection_ticker,
       result,
       yesBid: dollarField(record.yes_bid_dollars),
       yesAsk: dollarField(record.yes_ask_dollars),
@@ -134,10 +150,11 @@ async function priced(market: ListedMarket, credential: Credential, fetchImpl: t
   }
 }
 
-export async function loadSeriesSnapshot(series: string, credential: Credential, fetchImpl: typeof fetch = fetch): Promise<SeriesSnapshot> {
+export async function loadSeriesSnapshot(series: string, credential: Credential, fetchImpl: typeof fetch = fetch, includeRecent = true): Promise<SeriesSnapshot> {
   const ticker = normalizeKalshiTicker(series, "series ticker");
   const open = listedMarkets(await kalshiGet(`/markets?series_ticker=${encodeURIComponent(ticker)}&status=open&limit=20`, credential, fetchImpl));
-  const settled = listedMarkets(await kalshiGet(`/markets?series_ticker=${encodeURIComponent(ticker)}&status=settled&limit=8`, credential, fetchImpl));
+  const settled = includeRecent
+    ? listedMarkets(await kalshiGet(`/markets?series_ticker=${encodeURIComponent(ticker)}&status=settled&limit=8`, credential, fetchImpl)) : [];
   const current = [...open].sort((left, right) => left.closeTime - right.closeTime)[0] ?? null;
   const prices = current ? await priced(current, credential, fetchImpl) : null;
   const minutesToClose = current ? (current.closeTime - Date.now()) / minuteMs : 0;

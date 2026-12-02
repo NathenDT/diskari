@@ -151,7 +151,19 @@ export const examples: CommunityExample[] = [
 ];
 
 export const promptExamples = [
-  { label: "Price threshold", text: "Buy five YES contracts when the YES midpoint is at or below 35¢ and the spread is no more than 3¢. Exit when the midpoint reaches 55¢. Cap each entry at $5 and wait five minutes after an exit." },
-  { label: "Late momentum", text: "Buy ten YES contracts in the last hour when the five-minute midpoint change is at least 3¢. Exit at an 85¢ midpoint. Cap each entry at $10 and wait five minutes after exiting." },
-  { label: "Volume filter", text: "Add an entry condition that requires at least 150 contracts of volume in the preceding five minutes. Keep the other rules the same." },
+  {
+    label: "Price threshold",
+    description: "Buy below a price limit when the spread is tight.",
+    text: "Buy five YES contracts when the YES midpoint is at or below 35¢ and the spread is no more than 3¢. Exit when the midpoint reaches 55¢. Cap each entry at $5 and wait five minutes after an exit.",
+  },
+  {
+    label: "Late momentum",
+    description: "Buy when prices rise near market close.",
+    text: "Buy ten YES contracts in the last hour when the five-minute midpoint change is at least 3¢. Exit at an 85¢ midpoint. Cap each entry at $10 and wait five minutes after exiting.",
+  },
+  {
+    label: "Volume filter",
+    description: "Require a minimum amount of recent trading.",
+    text: "Add an entry condition that requires at least 150 contracts of volume in the preceding five minutes. Keep the other rules the same.",
+  },
 ];

@@ -1,25 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  marketRange, newStrategy, parseDraft, parseUtcInput, priceUnits, runReplay,
-  strategySpec, toDraft, type CommunityExample, type Market, type Proposal, type ReplayResult, type StrategyDraft,
+  defaultReplay, kalshiTarget, marketRange, newStrategy, parseDraft, parseUtcInput, priceUnits, runReplay,
+  sameKalshiTarget, strategySpec, toDraft, type CommunityExample, type KalshiTarget, type Market, type Proposal, type ReplayResult, type StrategyDraft,
 } from "@diskari/core";
 import {
-  botId, localId, sameDocument, starter, useBotPersistence,
-  type Bot, type ReplayHistoryStore, type Revision, type RunSummary, type WorkspaceStore,
+  botId, botKalshiTarget, localId, sameDocument, starter, useBotPersistence,
+  type Bot, type ChatMessage, type ReplayHistoryStore, type Revision, type RunSummary, type WorkspaceStore,
 } from "./persistence";
 
-export { btc15mBot, localId } from "./persistence";
-export type { Bot, Revision, RunSummary } from "./persistence";
+export { botKalshiTarget, btc15mBot, localId } from "./persistence";
+export type { Bot, ChatMessage, Revision, RunSummary } from "./persistence";
 export { createSupabaseWorkspaceStore, type FeedEntry } from "./supabase";
 export { savedBotSnapshots, useFeed } from "./feed";
 export { useDemoDiscussion } from "./demo-discussion";
 
 export type RunView = { revision: Revision; result: ReplayResult; market: Market; primary: RunSummary };
 type Feedback = { author: string; text: string };
-type ProposalState = { botId: string; base: StrategyDraft; result: Proposal };
+export type ProposalState = { botId: string; base: StrategyDraft; baseTarget?: KalshiTarget; result: Proposal };
 type ActiveRequest = { botId: string; controller: AbortController };
 
-export const defaultReplay = { cash: "1000", fee: "0.02" };
+export { defaultReplay };
 
 export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistoryStore, accountId: string, proposalUrl: string, editingNew = false) {
   const {
@@ -63,7 +63,10 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
   const subject = editingRef.current && pendingRef.current ? pendingRef.current : bot;
   const validation = useMemo(() => parseDraft(subject ? subject.draft : toDraft(newStrategy)), [subject]);
   const latest = subject?.revisions.at(-1);
-  const dirty = Boolean(subject && (!latest || !sameDocument(subject.draft, toDraft(latest.strategy))));
+  const target = botKalshiTarget(subject);
+  const savedTarget = latest?.kalshiTarget ?? (subject?.kalshiTarget ? undefined : target);
+  const dirty = Boolean(subject && (!latest || !sameDocument(subject.draft, toDraft(latest.strategy))
+    || !sameKalshiTarget(target, savedTarget)));
 
   useEffect(() => {
     if (!resetOnNew.current) return;
@@ -114,15 +117,33 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
     if (!ready || !editingRef.current || !current) return null;
     const parsed = parseDraft(current.draft);
     if (!parsed.success) return null;
-    const revision = { number: 1, savedAt: Date.now(), strategy: parsed.data };
+    const market = botKalshiTarget(current);
+    const revision = { number: 1, savedAt: Date.now(), strategy: parsed.data, ...(market ? { kalshiTarget: market } : {}) };
     const created: Bot = { ...current, draft: toDraft(revision.strategy), revisions: [revision] };
+    publishNew(created);
+    return created.id;
+  }
+
+  function startChat(message: Extract<ChatMessage, { role: "user" }>, fallbackTitle: string) {
+    const current = pendingRef.current;
+    if (!ready || !editingRef.current || !current) return null;
+    const nameChat = !current.draft.name.trim() || current.draft.name === newStrategy.name;
+    const created = {
+      ...current,
+      draft: nameChat ? { ...current.draft, name: fallbackTitle } : current.draft,
+      messages: [...(current.messages ?? []), message].slice(-80),
+    };
+    publishNew(created);
+    return { created, nameChat };
+  }
+
+  function publishNew(created: Bot) {
     suppressNew.current = true;
     editingRef.current = false;
     pendingRef.current = null;
     setPending(null);
     resetAssistant();
     setWorkspace((workspace) => ({ ...workspace, activeId: created.id, bots: [...workspace.bots, created] }));
-    return created.id;
   }
 
   function fork(example: CommunityExample, selectedFeedback: Feedback | null = null) {
@@ -143,24 +164,48 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
     return created;
   }
 
-  function updateDraft(update: (draft: StrategyDraft) => StrategyDraft) {
+  function updateBot(id: string, update: (bot: Bot) => Bot) {
     const currentPending = pendingRef.current;
-    if (editingRef.current && currentPending) {
-      const next = { ...currentPending, draft: update(currentPending.draft) };
+    if (currentPending?.id === id) {
+      const next = update(currentPending);
+      if (next === currentPending) return;
       pendingRef.current = next;
       setPending(next);
       return;
     }
-    setWorkspace((current) => ({
-      ...current,
-      bots: current.bots.map((item) => item.id === current.activeId ? { ...item, draft: update(item.draft) } : item),
-    }));
+    setWorkspace((current) => {
+      const existing = current.bots.find((item) => item.id === id);
+      if (!existing) return current;
+      const next = update(existing);
+      if (next === existing) return current;
+      return { ...current, bots: current.bots.map((item) => item.id === id ? next : item) };
+    });
+  }
+
+  function setChat(messages: ChatMessage[] | ((current: ChatMessage[]) => ChatMessage[]), id = subject?.id) {
+    if (!id) return;
+    updateBot(id, (current) => {
+      const stored = (typeof messages === "function" ? messages(current.messages ?? []) : messages).slice(-80);
+      const next = stored.length ? stored : undefined;
+      return sameDocument(current.messages, next) ? current : { ...current, messages: next };
+    });
+  }
+
+  function updateDraft(update: (draft: StrategyDraft) => StrategyDraft) {
+    if (subject) updateBot(subject.id, (current) => ({ ...current, draft: update(current.draft) }));
+  }
+
+  function setKalshiTarget(market: KalshiTarget) {
+    if (subject) updateBot(subject.id, (current) => withTarget(current, market));
   }
 
   function save() {
     if (!ready || !subject || editingRef.current || !validation.success) return null;
     if (!dirty && latest) return latest;
-    const revision = { number: (latest?.number ?? 0) + 1, savedAt: Date.now(), strategy: validation.data };
+    const revision = {
+      number: (latest?.number ?? 0) + 1, savedAt: Date.now(), strategy: validation.data,
+      ...(target ? { kalshiTarget: target } : {}),
+    };
     const savedId = subject.id;
     setWorkspace((current) => ({
       ...current,
@@ -171,43 +216,29 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
     return revision;
   }
 
+  function nameChat(id: string, previousName: string, name: string) {
+    updateBot(id, (current) => current.draft.name === previousName
+      ? { ...current, draft: { ...current.draft, name } } : current);
+  }
+
   async function generate() {
     if (request.current) return;
     const description = prompt.trim() || (feedback ? "Apply the selected feedback if it can be expressed in the available strategy rules." : "");
     if (!subject) return setAiError("Create a bot before asking for a revision.");
     if (!description) return setAiError("Describe a strategy, or choose a starter prompt.");
-    if (!validation.success) return setAiError("Fix the highlighted fields before asking OpenAI to revise this draft.");
-    if (!proposalUrl) return setAiError("Set EXPO_PUBLIC_API_URL to connect to the Diskari development API.");
+
     setAiError("");
     setProposal(null);
     const controller = new AbortController();
     const active = { controller, botId: subject.id };
-    const base = subject.draft;
     request.current = active;
     setBusy(true);
     const timeout = setTimeout(() => controller.abort(), 30_000);
     try {
-      const response = await fetch(proposalUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          prompt: description,
-          currentStrategy: !latest && !hasEditedDraft(base) ? null : validation.data,
-          ...(feedback ? { feedback: feedback.text } : {}),
-        }),
-        signal: controller.signal,
-      });
-      const result = await response.json() as Proposal | { error: string };
-      if ("error" in result) throw new Error(result.error);
-      if (!response.ok || !["proposal", "clarification"].includes(result.type)) throw new Error("Diskari could not read the AI response.");
-      if (result.type === "proposal" && !strategySpec.safeParse(result.strategy).success) throw new Error("The proposal contains invalid rules.");
-      if (request.current === active) setProposal({ botId: active.botId, base, result });
+      const next = await requestBotProposal(proposalUrl, subject, { prompt: description, feedback: feedback?.text }, controller.signal);
+      if (request.current === active) setProposal(next);
     } catch (error) {
-      if (request.current === active) {
-        setAiError(controller.signal.aborted ? "The AI request timed out. Try again."
-          : error instanceof TypeError ? "Diskari could not reach the AI server. Check the API connection."
-          : error instanceof Error ? error.message : "Diskari could not generate a proposal.");
-      }
+      if (request.current === active) setAiError(proposalErrorMessage(error, controller.signal));
     } finally {
       clearTimeout(timeout);
       if (request.current === active) {
@@ -217,14 +248,29 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
     }
   }
 
-  const stale = Boolean(subject && proposal && (proposal.botId !== subject.id || !sameDocument(proposal.base, subject.draft)));
+  function isProposalStale(next: ProposalState) {
+    return !subject || next.botId !== subject.id || !sameDocument(next.base, subject.draft)
+      || !sameKalshiTarget(next.baseTarget, target);
+  }
+
+  const stale = Boolean(proposal && isProposalStale(proposal));
 
   function apply() {
-    if (!proposal || stale || proposal.result.type !== "proposal") return;
-    const draft = toDraft(proposal.result.strategy);
-    updateDraft(() => draft);
-    setProposal(null);
+    if (!proposal) return;
+    const applied = applyProposal(proposal);
+    if (applied) setProposal(null);
+    return applied;
+  }
+
+  function applyProposal(next: ProposalState) {
+    if (isProposalStale(next) || next.result.type !== "proposal") return;
+    const { strategy, kalshiTarget: proposedTarget, kalshiIssue } = next.result;
+    updateBot(next.botId, (current) => {
+      const updated = { ...current, draft: toDraft(strategy) };
+      return proposedTarget ? withTarget(updated, proposedTarget) : updated;
+    });
     setAiError("");
+    return { botId: next.botId, strategy, target: kalshiIssue ? undefined : proposedTarget ?? target };
   }
 
   function record(runs: RunSummary[]) {
@@ -232,14 +278,58 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
   }
 
   return {
-    state, bot, subject, ready, syncStatus, storageError, retrySync, reloadWorkspace,
-    validation, latest, dirty, select, create, beginNew, commitNew, remove, fork, updateDraft, save,
-    prompt, setPrompt, feedback, setFeedback, proposal, setProposal, busy, aiError, generate, stale, apply, record,
+    state, bot, subject, target, ready, syncStatus, storageError, retrySync, reloadWorkspace,
+    validation, latest, dirty, select, create, beginNew, commitNew, startChat, nameChat, remove, fork, updateDraft, setChat, setKalshiTarget, save,
+    prompt, setPrompt, feedback, setFeedback, proposal, setProposal, busy, aiError, generate, stale, isProposalStale, apply, applyProposal, record,
   };
 }
 
-function hasEditedDraft(draft: StrategyDraft) {
-  return !sameDocument(draft, toDraft(newStrategy));
+function withTarget(bot: Bot, target: KalshiTarget): Bot {
+  return {
+    ...bot, kalshiTarget: target,
+    kalshiSeries: target.kind === "series" ? target.ticker : undefined,
+  };
+}
+
+export async function requestBotProposal(url: string, bot: Bot, { prompt, feedback, kalshi = false, nameChat = false }: {
+  prompt: string; feedback?: string; kalshi?: boolean; nameChat?: boolean;
+}, signal: AbortSignal): Promise<ProposalState> {
+  const base = bot.draft;
+  const parsed = parseDraft(base);
+  if (!parsed.success) throw new Error("Fix the highlighted fields before asking OpenAI to revise this draft.");
+  if (!url) throw new Error("Set EXPO_PUBLIC_API_URL to connect to the Diskari development API.");
+
+  const baseTarget = botKalshiTarget(bot);
+  const applied = bot.messages?.some((message) => message.role === "assistant"
+    && message.kind === "proposal" && message.status === "applied");
+  const comparisonDraft = kalshi && bot.messages?.some((message) => message.role === "user")
+    ? { ...base, name: newStrategy.name } : base;
+  const starting = !bot.revisions.length && !baseTarget && !applied && sameDocument(comparisonDraft, toDraft(newStrategy));
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      prompt,
+      currentStrategy: starting ? null : parsed.data,
+      ...(feedback ? { feedback } : {}),
+      ...(kalshi ? { kalshi: { currentTarget: baseTarget ?? null, ...(nameChat ? { nameChat: true } : {}) } } : {}),
+    }),
+    signal,
+  });
+  const result = await response.json() as Proposal | { error: string };
+  if ("error" in result) throw new Error(result.error);
+  if (!response.ok || !["proposal", "clarification"].includes(result.type)) throw new Error("Diskari could not read the AI response.");
+  if (result.type === "proposal" && (!strategySpec.safeParse(result.strategy).success
+    || (result.kalshiTarget && !kalshiTarget.safeParse(result.kalshiTarget).success))) {
+    throw new Error("The proposal contains invalid rules or market data.");
+  }
+  return { botId: bot.id, base, baseTarget, result };
+}
+
+export function proposalErrorMessage(error: unknown, signal: AbortSignal) {
+  return signal.aborted ? "The AI request timed out. Try again."
+    : error instanceof TypeError ? "Diskari could not reach the AI server. Check the API connection."
+    : error instanceof Error ? error.message : "Diskari could not generate a proposal.";
 }
 
 export type WorkspaceModel = ReturnType<typeof useWorkspace>;
