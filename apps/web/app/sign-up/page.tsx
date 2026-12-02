@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "sign up" };
 
 export default function SignUpPage() {
   return (
-    <AuthPanel title="Create an account" accountPrompt={<>Already have an account? <Link href="/sign-in">Sign in</Link></>}>
+    <AuthPanel title="Create an account" description="Save your strategies and share them with the Diskari community" accountPrompt={<>Already have an account? <Link href="/sign-in">Sign in</Link></>}>
       <AuthForm mode="signUp" />
     </AuthPanel>
   );

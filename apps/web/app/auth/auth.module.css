@@ -1,85 +1,72 @@
 .page {
   min-height: 100dvh;
   display: grid;
+  grid-template-rows: auto 1fr;
+  width: min(100%, 1360px);
+  margin-inline: auto;
+  padding-inline: 48px;
+}
+
+.header {
+  display: flex;
   align-items: center;
-  justify-items: center;
-  padding: 28px 18px;
+  min-height: 72px;
+  border-bottom: 1px solid var(--line);
 }
 
 .content {
   display: grid;
-  width: min(100%, 416px);
-  gap: 22px;
-}
-
-.brand {
-  margin: 0;
-  text-decoration: none;
+  align-content: center;
+  justify-self: center;
+  width: min(100%, 448px);
+  gap: 16px;
+  padding-block: 40px 64px;
 }
 
 .panel {
   display: grid;
-  gap: 25px;
-  padding: clamp(22px, 6vw, 34px);
+  gap: 24px;
+  padding: 32px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--panel);
 }
 
-.panel h1 {
-  font: 700 36px/1.1 var(--heading);
-  letter-spacing: -1.25px;
-}
+.heading { display: grid; gap: 8px; }
+.heading h1 { font: 500 36px/1.1 var(--heading); }
+.heading p { color: var(--muted); font-size: 14px; }
 
-.form {
-  display: grid;
-  gap: 17px;
-}
-
-.form input,
-.form button {
-  min-height: 46px;
-}
-
-.form button {
-  justify-content: space-between;
-  padding-inline: 15px;
-}
+.form { display: grid; gap: 16px; }
+.form input, .form button { min-height: 44px; }
+.form button { justify-content: space-between; padding-inline: 16px; }
 
 .back {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
   justify-self: start;
+  gap: 8px;
+  min-height: 36px;
   color: var(--muted);
   font-size: 13px;
   text-decoration: none;
 }
 
-.back:hover {
-  color: var(--ink);
-  text-decoration: underline;
-}
+.back:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
 
-.accountPrompt,
-.confirmation,
-.passwordHint {
-  color: var(--muted);
-  font-size: 13px;
-}
-
+.accountPrompt, .confirmation, .passwordHint { color: var(--muted); font-size: 13px; }
 .passwordHint { font-weight: 400; }
+.accountPrompt { padding-top: 16px; border-top: 1px solid var(--line); }
+.accountPrompt a { color: var(--accent); text-underline-offset: 4px; }
+.confirmation { display: grid; gap: 8px; }
+.confirmation h2 { color: var(--ink); font: 500 20px/1.2 var(--heading); }
 
-.accountPrompt a {
-  color: var(--accent);
+@media (max-width: 760px) {
+  .page { padding-inline: 20px; }
+  .header { min-height: 64px; }
 }
 
-.confirmation {
-  display: grid;
-  gap: 7px;
-}
-
-.confirmation h2 {
-  color: var(--ink);
-  font: 650 20px/1.2 var(--heading);
+@media (max-width: 480px) {
+  .content { align-content: start; padding-block: 32px; }
+  .panel { padding: 20px; }
+  .heading h1 { font-size: 32px; }
 }

@@ -1,12 +1,12 @@
 "use client";
 
 import {
-  Activity, ArrowDownRight, BarChart3, Bell, Check, ChevronDown, CircleHelp, Clock3, Crosshair,
-  GitFork, Play, Plus, Save, SlidersHorizontal, Sparkles, Trash2, X,
+  ArrowDownRight, BarChart3, Check, ChevronDown, CircleHelp, Clock3, Crosshair,
+  GitFork, ListChecks, MessageSquare, Play, Plus, Save, SlidersHorizontal, Trash2, X,
 } from "lucide-react";
 import {
   conditionLabel, formatMoney, markets, maxConditions, operatorLabels, operators, promptExamples,
-  runReplay, signalInfo, signals, strategyChanges, type DraftGroup, type RuleField,
+  runReplay, sideLabel, signalInfo, signals, strategyChanges, type DraftGroup, type RuleField,
 } from "@diskari/core";
 import { defaultRange, type WorkspaceModel } from "@diskari/workspace";
 import { useMemo } from "react";
@@ -19,10 +19,10 @@ export function Assistant({ model }: { model: WorkspaceModel }) {
   return (
     <section className="panel assistant-panel" aria-labelledby="assistant-title" id="assistant">
       <div className="panel-heading">
-        <span className="feature-icon"><Sparkles size={19} /></span>
+        <span className="feature-icon"><MessageSquare size={16} aria-hidden="true" /></span>
         <div>
-          <h2 id="assistant-title">AI Strategy Assistant</h2>
-          <p>Turn an idea into editable trading rules.</p>
+          <h2 id="assistant-title">Strategy assistant</h2>
+          <p>Turn an idea into editable trading rules</p>
         </div>
         <span className="provider-label">OpenAI</span>
       </div>
@@ -43,7 +43,7 @@ export function Assistant({ model }: { model: WorkspaceModel }) {
         <div className="assistant-footer">
           <span><CircleHelp size={15} /> Review every change before applying</span>
           <button className="primary-button" type="submit" disabled={busy || !model.ready}>
-            <Sparkles size={16} /> {busy ? "Generating…" : feedback ? "Propose revision" : "Generate strategy"}
+            <ListChecks size={16} aria-hidden="true" /> {busy ? "Generating…" : feedback ? "Propose revision" : "Generate strategy"}
           </button>
         </div>
       </form>
@@ -130,8 +130,8 @@ export function RuleEditor({ model, onSave, intent = "save" }: { model: Workspac
   const error = (field: keyof typeof draft) => model.validation.success ? undefined : model.validation.error.issues.find((issue) => issue.path[0] === field)?.message;
   return <section className="panel rules-panel" aria-labelledby="rules-title">
     <div className="panel-heading">
-      <span className="feature-icon cool"><SlidersHorizontal size={19} /></span>
-      <div><h2 id="rules-title">Strategy rules</h2><p>Edit your entries, exits, and position limits.</p></div>
+      <span className="feature-icon"><SlidersHorizontal size={16} aria-hidden="true" /></span>
+      <div><h2 id="rules-title">Strategy rules</h2><p>Edit entries, exits, and position limits</p></div>
       <span className={`revision-tag ${model.dirty ? "unsaved" : ""}`}>{model.dirty ? "Draft" : `Version ${model.latest?.number}`}</span>
     </div>
     {source && <p className="source-line"><GitFork size={15} /> Forked from {source.name} by @{source.creator}</p>}
@@ -176,15 +176,15 @@ export function StrategyPreview({ model, onReplay, intent = "save" }: { model: W
     ? runReplay(model.validation.data, market, defaultRange(market)) : null, [draft, market, model.validation]);
   if (!draft) return null;
   return <aside className="preview-panel" aria-labelledby="preview-heading">
-    <div className="preview-top"><h2 id="preview-heading">Strategy preview</h2><Activity size={17} /></div>
-    <div className="preview-identity"><span className="bot-icon"><Bell size={21} /></span>
-      <div><h3>{draft.name.trim() || "Untitled strategy"}</h3><p>{draft.description || "Your strategy rules appear here."}</p></div></div>
-    <div className="preview-badges"><span className={`side-tag ${draft.side}`}><span /> {draft.side.toUpperCase()} position</span>
+    <div className="preview-top"><h2 id="preview-heading">Strategy preview</h2></div>
+    <div className="preview-identity"><h3>{draft.name.trim() || "Untitled strategy"}</h3>
+      {draft.description && <p>{draft.description}</p>}</div>
+    <div className="preview-badges"><span className={`side-tag ${draft.side}`}><span aria-hidden="true" /> {sideLabel(draft.side)}</span>
       <span className="neutral-tag">{draft.contracts || "—"} contracts / entry</span></div>
     <div className="preview-rule-list">
-      <div><h4><span className="small-dot" /> Entry <small>Match {draft.entry.match}</small></h4>
+      <div><h4>Entry <small>Match {draft.entry.match}</small></h4>
         <ul>{draft.entry.conditions.map((condition, index) => <li key={index}>{conditionLabel(condition)}</li>)}</ul></div>
-      <div><h4><span className="small-dot violet" /> Exit {draft.exit && <small>Match {draft.exit.match}</small>}</h4>
+      <div><h4>Exit {draft.exit && <small>Match {draft.exit.match}</small>}</h4>
         {draft.exit ? <ul>{draft.exit.conditions.map((condition, index) => <li key={index}>{conditionLabel(condition)}</li>)}</ul>
           : <p>Hold to settlement</p>}</div>
     </div>

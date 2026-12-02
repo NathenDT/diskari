@@ -68,7 +68,7 @@ function ResultPanel({ run }: { run: RunView }) {
   const { result, revision, market } = run;
   return <section className="panel result-panel">
     <div className="panel-heading">
-      <span className="feature-icon"><BarChart3 size={19} /></span>
+      <span className="feature-icon"><BarChart3 size={16} aria-hidden="true" /></span>
       <div><h2>Version {revision.number} result</h2><p>{market.label}</p></div>
       <span className="neutral-tag">{marketSourceLabel(market.source)}</span>
     </div>
@@ -136,12 +136,12 @@ export function ReplayScreen({ model, imports, addImport, editBot }: {
     }
   }
 
-  return <div className="screen-stack">
+  return <div className="screen-stack replay-workspace">
     <KalshiMarket series={bot.kalshiSeries ?? ""} showSignal={bot.id === btc15mBot.id}
       onLoad={(item) => { addImport(item); selectMarket(item); }} />
     <section className="panel replay-settings">
-      <div className="panel-heading"><span className="feature-icon"><Play size={18} /></span>
-        <div><h2>Configure replay</h2><p>Test a saved strategy against historical quotes.</p></div></div>
+      <div className="panel-heading"><span className="feature-icon"><Play size={16} aria-hidden="true" /></span>
+        <div><h2>Configure replay</h2><p>Choose the revisions, date range, and simulated costs</p></div></div>
       {!model.latest && <p className="notice">This bot needs a saved revision. <button className="text-button" onClick={editBot}>Open strategy editor</button></p>}
       <form onSubmit={run}>
         <div className="form-grid">
@@ -180,7 +180,7 @@ export function ReplayScreen({ model, imports, addImport, editBot }: {
     {results.length === 2 && <p className="notice comparison-summary">Version {results[0].revision.number} minus version {results[1].revision.number} in simulated net P&L
       <strong>{formatMoney(results[0].result.netPnl - results[1].result.netPnl, true)}</strong></p>}
     {model.state.runs.length > 0 && <section className="panel recent-runs">
-      <div className="panel-heading"><span className="feature-icon cool"><History size={19} /></span><div><h2>Recent replays</h2><p>Summary results saved on this device.</p></div></div>
+      <div className="panel-heading"><span className="feature-icon"><History size={16} aria-hidden="true" /></span><div><h2>Recent replays</h2><p>Summaries saved on this device</p></div></div>
       <ul>{model.state.runs.slice(0, 12).map((run) => <li key={run.id}><Clock3 size={16} />
         <div><strong>{run.strategyName} · v{run.revision}</strong><span>{run.market} · {marketSourceLabel(run.source)}</span></div>
         <strong className={run.netPnl < 0 ? "negative" : "positive"}>{formatMoney(run.netPnl, true)}</strong></li>)}</ul>
