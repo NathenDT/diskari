@@ -37,6 +37,8 @@ it("advertises the app and forwards signed-in visitors to their feed", async () 
   expect(layout.props.children.props.children[1].type).toBe(Analytics);
   render(home);
   expect(screen.getByRole("link", { name: "Sign up" }).getAttribute("href")).toBe("/sign-up");
+  expect(screen.getByRole("link", { name: "Sign in" }).getAttribute("href")).toBe("/sign-in");
+  expect(screen.getByRole("img", { name: "Equity curve with a simulated change of $1.99" }).querySelector("polyline")?.getAttribute("points")).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Replay a strategy" })).toBeTruthy();
   mocks.signedIn = true;
   await expect(Home()).rejects.toMatchObject({ digest: expect.stringContaining(";/feed;") });

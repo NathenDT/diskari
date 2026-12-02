@@ -100,9 +100,9 @@ export function KalshiMarket({ series: preset = "", showSignal = false, compact 
   const signal = showSignal && current && typeof current.yesBid === "number" && typeof current.yesAsk === "number"
     ? favoriteSide(current.yesBid, current.yesAsk, current.minutesToClose) : null;
 
-  return <section className={compact ? "panel chat-kalshi-quote" : "panel"} aria-label={compact ? "Kalshi quote snapshot" : undefined}>
+  return <section className={compact ? "panel chat-kalshi-quote" : "panel replay-market"} aria-label={compact ? "Kalshi quote snapshot" : undefined}>
     <div className="panel-heading">
-      <span className="feature-icon"><Activity size={18} /></span>
+      <span className="feature-icon"><Activity size={16} aria-hidden="true" /></span>
       <div>
         <h2>{compact ? series : "Kalshi market"}</h2>
         <p>{current ? `${current.title} · ${remaining(current.minutesToClose)}` : compact ? "Kalshi quote snapshot" : "Load any series to see its open contract"}</p>

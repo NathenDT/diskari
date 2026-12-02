@@ -1,8 +1,7 @@
 "use client";
 
 import {
-  Activity, ArrowDownToLine, ChevronRight, FlaskConical, Newspaper,
-  LayoutGrid, Plus, User,
+  ChevronDown, FlaskConical, LayoutGrid, Newspaper, Plus, Settings, SlidersHorizontal, User,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation";
@@ -10,6 +9,7 @@ import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, 
 import type { CommunityExample, Market } from "@diskari/core";
 import { createSupabaseWorkspaceStore, useWorkspace } from "@diskari/workspace";
 import { createClient } from "../utils/supabase/client";
+import { Brand } from "./brand";
 import { useBotChatSession } from "./bot-chat-session";
 import { useChatReplays } from "./bot-replay";
 import { ReplayScreen } from "./replay-screen";
@@ -23,18 +23,19 @@ const replayStorage = {
   write: async (key: string, value: string) => window.localStorage.setItem(key, value),
 };
 const syncLabels = {
-  loading: "Loading from Supabase…", saved: "Synced to your account",
-  saving: "Syncing to Supabase…", error: "Sync unavailable", conflict: "Sync paused",
+  loading: "Loading workspace…", saved: "Synced to your account",
+  saving: "Syncing changes…", error: "Sync unavailable", conflict: "Sync paused",
 };
 
 const pages = {
-  feed: { nav: "Feed", title: "Feed", text: "Share a strategy and compare replay notes", icon: Newspaper },
-  bots: { nav: "My Bots", title: "My Bots", text: "Strategies saved to your account.", icon: LayoutGrid },
-  replay: { nav: "Replay", title: "Historical Replay", text: "Replay a strategy or compare two revisions on the same quote history", icon: FlaskConical },
-  settings: { nav: "Settings", title: "Settings", text: "Your account on this workspace", icon: User },
+  feed: { nav: "Feed", title: "Community feed", text: "Share a strategy and compare replay notes", icon: Newspaper },
+  bots: { nav: "My bots", title: "My bots", text: "Open a strategy to edit its rules or run a replay", icon: LayoutGrid },
+  replay: { nav: "Replay", title: "Historical replay", text: "Test a saved strategy or compare two revisions on the same quote history", icon: FlaskConical },
+  settings: { nav: "Settings", title: "Settings", text: "Manage your account and Kalshi connection", icon: Settings },
 } as const;
 type Page = keyof typeof pages;
-const mobilePages = ["feed", "bots", "settings"] as const;
+const desktopPages = ["feed", "bots", "replay"] as const;
+const mobilePages = [...desktopPages, "settings"] as const;
 
 function accountName(email: string) {
   const name = email.split("@")[0]?.trim();
@@ -63,15 +64,20 @@ export function useDiskariWorkspace() {
 function AccountMenu({ email, disabled, current }: { email: string; disabled: boolean; current: boolean }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const username = accountName(email);
 
   useEffect(() => {
     if (!open) return;
+    root.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
     function onPointer(event: PointerEvent) {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     }
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        setOpen(false);
+        trigger.current?.focus();
+      }
     }
     document.addEventListener("pointerdown", onPointer);
     document.addEventListener("keydown", onKey);
@@ -81,14 +87,24 @@ function AccountMenu({ email, disabled, current }: { email: string; disabled: bo
     };
   }, [open]);
 
-  return <div className="account-menu" ref={root}>
-    {open && <div className="account-popover" role="menu" aria-label="Account">
-      <Link role="menuitem" href="/settings" onNavigate={() => setOpen(false)}>Settings</Link>
+  return <div className="account-menu" ref={root} onBlur={(event) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+  }}>
+    {open && <div className="account-popover" id="account-menu" role="menu" aria-label="Account" onKeyDown={(event) => {
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)')];
+      const next = items.indexOf(document.activeElement as HTMLElement) + (event.key === "ArrowDown" ? 1 : -1);
+      event.preventDefault();
+      items[(next + items.length) % items.length]?.focus();
+    }}>
+      <Link role="menuitem" href="/settings" onNavigate={() => setOpen(false)}><Settings size={16} aria-hidden="true" /> Settings</Link>
       <SignOutButton className="account-menu-item" disabled={disabled} menuitem />
     </div>}
-    <button type="button" className={`account-trigger ${current ? "current" : ""}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-      <span className="account-avatar"><User size={15} /></span>
+    <button ref={trigger} type="button" className={`account-trigger ${current ? "current" : ""}`} aria-haspopup="menu"
+      aria-controls={open ? "account-menu" : undefined} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      <span className="account-avatar"><User size={16} aria-hidden="true" /></span>
       <span className="account-name">{username}</span>
+      <ChevronDown className="account-chevron" size={16} aria-hidden="true" />
     </button>
   </div>;
 }
@@ -101,20 +117,24 @@ export function Diskari({ accountId, email, children }: { accountId: string; ema
   const router = useRouter();
   const segment = useSelectedLayoutSegment();
   const page: Page = segment === "bots" || segment === "replay" || segment === "settings" ? segment : "feed";
-  const chatting = /^\/bots\/[^/]+$/.test(pathname);
+  const detailId = page === "bots" ? pathname.match(/^\/bots\/([^/]+)$/)?.[1] : undefined;
+  const detailBot = detailId && detailId !== "new" ? model.state.bots.find((item) => item.id === detailId) : undefined;
+  const chatting = detailId === "new" || Boolean(detailId && (!model.ready || detailBot));
   const [imports, setImports] = useState<Market[]>([]);
   const [status, setStatus] = useState<{ page: Page; message: string } | null>(null);
   const chatSession = useBotChatSession(model, strategyProposalUrl, (id) => {
     setStatus({ page: "bots", message: "New bot created." });
     router.replace(`/bots/${id}`);
   });
-  const detailId = page === "bots" ? pathname.match(/^\/bots\/([^/]+)$/)?.[1] : undefined;
-  const detailBot = detailId && detailId !== "new" ? model.state.bots.find((item) => item.id === detailId) : undefined;
-  const current = page !== "bots" ? pages[page]
-    : pathname === "/bots/new" ? { title: "New bot", text: "Build a strategy, then add it to your bots." }
-    : detailBot ? { title: detailBot.draft.name.trim() || "Untitled strategy", text: "Build and refine this strategy." }
-    : detailId ? { title: "Bot", text: "This bot is not in your account." }
-    : pages.bots;
+  const current = pages[page];
+
+  function navigationLink(key: Page) {
+    const item = pages[key];
+    const Icon = item.icon;
+    return <Link key={key} href={`/${key}`} className={`nav-link ${key === page ? "active" : ""}`}
+      aria-current={key === page ? (pathname === `/${key}` ? "page" : "location") : undefined}
+      onNavigate={() => setStatus(null)}><Icon size={16} aria-hidden="true" /><span>{item.nav}</span></Link>;
+  }
 
   function fork(example: CommunityExample) {
     if (!model.ready) return;
@@ -137,31 +157,28 @@ export function Diskari({ accountId, email, children }: { accountId: string; ema
   }
 
   return <div className="app-shell">
+    <a className="skip-link" href="#main">Skip to content</a>
     <aside className="sidebar">
-      <Link className="brand" href="/feed" aria-label="Diskari home" onNavigate={() => setStatus(null)}>
-        <span className="brand-mark"><Activity size={24} strokeWidth={2.5} /></span><span>Diskari<span className="brand-period">.</span></span>
-      </Link>
+      <Brand href="/feed" onNavigate={() => setStatus(null)} />
       <nav className="desktop-nav" aria-label="Workspace">
-        <Link href="/feed" className={`nav-link ${page === "feed" ? "active" : ""}`} aria-current={page === "feed" ? "page" : undefined}
-          onNavigate={() => setStatus(null)}><Newspaper size={19} /><span>{pages.feed.nav}</span>{page === "feed" && <ChevronRight className="nav-chevron" size={15} />}</Link>
+        {desktopPages.map(navigationLink)}
       </nav>
       <div className="sidebar-bots">
-        <div className="sidebar-bots-heading"><h2><Link className="sidebar-bots-link" href="/bots" aria-current={pathname === "/bots" ? "page" : undefined} onNavigate={() => setStatus(null)}>My Bots</Link></h2>
-          <Link className="new-bot" href="/bots/new" aria-label="New bot" onNavigate={() => setStatus(null)}><Plus size={16} /></Link>
+        <div className="sidebar-bots-heading"><h2>Saved bots</h2>
+          <Link className="new-bot" href="/bots/new" aria-label="New bot" aria-current={pathname === "/bots/new" ? "page" : undefined}
+            onNavigate={() => setStatus(null)}><Plus size={16} aria-hidden="true" /></Link>
         </div>
         {model.ready && model.state.bots.length === 0 && <p className="sidebar-empty">No bots yet</p>}
         <ul>{model.ready && model.state.bots.map((bot) => <li key={bot.id}><Link className={`bot-link ${pathname === `/bots/${bot.id}` ? "selected" : ""}`}
           href={`/bots/${bot.id}`} aria-current={pathname === `/bots/${bot.id}` ? "page" : undefined} onNavigate={() => setStatus(null)}>
-          <span>{bot.draft.name.trim() || "Untitled strategy"}</span></Link></li>)}</ul>
+          <SlidersHorizontal size={16} aria-hidden="true" /><span>{bot.draft.name.trim() || "Untitled strategy"}</span></Link></li>)}</ul>
       </div>
       <AccountMenu email={email} disabled={model.syncStatus === "saving"} current={page === "settings"} />
     </aside>
 
     <div className="app-main">
-      <main className={chatting ? "main-content bot-chat-main" : page === "feed" ? "main-content feed-main" : "main-content"} id="main">
-        {!chatting && <div className="screen-heading"><div><h1>{current.title}</h1><p>{current.text}</p></div>
-          {page === "replay" && <span className="heading-detail"><ArrowDownToLine size={15} /> Quote history</span>}
-        </div>}
+      <main className={`main-content ${chatting ? "bot-chat" : page}-main`} id="main" tabIndex={-1}>
+        {!detailId && <header className="screen-heading"><h1>{current.title}</h1><p>{current.text}</p></header>}
         <div className="sr-only" role="status">{status?.page === page ? status.message : ""}</div>
         {model.storageError ? <div className="workspace-notice notice error">
           <p role="alert">{model.storageError}</p>
@@ -179,12 +196,7 @@ export function Diskari({ accountId, email, children }: { accountId: string; ema
       </main>
     </div>
     <nav className="mobile-nav" aria-label="Workspace">
-      {mobilePages.map((key) => {
-        const item = pages[key];
-        const Icon = item.icon;
-        return <Link key={key} href={`/${key}`} className={`nav-link ${key === page ? "active" : ""}`} aria-current={key === page ? "page" : undefined}
-          onNavigate={() => setStatus(null)}><Icon size={19} /><span>{item.nav}</span></Link>;
-      })}
+      {mobilePages.map(navigationLink)}
     </nav>
   </div>;
 }
@@ -194,9 +206,9 @@ export function WorkspaceScreen({ page }: { page: Exclude<Page, "bots"> }) {
   const { model, imports, fork, addImport, accountId, email } = useDiskariWorkspace();
 
   if (page === "settings") return <div className="settings-stack">
-    <section className="panel account-panel">
+    <section className="panel account-panel account-summary">
       <div className="panel-heading">
-        <span className="feature-icon"><User size={18} /></span>
+        <span className="feature-icon"><User size={16} aria-hidden="true" /></span>
         <div><h2>Account</h2><p>{email ? `Signed in as ${email}` : "Signed in"}</p></div>
       </div>
       <SignOutButton className="secondary-button" disabled={model.syncStatus === "saving"} />
@@ -205,7 +217,11 @@ export function WorkspaceScreen({ page }: { page: Exclude<Page, "bots"> }) {
   </div>;
   if (page === "feed") return <Discover onFork={fork} ready={model.ready} bots={model.state.bots} accountId={accountId} email={email} />;
   if (!model.ready) return null;
-  if (!model.bot) return <p className="notice">Create a bot before running a replay.</p>;
+  if (!model.bot) return <section className="panel missing-bot">
+    <h2>No bot to replay</h2>
+    <p>Create a bot and save a revision to run it on historical quotes</p>
+    <Link href="/bots/new" className="primary-button"><Plus size={16} aria-hidden="true" /> New bot</Link>
+  </section>;
   return <ReplayScreen key={model.bot.id} model={model} imports={imports}
     addImport={addImport} editBot={() => router.push(`/bots/${model.bot.id}`)} />;
 }

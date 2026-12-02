@@ -1,17 +1,53 @@
-import { Activity, ArrowRight, Compass, FlaskConical, LayoutGrid } from "lucide-react";
+import {
+  conditionLabel, defaultReplay, formatMoney, marketRange, markets, priceUnits, runReplay, sideLabel, starterStrategy,
+} from "@diskari/core";
+import { ArrowRight } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { isSignedIn } from "../utils/supabase/session";
+import { Brand } from "./brand";
+import { EquityChart } from "./chart";
 import styles from "./landing.module.css";
 
 export const metadata: Metadata = { title: "diskari" };
 
 const features = [
-  { title: "Discover bots", text: "Browse bots shared in the feed and try one as your starting point.", icon: Compass },
-  { title: "Build your own", text: "Choose when your bot enters and exits a trade, then save and refine your rules.", icon: LayoutGrid },
-  { title: "Replay a strategy", text: "Test a bot on quote history and compare how two revisions would have performed.", icon: FlaskConical },
+  { title: "Discover bots", text: "Browse strategies in the feed and use a shared bot as your starting point" },
+  { title: "Build your own", text: "Set entry and exit rules, then save revisions as your strategy changes" },
+  { title: "Replay a strategy", text: "Run two revisions on the same quote history and compare their results" },
 ];
+
+function SampleReplay() {
+  const market = markets[0];
+  const result = runReplay(starterStrategy, market, {
+    ...marketRange(market), cash: priceUnits(defaultReplay.cash), fee: priceUnits(defaultReplay.fee),
+  });
+
+  return <figure className={styles.sample} aria-labelledby="sample-name">
+    <figcaption className={styles.sampleHeader}>
+      <div>
+        <p className={styles.sampleLabel}>Sample replay</p>
+        <h2 id="sample-name">{starterStrategy.name}</h2>
+        <p>{market.label} · Synthetic quotes</p>
+      </div>
+      <span className="side-tag yes"><span aria-hidden="true" />{sideLabel(starterStrategy.side)}</span>
+    </figcaption>
+    <div className={styles.chart}>
+      <p className={styles.chartLabel}>Simulated net P&amp;L</p>
+      <p className={styles.profit}>{formatMoney(result.netPnl, true)}</p>
+      <EquityChart points={result.equity} />
+      <dl className={styles.metrics}>
+        <div><dt>Max drawdown</dt><dd>{formatMoney(result.drawdown)}</dd></div>
+        <div><dt>Simulated fills</dt><dd>{result.fillCount}</dd></div>
+      </dl>
+    </div>
+    <div className={styles.rules}>
+      <h3>Entry rules</h3>
+      <ul>{starterStrategy.entry.conditions.map((condition) => <li key={condition.signal}>{conditionLabel(condition)}</li>)}</ul>
+    </div>
+  </figure>;
+}
 
 export default async function Home() {
   if (await isSignedIn()) redirect("/feed");
@@ -19,25 +55,25 @@ export default async function Home() {
   return (
     <div className={styles.landing}>
       <header className={styles.header}>
-        <Link className={`brand ${styles.brand}`} href="/" aria-label="Diskari home">
-          <span className="brand-mark"><Activity size={24} strokeWidth={2.5} aria-hidden="true" /></span>
-          <span>Diskari<span className="brand-period">.</span></span>
-        </Link>
+        <Brand />
+        <Link className={styles.signIn} href="/sign-in">Sign in</Link>
       </header>
       <main>
         <section className={styles.hero} aria-labelledby="landing-title">
-          <h1 id="landing-title">A community for building trading bots</h1>
-          <p>Discover trading strategies for event markets, build a bot of your own, and replay it against quote history.</p>
-          <Link className={`primary-button ${styles.cta}`} href="/sign-up">
-            Sign up <ArrowRight size={18} aria-hidden="true" />
-          </Link>
+          <div className={styles.intro}>
+            <h1 id="landing-title">Build and replay event trading strategies</h1>
+            <p>Find a bot in the community feed or write your own rules. See when it would have traded and how it would have performed on historical quotes.</p>
+            <Link className={`primary-button ${styles.cta}`} href="/sign-up">
+              Sign up <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          </div>
+          <SampleReplay />
         </section>
         <ul className={styles.features}>
-          {features.map(({ title, text, icon: Icon }) => (
+          {features.map(({ title, text: description }) => (
             <li key={title} className={styles.feature}>
-              <Icon size={22} aria-hidden="true" />
               <h2>{title}</h2>
-              <p>{text}</p>
+              <p>{description}</p>
             </li>
           ))}
         </ul>

@@ -1,65 +1,153 @@
 .landing {
-  width: min(100%, 1160px);
+  width: min(100%, 1360px);
   margin-inline: auto;
-  padding: 0 clamp(20px, 5vw, 64px) 48px;
+  padding: 0 48px 48px;
 }
 
 .header {
   display: flex;
   align-items: center;
-  min-height: 76px;
+  justify-content: space-between;
+  min-height: 72px;
   border-bottom: 1px solid var(--line);
 }
 
-.brand {
-  margin: 0;
+.signIn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  color: var(--ink);
+  font-size: 14px;
   text-decoration: none;
 }
 
+.signIn:hover { text-decoration: underline; text-underline-offset: 4px; }
+
 .hero {
   display: grid;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  align-items: center;
+  gap: 64px;
+  padding-block: 72px;
+}
+
+.intro {
+  display: grid;
   justify-items: start;
-  gap: 22px;
-  padding: clamp(44px, 9vw, 104px) 0 clamp(36px, 7vw, 76px);
+  gap: 24px;
 }
 
-.hero h1 {
-  max-width: 16ch;
-  font-family: var(--heading);
-  font-size: clamp(38px, 7vw, 76px);
-  letter-spacing: -0.055em;
-  line-height: 1.04;
+.intro h1 {
+  max-width: 13ch;
+  font: 500 clamp(48px, 5.3vw, 76px)/1.02 var(--heading);
+  letter-spacing: -.035em;
+  text-wrap: balance;
 }
 
-.hero p {
-  max-width: 46ch;
+.intro > p {
+  max-width: 39ch;
   color: var(--muted);
-  font-size: clamp(16px, 2.4vw, 20px);
+  font-size: 18px;
+  line-height: 1.55;
 }
 
 .cta {
   min-height: 48px;
-  padding-inline: 18px;
-  font-size: 15px;
-  text-decoration: none;
+  padding-inline: 20px;
+  font-size: 14px;
 }
 
-.features {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 228px), 1fr));
-  gap: 14px;
-}
-
-.feature {
-  display: grid;
-  align-content: start;
-  gap: 9px;
-  padding: 20px;
+.sample {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--panel);
 }
 
-.feature svg { color: var(--accent); }
-.feature h2 { font: 650 20px/1.2 var(--heading); }
-.feature p { color: var(--muted); }
+.sampleHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.sampleHeader h2 {
+  margin-block: 4px;
+  font: 500 24px/1.2 var(--heading);
+}
+
+.sampleHeader p { color: var(--muted); font-size: 13px; }
+.sampleHeader .sampleLabel { color: var(--dim); font-size: 12px; }
+
+.chart { padding: 20px 24px 16px; }
+
+.chartLabel { color: var(--muted); font-size: 13px; }
+
+.profit {
+  margin-top: 4px;
+  color: var(--accent);
+  font: 500 36px/1.1 var(--heading);
+}
+
+.chart :global(.equity-chart) { height: 192px; }
+
+.metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin: 12px 0 0;
+}
+
+.metrics > div { display: flex; align-items: baseline; gap: 8px; }
+.metrics dt { color: var(--muted); font-size: 12px; }
+.metrics dd { margin: 0; font-size: 13px; font-weight: 500; }
+
+.rules {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--line);
+  background: var(--inset);
+}
+
+.rules h3 { color: var(--ink); font-size: 12px; font-weight: 500; }
+.rules ul { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.rules li { color: var(--muted); font-size: 12px; }
+
+.features {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 32px;
+  padding-block: 24px;
+  border-top: 1px solid var(--line);
+}
+
+.feature { display: grid; align-content: start; gap: 8px; }
+.feature h2 { font: 500 20px/1.2 var(--heading); }
+.feature p { max-width: 34ch; color: var(--muted); font-size: 14px; }
+
+@media (max-width: 1000px) {
+  .landing { padding-inline: 32px; }
+  .hero { gap: 32px; padding-block: 56px; }
+}
+
+@media (max-width: 760px) {
+  .landing { padding-inline: 20px; }
+  .header { min-height: 64px; }
+  .hero { grid-template-columns: minmax(0, 1fr); padding-block: 40px; }
+  .intro { gap: 16px; }
+  .intro h1 { max-width: 16ch; font-size: clamp(38px, 8vw, 56px); }
+  .intro > p { font-size: 16px; }
+  .sampleHeader, .chart, .rules { padding-inline: 16px; }
+  .chart :global(.equity-chart) { height: 160px; }
+}
+
+@media (max-width: 520px) {
+  .features { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+}

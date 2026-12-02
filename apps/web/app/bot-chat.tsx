@@ -2,7 +2,7 @@
 
 import { kalshiTarget, promptExamples, sameKalshiTarget, type KalshiTarget, type StrategySpec } from "@diskari/core";
 import { localId, type ChatMessage } from "@diskari/workspace";
-import { ArrowUp, Check, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUp, Check, Play, SlidersHorizontal, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RuleEditor, StrategyPreview } from "./builder";
@@ -65,6 +65,8 @@ export function BotChat({ intent, toolbar }: { intent: "create" | "save"; toolba
   const [targetError, setTargetError] = useState("");
   const [checkingTarget, setCheckingTarget] = useState(false);
   const threadRef = useRef<HTMLDivElement>(null);
+  const strategyTrigger = useRef<HTMLButtonElement>(null);
+  const strategyBack = useRef<HTMLButtonElement>(null);
   const targetLookup = useRef<AbortController | null>(null);
   useEffect(() => () => targetLookup.current?.abort(), []);
   const waiting = checkingTarget || pending;
@@ -80,6 +82,15 @@ export function BotChat({ intent, toolbar }: { intent: "create" | "save"; toolba
     const node = threadRef.current;
     if (node) node.scrollTop = node.scrollHeight;
   }, [messages, pending, lastReplayStatus]);
+
+  useEffect(() => {
+    if (strategyOpen) strategyBack.current?.focus();
+  }, [strategyOpen]);
+
+  function returnToChat() {
+    setStrategyOpen(false);
+    requestAnimationFrame(() => strategyTrigger.current?.focus());
+  }
 
   function send(text: string) {
     if (!text.trim() || waiting || targetLookup.current) return;
@@ -147,12 +158,14 @@ export function BotChat({ intent, toolbar }: { intent: "create" | "save"; toolba
 
   return <div className={`bot-chat-layout${strategyOpen ? " strategy-open" : ""}`}>
     <section className={`bot-chat${started ? " has-thread" : " is-empty"}`} aria-label="Strategy chat" aria-busy={waiting}>
-      <div className="bot-chat-toolbar has-actions">
-        {started && <span className="bot-chat-name">{subject?.draft.name.trim() || "Untitled strategy"}</span>}
+      <div className="bot-chat-toolbar">
+        {started ? <h1 className="bot-chat-name">{subject?.draft.name.trim() || "Untitled strategy"}</h1>
+          : <p className="bot-chat-name">{intent === "create" ? "New bot" : subject?.draft.name.trim() || "Untitled strategy"}</p>}
         <button type="button" className="secondary-button" disabled={!canRun || (targetPicker && !target)}
-          aria-expanded={target ? undefined : targetPicker} onClick={runCurrent}>Run replay</button>
+          aria-expanded={target ? undefined : targetPicker} onClick={runCurrent}><Play size={16} aria-hidden="true" /> Run replay</button>
         {toolbar}
-        <button type="button" className="secondary-button bot-chat-strategy" onClick={() => setStrategyOpen(true)}>Strategy</button>
+        <button ref={strategyTrigger} type="button" className="secondary-button bot-chat-strategy" aria-expanded={strategyOpen}
+          aria-controls="bot-strategy" onClick={() => setStrategyOpen(true)}><SlidersHorizontal size={16} aria-hidden="true" /> Strategy</button>
       </div>
       {target?.kind === "series" && <KalshiMarket key={target.ticker} series={target.ticker} compact />}
       {target?.kind === "market" && <p className="bot-chat-target text-muted">{target.title} · {target.ticker}</p>}
@@ -160,7 +173,7 @@ export function BotChat({ intent, toolbar }: { intent: "create" | "save"; toolba
         <p><strong>Feedback from @{model.feedback.author}</strong>{model.feedback.text}</p>
         <button type="button" className="icon-button" aria-label="Remove feedback" onClick={() => model.setFeedback(null)}><X size={16} /></button>
       </div>}
-      <h1 className={started ? "sr-only" : undefined}>{heading}</h1>
+      {!started && <h1 className="bot-chat-heading">{heading}</h1>}
       {targetPicker && !target && <form className="panel bot-chat-target-picker" onSubmit={(event) => { event.preventDefault(); void connectAndReplay(); }}>
         <label className="field-label">Kalshi market or series ticker
           <input value={ticker} onChange={(event) => setTicker(event.target.value)} maxLength={80}
@@ -242,20 +255,24 @@ export function BotChat({ intent, toolbar }: { intent: "create" | "save"; toolba
       {canSave && <div className="bot-chat-save">
         <button type="button" className="primary-button" onClick={() => { save(); }}>Save revision</button>
       </div>}
-      {!started && <div className="bot-chat-examples">
+      {!started && <div className="bot-chat-examples" aria-label="Strategy examples">
         {(target ? promptExamples : [{
           label: "Bitcoin 15-minute favorites",
           description: "Buy the higher-priced side just before close.",
           text: "In Bitcoin 15-minute markets, buy five contracts on the higher side at a midpoint of 95¢ or more in the last 2.5 minutes. Hold to settlement.",
         }, ...promptExamples]).map((example) => <button key={example.label} type="button" className="bot-chat-example" onClick={() => send(example.text)} disabled={waiting}>
-          <span>{example.label}</span>
+          <span>{example.label}<ArrowRight size={16} aria-hidden="true" /></span>
           {example.description}
         </button>)}
       </div>}
     </section>
-    <aside className="bot-chat-side" aria-label="Strategy">
+    <aside className="bot-chat-side" id="bot-strategy" aria-label="Strategy" onKeyDown={(event) => {
+      if (strategyOpen && event.key === "Escape") returnToChat();
+    }}>
       <div className="bot-chat-side-bar">
-        <button type="button" className="secondary-button" onClick={() => setStrategyOpen(false)}>Back to chat</button>
+        <button ref={strategyBack} type="button" className="secondary-button" onClick={returnToChat}>
+          <ArrowLeft size={16} aria-hidden="true" /> Back to chat
+        </button>
       </div>
       <RuleEditor model={model} onSave={onSave} intent={intent} />
       <StrategyPreview model={model} onReplay={onReplay} intent={intent} />

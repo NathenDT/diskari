@@ -1,6 +1,7 @@
 "use client";
 
-import { GitFork, LayoutGrid, Plus, Trash2 } from "lucide-react";
+import { sideLabel } from "@diskari/core";
+import { GitFork, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -26,7 +27,7 @@ function DeleteBot({ id, name, redirect }: { id: string; name: string; redirect?
   </div>;
   return redirect
     ? <button type="button" className="secondary-button" onClick={() => setConfirming(true)}><Trash2 size={16} /> Delete bot</button>
-    : <button type="button" className="icon-button" aria-label={`Delete ${name}`} onClick={() => setConfirming(true)}><Trash2 size={15} /></button>;
+    : <button type="button" className="icon-button" aria-label={`Delete ${name}`} onClick={() => setConfirming(true)}><Trash2 size={16} aria-hidden="true" /></button>;
 }
 
 export function BotList() {
@@ -34,15 +35,11 @@ export function BotList() {
   if (!model.ready) return null;
   const bots = model.state.bots;
   return <section className="panel bot-index" aria-labelledby="bot-index-title">
-    <div className="panel-heading">
-      <span className="feature-icon"><LayoutGrid size={19} /></span>
-      <div>
-        <h2 id="bot-index-title">Saved bots</h2>
-        <p>{bots.length === 1 ? "1 strategy" : `${bots.length} strategies`}</p>
-      </div>
-      <Link className="primary-button bot-index-action" href="/bots/new"><Plus size={16} /> New bot</Link>
+    <div className="bot-index-actions">
+      <h2 id="bot-index-title">{bots.length === 1 ? "1 strategy" : `${bots.length} strategies`}</h2>
+      <Link className="primary-button" href="/bots/new"><Plus size={16} aria-hidden="true" /> New bot</Link>
     </div>
-    {bots.length === 0 ? <p className="text-muted">No bots yet. Create one to start a strategy.</p> : <ul className="bot-index-list">
+    {bots.length === 0 ? <p className="text-muted bot-index-empty">No bots yet. Create one to start a strategy.</p> : <ul className="bot-index-list">
       {bots.map((bot) => {
         const latest = bot.revisions.at(-1);
         const name = botName(bot.draft.name);
@@ -51,7 +48,7 @@ export function BotList() {
             <span className="bot-index-title">{name}</span>
             {bot.draft.description.trim() && <p>{bot.draft.description}</p>}
             <span className="bot-index-meta">
-              <span className={`side-tag ${bot.draft.side}`}><span /> {bot.draft.side.toUpperCase()}</span>
+              <span className={`side-tag ${bot.draft.side}`}><span aria-hidden="true" /> {sideLabel(bot.draft.side)}</span>
               <span className={`revision-tag ${latest ? "" : "unsaved"}`}>{latest ? `Version ${latest.number}` : "Draft"}</span>
               {bot.source && <span className="bot-index-source"><GitFork size={14} /> Forked from {bot.source.name} by @{bot.source.creator}</span>}
             </span>
@@ -77,7 +74,7 @@ export function BotDetail({ id }: { id: string }) {
   }, [model, saved]);
   if (!model.ready) return null;
   if (!saved) return <section className="panel missing-bot">
-    <h2>This bot is not in your account.</h2>
+    <h1>This bot is not in your account.</h1>
     <p>The link may be out of date.</p>
     <Link className="secondary-button" href="/bots">Back to bots</Link>
   </section>;

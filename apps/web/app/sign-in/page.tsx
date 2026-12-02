@@ -9,7 +9,7 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
   const { confirmation } = await searchParams;
 
   return (
-    <AuthPanel title="Sign in" accountPrompt={<>New to Diskari? <Link href="/sign-up">Create an account</Link></>}>
+    <AuthPanel title="Sign in" description="Open your saved bots and strategy revisions" accountPrompt={<>New to Diskari? <Link href="/sign-up">Create an account</Link></>}>
       {confirmation === "failed" && (
         <p className="notice error" role="alert">
           The confirmation link couldn’t sign you in. If your email is confirmed, sign in with your password.

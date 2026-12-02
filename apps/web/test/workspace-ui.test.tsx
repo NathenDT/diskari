@@ -69,7 +69,6 @@ beforeEach(() => {
   router.requireWorkspaceAccount.mockResolvedValue({ id: accountId, email: "tester@example.test" });
   connect(workspaceServer());
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
 });
 afterEach(cleanup);
 

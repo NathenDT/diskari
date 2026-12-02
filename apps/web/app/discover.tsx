@@ -86,7 +86,7 @@ export function Discover({ onFork, ready, bots, accountId, email }: {
             <select value={selected?.id ?? ""} onChange={(event) => setBotId(event.target.value)} disabled={!ready}>
               {saved.map((bot) => <option key={bot.id} value={bot.id}>{bot.name}</option>)}
             </select>
-          </label> : <p>Save a bot in My Bots to share it here</p>}
+          </label> : <p>Save a bot to share it here</p>}
           <button className="primary-button" type="submit" disabled={!ready || !selected || !body.trim() || feed.posting}>
             <Send size={16} aria-hidden="true" /> {feed.posting ? "Posting…" : "Post"}
           </button>
@@ -212,7 +212,7 @@ function BotCard({ strategy, ready, onFork }: { strategy: StrategySpec; ready: b
     <div className="feed-bot-title">
       <span className="feed-bot-icon"><SlidersHorizontal size={16} aria-hidden="true" /></span>
       <strong>{strategy.name}</strong>
-      <span className={`side-tag ${strategy.side}`}><span />{sideLabel(strategy.side)}</span>
+      <span className={`side-tag ${strategy.side}`}><span aria-hidden="true" />{sideLabel(strategy.side)}</span>
     </div>
     {strategy.description && <p>{strategy.description}</p>}
     <ul aria-label="Entry conditions">

@@ -77,10 +77,10 @@ export function KalshiKeys() {
   return <section className="panel account-panel">
     {error && <p className="notice error" role="alert">{error}</p>}
     <div className="panel-heading">
-      <span className="feature-icon"><KeyRound size={18} /></span>
+      <span className="feature-icon"><KeyRound size={16} aria-hidden="true" /></span>
       <div>
         <h2>Your Kalshi key</h2>
-        <p>Stored for your account. Diskari does not place orders with it.</p>
+        <p>Diskari uses this key for market data. All replays are simulated.</p>
       </div>
     </div>
     <p className="key-status">{status.configured && status.keyId ? `Saved · ${shorten(status.keyId)}` : "No key saved"}</p>
