@@ -1,16 +1,16 @@
 import { useRouter } from "expo-router";
 import { useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import {
   authorNameFromEmail, centUnits, conditionLabel, exampleFromPost, feedBodyMax, feedCommentBodyMax, feedSourceId,
-  formatFeedTime, formatMoney, sideLabel,
+  formatFeedTime, formatMoney,
 } from "@diskari/core";
 import { savedBotSnapshots, useDemoDiscussion, useFeed, type FeedEntry } from "@diskari/workspace";
 import { useMobileWorkspace } from "../../src/context";
 import { useSession } from "../../src/session";
 import { supabase } from "../../src/supabase";
 import { WorkspaceSync } from "../../src/workspace-sync";
-import { Button, Card, Choice, Field, InlineMessage, Icon, Label, colors, layout, Page } from "../../src/ui";
+import { Button, Choice, Field, InlineMessage, Icon, Label, colors, fonts, layout, Page, SideTag } from "../../src/ui";
 
 export default function Feed() {
   const { model } = useMobileWorkspace();
@@ -25,23 +25,7 @@ export default function Feed() {
   const [body, setBody] = useState("");
   const [botId, setBotId] = useState("");
   const [openPostId, setOpenPostId] = useState<string | null>(null);
-  const [signingOut, setSigningOut] = useState(false);
-  const [signOutError, setSignOutError] = useState(false);
   const selected = saved.find((bot) => bot.id === botId) ?? saved[0];
-
-  async function signOut() {
-    if (!supabase || signingOut) return;
-    setSigningOut(true);
-    setSignOutError(false);
-    try {
-      const { error } = await supabase.auth.signOut({ scope: "local" });
-      setSignOutError(Boolean(error));
-    } catch {
-      setSignOutError(true);
-    } finally {
-      setSigningOut(false);
-    }
-  }
 
   async function publish() {
     if (!model.ready || !selected || !body.trim() || feed.posting) return;
@@ -61,7 +45,10 @@ export default function Feed() {
     const isDemo = post.id === demo.post?.id;
     return <FeedPostCard key={post.id} post={post} accountId={accountId} ready={model.ready} demo={isDemo} open={open}
       onOpen={() => setOpenPostId(post.id)}
-      onUse={isDemo ? undefined : () => { model.fork(exampleFromPost(post)); router.navigate("/bots"); }}
+      onUse={isDemo ? undefined : () => {
+        const bot = model.fork(exampleFromPost(post));
+        router.push({ pathname: "/bots/[id]", params: { id: bot.id } });
+      }}
       onDelete={post.userId === accountId ? () => { void feed.remove(post.id); if (open) setOpenPostId(null); } : undefined}
       onLike={isDemo ? demo.like : () => void feed.like(sourceId)}
       onRepost={isDemo ? undefined : () => void feed.repost(post, author)}
@@ -69,33 +56,43 @@ export default function Feed() {
       onDeleteComment={isDemo ? demo.removeComment : (id) => void feed.removeComment(sourceId, id)} />;
   }
 
-  if (openedPost) return <Page title="Discussion" subtitle={`@${openedPost.originalAuthorName ?? openedPost.authorName}`}
-    action={<Button icon="arrow-back-outline" onPress={() => setOpenPostId(null)}>Back</Button>}>
-    {feed.error ? <InlineMessage error>{feed.error}</InlineMessage> : null}
-    {renderPost(openedPost, true)}
-  </Page>;
-
-  return <Page title="Feed" subtitle="Share a strategy and compare replay notes"
-    action={<Button disabled={signingOut || model.syncStatus === "saving"} onPress={signOut}>{signingOut ? "Signing out…" : "Sign out"}</Button>}>
+  return <Page title="Community feed" subtitle="Share a strategy and compare replay notes">
     <WorkspaceSync />
-    {signOutError && <InlineMessage error>Couldn’t sign out. Try again.</InlineMessage>}
-    <Card title="Share a bot" icon="create-outline">
-      <Field label="Post text" multiline maxLength={feedBodyMax} value={body} onChangeText={setBody} placeholder="What are you testing?" />
-      {selected
-        ? <Choice label="Bot to show" value={selected.id} choices={saved.map((bot) => ({ value: bot.id, label: bot.name }))} onChange={setBotId} />
-        : <InlineMessage>Save a bot in My Bots to share it here</InlineMessage>}
-      {feed.error ? <InlineMessage error>{feed.error}</InlineMessage> : null}
+    {feed.error && <View style={layout.stack}>
+      <InlineMessage error>{feed.error}</InlineMessage>
       {feed.status === "error" && <Button onPress={() => void feed.reload()}>Retry</Button>}
-      <Button variant="primary" icon="paper-plane-outline" disabled={!model.ready || !selected || !body.trim() || feed.posting} onPress={() => void publish()}>
-        {feed.posting ? "Posting…" : "Post"}
-      </Button>
-    </Card>
-
-    <Text accessibilityRole="header" style={styles.heading}>Discussions</Text>
-    {feed.status === "loading" && <Label muted>Loading discussions…</Label>}
-    {feed.status === "ready" && feed.posts.length === 0 && <Label muted>No community posts yet</Label>}
-    {feed.posts.map((post) => renderPost(post))}
-    {demo.post && renderPost(demo.post)}
+    </View>}
+    {openedPost ? <>
+      <Button icon="arrow-back" variant="text" style={styles.back} onPress={() => setOpenPostId(null)}>Back to discussions</Button>
+      {renderPost(openedPost, true)}
+    </> : <>
+      <View style={[layout.panel, styles.content]}>
+        <View style={styles.composerRow}>
+          <Avatar name={author} />
+          <View style={layout.flex}>
+            <Text style={styles.author}>Share a bot</Text>
+            <TextInput accessibilityLabel="Post text" multiline maxLength={feedBodyMax} value={body}
+              onChangeText={setBody} placeholder="What are you testing?" placeholderTextColor={colors.dim} style={styles.caption} />
+          </View>
+        </View>
+        <View style={[layout.between, styles.botFooter]}>
+          <View style={layout.flex}>
+            {selected
+              ? <Choice label="Bot to show" value={selected.id} choices={saved.map((bot) => ({ value: bot.id, label: bot.name }))} onChange={setBotId} />
+              : <Label muted>Save a bot to share it here</Label>}
+          </View>
+          <Button style={styles.postButton} variant="primary" icon="paper-plane-outline"
+            disabled={!model.ready || !selected || !body.trim() || feed.posting} onPress={() => void publish()}>
+            {feed.posting ? "Posting…" : "Post"}
+          </Button>
+        </View>
+      </View>
+      <Text accessibilityRole="header" style={styles.heading}>Discussions</Text>
+      {feed.status === "loading" && <Label muted>Loading discussions…</Label>}
+      {feed.status === "ready" && feed.posts.length === 0 && <Label muted>No community posts yet</Label>}
+      {feed.posts.map((post) => renderPost(post))}
+      {demo.post && renderPost(demo.post)}
+    </>}
   </Page>;
 }
 
@@ -131,7 +128,7 @@ function FeedPostCard({ post, accountId, ready, demo, open, onOpen, onUse, onDel
   const replies = `${count} ${count === 1 ? "reply" : "replies"}`;
   const likeLabel = post.likeCount ? `${post.likeCount} ${post.likeCount === 1 ? "like" : "likes"}` : "Like";
 
-  return <View style={styles.post}>
+  return <View style={layout.panel}>
     <View style={styles.content}>
       {demo && <Label muted>Demo discussion · Fictional conversation</Label>}
       {post.repostOf && <Label muted>{post.authorName} reposted</Label>}
@@ -144,10 +141,10 @@ function FeedPostCard({ post, accountId, ready, demo, open, onOpen, onUse, onDel
         {onDelete && <Button variant="text" onPress={onDelete}>{post.repostOf ? "Undo" : "Delete"}</Button>}
       </View>
       <Text style={styles.body}>{post.body}</Text>
-      <View style={[layout.inset, styles.bot]}>
+      <View style={layout.inset}>
         <View style={layout.between}>
           <Text style={styles.author}>{strategy.name}</Text>
-          <Text style={styles.side}>{sideLabel(strategy.side)}</Text>
+          <SideTag side={strategy.side} />
         </View>
         {Boolean(strategy.description) && <Label muted>{strategy.description}</Label>}
         {strategy.entry.conditions.map((condition, index) => <Label muted key={index}>{conditionLabel(condition)}</Label>)}
@@ -161,7 +158,7 @@ function FeedPostCard({ post, accountId, ready, demo, open, onOpen, onUse, onDel
         <Pressable accessibilityRole="togglebutton" accessibilityState={{ checked: post.liked }} onPress={onLike}
           style={({ pressed }) => [styles.like, pressed && styles.pressed]}>
           <Icon name={post.liked ? "heart" : "heart-outline"} size={17} color={post.liked ? colors.accent : colors.muted} />
-          <Text style={[styles.likeLabel, post.liked && styles.side]}>{likeLabel}</Text>
+          <Text style={[styles.likeLabel, post.liked && styles.liked]}>{likeLabel}</Text>
         </Pressable>
         {onRepost && <Button icon="repeat-outline" variant={post.reposted ? "primary" : "text"} onPress={onRepost}>
           {post.repostCount ? `${post.repostCount} ${post.repostCount === 1 ? "repost" : "reposts"}` : "Repost"}
@@ -200,22 +197,24 @@ function Avatar({ name, small = false }: { name: string; small?: boolean }) {
 }
 
 const styles = StyleSheet.create({
-  heading: { color: colors.ink, fontSize: 18, fontWeight: "600" },
-  post: { borderWidth: 1, borderColor: colors.line, borderRadius: 16, backgroundColor: colors.panel },
+  heading: { color: colors.ink, fontFamily: fonts.heading, fontSize: 20, marginTop: 4 },
+  back: { alignSelf: "flex-start" },
+  composerRow: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  caption: { paddingVertical: 8, minHeight: 60, color: colors.ink, fontFamily: fonts.body, fontSize: 16, lineHeight: 24, textAlignVertical: "top" },
+  postButton: { alignSelf: "flex-end" },
   content: { padding: 16, gap: 12 },
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
   replyRow: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  author: { color: colors.ink, fontSize: 14, fontWeight: "600" },
-  body: { color: colors.ink, fontSize: 16, lineHeight: 24 },
-  bot: { borderLeftColor: colors.accent, padding: 12 },
+  author: { color: colors.ink, fontSize: 14, fontFamily: fonts.strong },
+  body: { color: colors.ink, fontSize: 16, lineHeight: 24, fontFamily: fonts.body },
   botFooter: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 8 },
-  side: { color: colors.accent, fontWeight: "600" },
+  liked: { color: colors.accent },
   actions: { flexDirection: "row", alignItems: "center", gap: 4, flexWrap: "wrap" },
   like: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 40, paddingHorizontal: 8 },
-  likeLabel: { color: colors.muted, fontSize: 13 },
+  likeLabel: { color: colors.muted, fontFamily: fonts.medium, fontSize: 13 },
   pressed: { backgroundColor: colors.raised, borderRadius: 8 },
   thread: { borderTopWidth: 1, borderTopColor: colors.line, padding: 16, gap: 12 },
-  avatar: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: colors.accentDark },
+  avatar: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: colors.raised },
   smallAvatar: { width: 32, height: 32 },
-  avatarText: { color: colors.accent, fontWeight: "600", fontSize: 13 },
+  avatarText: { color: colors.muted, fontFamily: fonts.heading, fontSize: 13 },
 });

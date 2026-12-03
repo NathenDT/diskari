@@ -19,6 +19,8 @@ Copy `apps/mobile/.env.example` to `apps/mobile/.env.local` and set `EXPO_PUBLIC
 
 Run `pnpm dev:mobile` to start Expo. If testing the Expo app in a browser, add that Expo origin’s `/auth/callback` to Supabase Redirect URLs. To enable the native AI assistant, point `EXPO_PUBLIC_API_URL` at the Next.js origin.
 
+For the floating Liquid Glass workspace tab bar, press `Shift+i` in the Expo terminal and choose a simulator running iOS 26 or later. Expo opens the existing simulator when you press `i`, and earlier iOS versions render their standard native tab bar.
+
 | Client | Example API origin |
 | --- | --- |
 | iOS simulator | `http://127.0.0.1:3000` |

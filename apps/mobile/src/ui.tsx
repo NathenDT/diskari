@@ -1,21 +1,28 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentRef, type ReactNode, type Ref } from "react";
 import {
   KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet,
   Text, TextInput, View, type ColorValue, type StyleProp, type TextInputProps, type ViewStyle,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { dollarUnits, formatMoney, type EquityPoint } from "@diskari/core";
+import { dollarUnits, formatMoney, sideLabel, type EquityPoint, type StrategySpec } from "@diskari/core";
 
 export const colors = {
-  bg: "#101315", panel: "#191e22", inset: "#13171a", raised: "#22292e", line: "#333e45",
-  ink: "#f1f5f3", muted: "#a5b1ba", accent: "#68e7b8", accentInk: "#0b251d",
-  accentDark: "#223b32", violet: "#c1cef7", error: "#f5a5aa",
+  bg: "#151716", sidebar: "#111312", panel: "#1c1f1d", inset: "#161917", raised: "#262a27",
+  line: "#343a35", control: "#555e57", ink: "#f1f3ee", muted: "#b1b9b2", dim: "#959f98",
+  accent: "#8de0bb", accentInk: "#12261b", warning: "#e5c28f", error: "#f0a6ae",
+};
+
+export const fonts = {
+  body: "Inter_400Regular",
+  medium: "Inter_500Medium",
+  strong: "Inter_600SemiBold",
+  heading: "SpaceGrotesk_500Medium",
 };
 
 export type IconName = keyof typeof Ionicons.glyphMap;
 export function Icon({ name, size = 18, color = colors.accent }: { name: IconName; size?: number; color?: ColorValue }) {
-  return <Ionicons name={name} size={size} color={typeof color === "number" || color === null ? colors.accent : color} />;
+  return <Ionicons name={name} size={size} accessible={false} accessibilityElementsHidden importantForAccessibility="no" aria-hidden color={typeof color === "number" || color === null ? colors.accent : color} />;
 }
 
 export function Label({ children, muted = false }: { children: ReactNode; muted?: boolean }) {
@@ -34,16 +41,46 @@ export function Button({ children, icon, onPress, disabled, variant = "secondary
   const main = variant === "primary";
   const transparent = variant === "text";
   return <Pressable accessibilityRole="button" accessibilityLabel={children} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
-    style={({ pressed }) => [styles.button, main && styles.primary, transparent && styles.textButton, (pressed || disabled) && styles.faded, style]}>
-    {icon && <Icon name={icon} size={17} color={main ? colors.accentInk : colors.accent} />}
-    <Text style={[styles.buttonText, main && styles.primaryText, transparent && styles.textButtonText]}>{children}</Text>
+    style={({ pressed }) => [styles.button, main && styles.primary, transparent && styles.textButton, pressed && styles.faded, disabled && styles.disabled, style]}>
+    {icon && <Icon name={icon} size={17} color={disabled ? colors.dim : main ? colors.accentInk : colors.muted} />}
+    <Text style={[styles.buttonText, main && styles.primaryText, transparent && styles.textButtonText, disabled && styles.disabledText]}>{children}</Text>
   </Pressable>;
+}
+
+export function IconButton({ label, icon, onPress, disabled, primary = false }: {
+  label: string; icon: IconName; onPress: () => void; disabled?: boolean; primary?: boolean;
+}) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled}
+    onPress={onPress} style={({ pressed }) => [
+      styles.iconButton, primary && styles.primary, pressed && styles.faded, disabled && styles.disabled,
+    ]}>
+    <Icon name={icon} color={disabled ? colors.dim : primary ? colors.accentInk : colors.muted} />
+  </Pressable>;
+}
+
+export function Brand() {
+  return <View style={styles.brandRow}><Icon name="pulse" size={25} /><Text style={styles.brand}>Diskari</Text></View>;
+}
+
+export function Heading({ title, subtitle }: { title: string; subtitle?: string }) {
+  return <View style={styles.heading}>
+    <Text accessibilityRole="header" style={styles.title}>{title}</Text>
+    {subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
+  </View>;
+}
+
+export function SideTag({ side }: { side: StrategySpec["side"] }) {
+  const tint = side === "yes" ? colors.accent : side === "no" ? colors.error : colors.warning;
+  return <View style={styles.tag}>
+    <View style={[styles.tagDot, { backgroundColor: tint }]} />
+    <Text style={[styles.tagText, { color: tint }]}>{sideLabel(side)}</Text>
+  </View>;
 }
 
 export function Field({ label, error, ...props }: TextInputProps & { label: string; error?: string }) {
   return <View style={styles.field}>
     <Label>{label}</Label>
-    <TextInput accessibilityLabel={label} placeholderTextColor={colors.muted} autoCorrect={false} {...props}
+    <TextInput accessibilityLabel={label} placeholderTextColor={colors.dim} autoCorrect={false} {...props}
       style={[styles.input, props.multiline && styles.multiline, error ? styles.invalid : undefined, props.style]} />
     {error ? <Text style={styles.errorText}>{error}</Text> : null}
   </View>;
@@ -53,17 +90,18 @@ export function Choice<T extends string | number>({ label, value, choices, onCha
   label: string; value: T; choices: { value: T; label: string }[]; onChange: (value: T) => void;
 }) {
   const [opened, setOpened] = useState(false);
+  const selected = choices.find((item) => item.value === value)?.label;
   return <View style={styles.field}>
     <Label>{label}</Label>
     <Pressable accessibilityLabel={label} accessibilityRole="button" accessibilityState={{ expanded: opened }}
-      accessibilityValue={{ text: choices.find((item) => item.value === value)?.label ?? "" }}
+      accessibilityValue={{ text: selected ?? "" }}
       style={[styles.input, styles.choice]} onPress={() => setOpened(true)}>
-      <Text numberOfLines={1} style={[styles.label, { flexShrink: 1 }]}>{choices.find((item) => item.value === value)?.label ?? "Select"}</Text>
+      <Text numberOfLines={1} style={[styles.label, { flexShrink: 1 }]}>{selected ?? "Select"}</Text>
       <Icon name="chevron-down" size={15} color={colors.muted} />
     </Pressable>
     <Modal visible={opened} transparent animationType="fade" onRequestClose={() => setOpened(false)}>
       <Pressable accessibilityLabel="Close options" style={styles.scrim} onPress={() => setOpened(false)} />
-      <View style={styles.sheet} accessibilityViewIsModal>
+      <SafeAreaView edges={["bottom", "left", "right"]} style={styles.sheet} accessibilityViewIsModal>
         <Text style={styles.cardTitle}>{label}</Text>
         <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 330 }}>
           {choices.map((item) => <Pressable key={item.value} style={styles.option} accessibilityRole="button"
@@ -72,7 +110,7 @@ export function Choice<T extends string | number>({ label, value, choices, onCha
           </Pressable>)}
         </ScrollView>
         <Button variant="text" onPress={() => setOpened(false)}>Cancel</Button>
-      </View>
+      </SafeAreaView>
     </Modal>
   </View>;
 }
@@ -80,9 +118,9 @@ export function Choice<T extends string | number>({ label, value, choices, onCha
 export function Card({ title, note, icon, children, right }: {
   title: string; note?: string; icon: IconName; children: ReactNode; right?: ReactNode;
 }) {
-  return <View style={styles.card}>
+  return <View style={[layout.panel, styles.card]}>
     <View style={styles.cardHead}>
-      <View style={styles.feature}><Icon name={icon} size={20} /></View>
+      <View style={styles.feature}><Icon name={icon} size={17} color={colors.muted} /></View>
       <View style={{ flex: 1, gap: 3 }}><Text accessibilityRole="header" style={styles.cardTitle}>{title}</Text>{note ? <Label muted>{note}</Label> : null}</View>
       {right}
     </View>
@@ -90,16 +128,15 @@ export function Card({ title, note, icon, children, right }: {
   </View>;
 }
 
-export function Page({ title, subtitle, children, action }: { title: string; subtitle: string; children: ReactNode; action?: ReactNode }) {
-  return <SafeAreaView edges={["top", "left", "right"]} style={styles.page}>
-    <View style={styles.top}>
-      <View style={styles.brandMark}><Icon name="pulse" size={22} color={colors.accentInk} /></View>
-      <Text style={styles.brand}>Diskari<Text style={{ color: colors.accent }}>.</Text></Text>
-      <View style={{ flex: 1 }} />{action}
-    </View>
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-        <View style={{ gap: 5 }}><Text accessibilityRole="header" style={styles.title}>{title}</Text><Label muted>{subtitle}</Label></View>
+export function Page({ title, subtitle, children, brand = false, standalone = false, scrollRef }: {
+  title?: string; subtitle?: string; children: ReactNode; brand?: boolean; standalone?: boolean;
+  scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
+}) {
+  return <SafeAreaView edges={standalone ? ["top", "left", "right", "bottom"] : ["top", "left", "right"]} style={layout.page}>
+    <KeyboardAvoidingView collapsable={false} style={layout.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={layout.content}>
+        {brand && <View style={styles.brandHeader}><Brand /></View>}
+        {title && <Heading title={title} subtitle={subtitle} />}
         {children}
       </ScrollView>
     </KeyboardAvoidingView>
@@ -145,48 +182,58 @@ export function NativeChart({ points }: { points: EquityPoint[] }) {
 }
 
 export const layout = StyleSheet.create({
-  stack: { gap: 10 },
+  page: { flex: 1, backgroundColor: colors.bg },
+  content: { paddingHorizontal: 16, paddingTop: 24, paddingBottom: 24, gap: 16, width: "100%", maxWidth: 680, alignSelf: "center" },
+  panel: { borderWidth: 1, borderColor: colors.line, borderRadius: 16, backgroundColor: colors.panel },
+  stack: { gap: 12 },
   row: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
   between: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" },
+  metrics: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   divider: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 10, gap: 8 },
-  inset: { borderWidth: 1, borderColor: colors.line, borderRadius: 9, backgroundColor: colors.inset, padding: 10, gap: 7 },
+  inset: { borderWidth: 1, borderColor: colors.line, borderRadius: 8, backgroundColor: colors.inset, padding: 12, gap: 7 },
   flex: { flex: 1, minWidth: 0 },
-  sectionTitle: { color: colors.ink, fontWeight: "700", fontSize: 16 },
+  sectionTitle: { color: colors.ink, fontFamily: fonts.heading, fontSize: 18 },
 });
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: colors.bg },
-  top: { flexDirection: "row", alignItems: "center", gap: 9, paddingHorizontal: 15, minHeight: 60, borderBottomWidth: 1, borderBottomColor: colors.line, backgroundColor: colors.panel },
-  brandMark: { width: 34, height: 34, borderRadius: 9, alignItems: "center", justifyContent: "center", backgroundColor: colors.accent },
-  brand: { fontSize: 25, fontWeight: "800", color: colors.ink, letterSpacing: -1.2 },
-  title: { color: colors.ink, fontWeight: "800", fontSize: 32, letterSpacing: -1.1 },
-  content: { padding: 15, paddingBottom: 28, gap: 15, width: "100%", maxWidth: 680, alignSelf: "center" },
-  card: { padding: 14, borderRadius: 14, backgroundColor: colors.panel, borderColor: colors.line, borderWidth: 1, gap: 11 },
-  cardHead: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 2 },
-  cardTitle: { color: colors.ink, fontWeight: "700", fontSize: 19, letterSpacing: -0.4 },
-  feature: { width: 39, height: 39, borderRadius: 10, backgroundColor: colors.accentDark, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#36584c" },
-  label: { color: colors.ink, fontSize: 14, lineHeight: 20 },
-  muted: { color: colors.muted, fontSize: 13, lineHeight: 18 },
-  field: { minWidth: 0, gap: 5 },
-  input: { minHeight: 44, paddingVertical: 8, paddingHorizontal: 9, backgroundColor: colors.inset, color: colors.ink, borderColor: colors.line, borderWidth: 1, borderRadius: 8, fontSize: 15 },
+  brandHeader: { borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: 16 },
+  brandRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  brand: { fontSize: 22, fontFamily: fonts.heading, color: colors.ink },
+  heading: { gap: 4, paddingBottom: 4 },
+  title: { color: colors.ink, fontFamily: fonts.heading, fontSize: 32, letterSpacing: -0.65, lineHeight: 36 },
+  subtitle: { color: colors.muted, fontFamily: fonts.body, fontSize: 14, lineHeight: 21 },
+  card: { padding: 16, gap: 12 },
+  cardHead: { flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 4 },
+  cardTitle: { color: colors.ink, fontFamily: fonts.heading, fontSize: 20, lineHeight: 24 },
+  feature: { width: 36, height: 36, borderRadius: 8, backgroundColor: colors.inset, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: colors.line },
+  tag: { flexDirection: "row", alignItems: "center", gap: 5, minHeight: 24, paddingHorizontal: 7, borderRadius: 4, borderWidth: 1, borderColor: colors.line },
+  tagDot: { width: 6, height: 6, borderRadius: 3 },
+  tagText: { fontFamily: fonts.medium, fontSize: 12 },
+  label: { color: colors.ink, fontFamily: fonts.body, fontSize: 14, lineHeight: 21 },
+  muted: { color: colors.muted, fontFamily: fonts.body, fontSize: 13, lineHeight: 19 },
+  field: { minWidth: 0, gap: 6 },
+  input: { minHeight: 44, paddingVertical: 8, paddingHorizontal: 12, backgroundColor: colors.inset, color: colors.ink, borderColor: colors.control, borderWidth: 1, borderRadius: 8, fontFamily: fonts.body, fontSize: 16 },
   multiline: { minHeight: 100, textAlignVertical: "top" },
   invalid: { borderColor: colors.error },
   choice: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 5 },
   scrim: { position: "absolute", inset: 0, backgroundColor: "#0009" },
-  sheet: { position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: colors.panel, padding: 16, paddingBottom: 31, borderTopLeftRadius: 15, borderTopRightRadius: 15, borderWidth: 1, borderColor: colors.line, gap: 8 },
+  sheet: { position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: colors.panel, padding: 16, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderWidth: 1, borderColor: colors.line, gap: 8 },
   option: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderTopWidth: 1, borderTopColor: colors.line, paddingHorizontal: 4 },
-  button: { minHeight: 44, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, borderColor: colors.line, borderWidth: 1, backgroundColor: colors.raised, flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center" },
+  button: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, borderColor: colors.line, borderWidth: 1, backgroundColor: colors.panel, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center" },
+  iconButton: { width: 44, minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 8 },
   primary: { backgroundColor: colors.accent, borderColor: colors.accent },
   textButton: { backgroundColor: "transparent", borderColor: "transparent", paddingHorizontal: 0 },
-  faded: { opacity: 0.55 },
-  buttonText: { fontSize: 13, color: colors.ink, fontWeight: "600" },
+  faded: { opacity: 0.72 },
+  disabled: { backgroundColor: colors.raised, borderColor: colors.line },
+  disabledText: { color: colors.dim },
+  buttonText: { fontSize: 13, color: colors.ink, fontFamily: fonts.medium, flexShrink: 1 },
   primaryText: { color: colors.accentInk },
   textButtonText: { color: colors.accent },
-  notice: { borderColor: "#3b5151", borderWidth: 1, borderRadius: 8, backgroundColor: "#202e30", padding: 9 },
-  errorNotice: { backgroundColor: "#36292c", borderColor: "#64454c" },
-  errorText: { fontSize: 13, color: colors.error },
-  metric: { flex: 1, padding: 8, borderRadius: 8, backgroundColor: colors.inset, gap: 3 },
-  metricNumber: { fontSize: 17, fontWeight: "700", color: colors.ink, fontVariant: ["tabular-nums"] },
+  notice: { borderColor: colors.line, borderWidth: 1, borderRadius: 8, backgroundColor: colors.inset, padding: 9 },
+  errorNotice: { backgroundColor: "#2e2022", borderColor: "#63454a" },
+  errorText: { fontFamily: fonts.body, fontSize: 13, color: colors.error },
+  metric: { flex: 1, minWidth: 88, padding: 8, borderRadius: 8, backgroundColor: colors.inset, gap: 3 },
+  metricNumber: { fontSize: 17, fontFamily: fonts.medium, color: colors.ink, fontVariant: ["tabular-nums"] },
   chart: { height: 108, backgroundColor: colors.inset, borderRadius: 8, overflow: "hidden" },
   chartGrid: { position: "absolute", left: 4, right: 4, borderTopWidth: 1, borderColor: colors.line },
   chartLine: { position: "absolute", height: 2, borderRadius: 1, backgroundColor: colors.accent },

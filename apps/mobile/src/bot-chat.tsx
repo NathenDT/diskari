@@ -1,0 +1,177 @@
+import { promptExamples, sameKalshiTarget } from "@diskari/core";
+import { useRouter } from "expo-router";
+import { useRef, useState, type ComponentRef, type ReactNode } from "react";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useMobileWorkspace } from "./context";
+import { RuleEditor, StrategyPreview } from "./strategy-editor";
+import { Button, colors, fonts, Icon, IconButton, InlineMessage, Label, layout, Page } from "./ui";
+import { WorkspaceSync } from "./workspace-sync";
+
+function Composer({ label, placeholder, value, waiting, compact, onChange, onSend }: {
+  label: string; placeholder?: string; value: string; waiting: boolean; compact?: boolean;
+  onChange: (value: string) => void; onSend: () => void;
+}) {
+  const [focused, setFocused] = useState(false);
+  return <View style={[styles.composer, focused && styles.composerFocused]}>
+    <TextInput accessibilityLabel={label} multiline maxLength={2000} value={value} editable={!waiting}
+      placeholder={placeholder} placeholderTextColor={colors.dim} onChangeText={onChange}
+      onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+      style={[styles.composerInput, compact && styles.compactInput]} />
+    <IconButton label={label === "Your answer" ? "Send answer" : "Send"} icon="arrow-up" primary
+      disabled={waiting || !value.trim()} onPress={onSend} />
+  </View>;
+}
+
+export function BotChat({ creating = false, onSave, onReplay, toolbar }: {
+  creating?: boolean; onSave: () => void; onReplay: () => void; toolbar?: ReactNode;
+}) {
+  const { model, chat } = useMobileWorkspace();
+  const router = useRouter();
+  const { subject, target } = model;
+  const botId = subject?.id;
+  const messages = subject?.messages ?? [];
+  const turn = botId ? chat.turns[botId] : undefined;
+  const waiting = Boolean(turn && !turn.proposal);
+  const stale = turn?.proposal ? model.isProposalStale(turn.proposal) : false;
+  const [draft, setDraft] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [strategyOpen, setStrategyOpen] = useState(false);
+  const thread = useRef<ComponentRef<typeof ScrollView>>(null);
+  const started = messages.length > 0;
+  const openQuestion = messages.findLastIndex((message, index) => message.role === "assistant" && message.kind === "question"
+    && !messages.slice(index + 1).some((later) => later.role === "user"));
+  const canSave = model.ready && model.dirty && model.validation.success && !waiting;
+  const canOpenReplay = model.ready && model.validation.success && !waiting;
+
+  function send(text: string) {
+    if (!text.trim() || waiting) return;
+    setDraft("");
+    setAnswer("");
+    void chat.send(text, creating);
+  }
+
+  function review(id: string, status: "applied" | "dismissed") {
+    if (!botId || !turn?.proposal) return;
+    if (status === "applied" && !model.applyProposal(turn.proposal)) return;
+    chat.clearTurn(botId);
+    model.setChat((current) => current.map((message) => message.id === id && message.role === "assistant" && message.kind === "proposal"
+      ? { ...message, status } : message), botId);
+  }
+
+  const composer = <Composer label="Describe your strategy" waiting={waiting} value={draft} onChange={setDraft}
+    placeholder={creating ? "Describe when the bot should buy and sell." : "Ask for a change to the strategy rules."}
+    onSend={() => send(draft)} compact={started} />;
+
+  return <SafeAreaView edges={["top", "left", "right"]} style={layout.page}>
+    <KeyboardAvoidingView style={layout.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <View style={styles.screen}>
+        <View style={styles.toolbar}>
+          <View style={layout.row}>
+            <IconButton label="Back to bots" icon="arrow-back" onPress={() => router.dismissTo("/bots")} />
+            <Text accessibilityRole="header" style={[layout.flex, styles.name]}>{creating ? "New bot" : subject?.draft.name.trim() || "Untitled strategy"}</Text>
+            {toolbar}
+          </View>
+          <View style={layout.row}>
+            {!creating && <Button icon="play-outline" disabled={!canOpenReplay} onPress={onReplay}>
+              {model.dirty ? "Save and open replay" : "Open in replay"}
+            </Button>}
+            <Button icon="options-outline" onPress={() => setStrategyOpen(true)}>Strategy</Button>
+          </View>
+        </View>
+        <WorkspaceSync showSynced />
+        {target && <Label muted>{target.title} · {target.ticker}</Label>}
+        <ScrollView ref={thread} style={layout.flex} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.thread}
+          onContentSizeChange={started ? () => thread.current?.scrollToEnd({ animated: false }) : undefined}>
+          {!started && <>
+            <Text accessibilityRole="header" style={styles.heading}>{creating ? "What should this bot do?" : "How should this strategy change?"}</Text>
+            {composer}
+            <View style={styles.examples}>
+              {promptExamples.map(({ label, description, text }) =>
+                <Pressable key={label} accessibilityRole="button" onPress={() => send(text)} disabled={waiting}
+                  style={({ pressed }) => [styles.example, pressed && styles.examplePressed]}>
+                  <View style={styles.exampleTitle}><Text style={styles.exampleLabel}>{label}</Text>
+                    <Icon name="arrow-forward" size={16} color={colors.dim} /></View>
+                  <Label muted>{description}</Label>
+                </Pressable>)}
+            </View>
+          </>}
+          {messages.map((message, index) => {
+            if (message.role === "user") return <View key={message.id} style={styles.user}><Label>{message.text}</Label></View>;
+            if (message.kind === "text") return message.tone === "error"
+              ? <InlineMessage key={message.id} error>{message.text}</InlineMessage>
+              : <Label key={message.id}>{message.text}</Label>;
+            if (message.kind === "replay") return <Label key={message.id} muted>Kalshi replay · {message.target.title}</Label>;
+            if (message.kind === "question") {
+              const options = message.options.filter((value) => value.trim()).slice(0, 4);
+              return <View key={message.id} style={layout.stack}>
+                <Label>{message.question}</Label>
+                {index === openQuestion && (options.length >= 2
+                  ? <View style={layout.row}>{options.map((option) =>
+                    <Button key={option} disabled={waiting} onPress={() => send(option)}>{option}</Button>)}</View>
+                  : <Composer label="Your answer" waiting={waiting} value={answer} onChange={setAnswer} onSend={() => send(answer)} />)}
+              </View>;
+            }
+            const live = turn?.turnId === message.id && Boolean(turn.proposal);
+            const canApply = message.changes.length > 0 || !sameKalshiTarget(message.target, turn?.proposal?.baseTarget);
+            return <View key={message.id} style={layout.stack}>
+              <Label>{message.explanation}</Label>
+              {message.target && <Label muted>{message.target.title} · {message.target.ticker}</Label>}
+              {message.kalshiIssue && <Label muted>{message.kalshiIssue}</Label>}
+              {message.changes.length > 0 ? <View style={styles.changes}>
+                {message.changes.map((change) => <View key={change.label} style={styles.change}>
+                  <Label muted>{change.label}</Label>
+                  {!message.full && <Text style={styles.previous}>{change.before || "Empty"}</Text>}
+                  <Label>{change.after || "—"}</Label>
+                </View>)}
+              </View> : <Label muted>The proposed rules match your draft.</Label>}
+              {live && <>
+                {stale && <InlineMessage error>The draft changed after this request. Generate a fresh proposal to apply it.</InlineMessage>}
+                <View style={layout.row}>
+                  <Button onPress={() => review(message.id, "dismissed")}>Dismiss</Button>
+                  <Button icon="checkmark" variant="primary" disabled={stale || !canApply} onPress={() => review(message.id, "applied")}>Apply to draft</Button>
+                </View>
+              </>}
+              {!live && message.status === "open" && <Label muted>Not applied.</Label>}
+              {message.status === "applied" && <Label muted>Added to the draft.</Label>}
+            </View>;
+          })}
+          {waiting && <Label muted>Drafting the strategy…</Label>}
+        </ScrollView>
+        {!creating && canSave && <View style={styles.save}><Button variant="primary" onPress={onSave}>Save revision</Button></View>}
+        {started && openQuestion < 0 && composer}
+      </View>
+    </KeyboardAvoidingView>
+    {strategyOpen && <Modal visible animationType="slide" presentationStyle={Platform.OS === "ios" ? "pageSheet" : "fullScreen"}
+      allowSwipeDismissal onRequestClose={() => setStrategyOpen(false)}>
+      <Page standalone>
+        <Button icon="arrow-back" variant="text" style={styles.back} onPress={() => setStrategyOpen(false)}>Back to chat</Button>
+        <RuleEditor model={model} creating={creating} onSave={() => { onSave(); if (creating) setStrategyOpen(false); }} />
+        <StrategyPreview model={model} creating={creating} onReplay={() => { setStrategyOpen(false); onReplay(); }} />
+      </Page>
+    </Modal>}
+  </SafeAreaView>;
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, width: "100%", maxWidth: 680, alignSelf: "center", padding: 16, gap: 12 },
+  toolbar: { gap: 8, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: colors.line },
+  name: { color: colors.ink, fontFamily: fonts.heading, fontSize: 20, lineHeight: 25 },
+  heading: { color: colors.ink, fontFamily: fonts.heading, fontSize: 28, lineHeight: 32, marginTop: 8 },
+  thread: { paddingBottom: 8, gap: 16 },
+  composer: { flexDirection: "row", alignItems: "flex-end", gap: 8, padding: 8, borderWidth: 1, borderColor: colors.line, borderRadius: 12, backgroundColor: colors.inset },
+  composerFocused: { borderColor: colors.accent },
+  composerInput: { flex: 1, minWidth: 0, minHeight: 72, maxHeight: 144, padding: 8, fontFamily: fonts.body, fontSize: 16, lineHeight: 24, textAlignVertical: "top", color: colors.ink },
+  compactInput: { minHeight: 44 },
+  examples: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  example: { flexGrow: 1, flexBasis: "47%", borderWidth: 1, borderColor: colors.line, borderRadius: 10, backgroundColor: colors.panel, padding: 12, gap: 5 },
+  examplePressed: { backgroundColor: colors.raised },
+  exampleTitle: { flexDirection: "row", alignItems: "center", gap: 5 },
+  exampleLabel: { color: colors.ink, fontFamily: fonts.medium, fontSize: 13, flex: 1 },
+  user: { alignSelf: "flex-end", maxWidth: "88%", borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14, backgroundColor: colors.raised },
+  changes: { backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.line, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  change: { paddingVertical: 5, gap: 2 },
+  previous: { textDecorationLine: "line-through", color: colors.dim, fontFamily: fonts.body, fontSize: 13 },
+  save: { alignSelf: "flex-end" },
+  back: { alignSelf: "flex-start" },
+});

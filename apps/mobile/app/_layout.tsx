@@ -1,13 +1,25 @@
-import { Stack } from "expo-router";
+import { DarkTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { SessionProvider, useSession } from "../src/session";
+import { useDiskariFonts } from "../src/fonts";
+import { SessionLoading, SessionProvider, useSession } from "../src/session";
 import { colors } from "../src/ui";
 
+const theme = {
+  ...DarkTheme,
+  colors: {
+    primary: colors.accent, background: colors.bg, card: colors.panel,
+    text: colors.ink, border: colors.line, notification: colors.accent,
+  },
+};
+
 export default function RootLayout() {
-  return <SessionProvider>
-    <StatusBar style="light" />
-    <RootStack />
-  </SessionProvider>;
+  const [loaded, error] = useDiskariFonts();
+  return <ThemeProvider value={theme}>
+    <SessionProvider>
+      <StatusBar style="light" />
+      {loaded || error ? <RootStack /> : <SessionLoading />}
+    </SessionProvider>
+  </ThemeProvider>;
 }
 
 function RootStack() {

@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useContext } from "react";
-import type { WorkspaceModel } from "@diskari/workspace";
+import type { useBotChatSession, WorkspaceModel } from "@diskari/workspace";
 import type { Market } from "@diskari/core";
 
 export const replayStorage = {
@@ -12,6 +12,7 @@ export const proposalUrl = process.env.EXPO_PUBLIC_API_URL
 
 export const WorkspaceContext = createContext<{
   model: WorkspaceModel;
+  chat: ReturnType<typeof useBotChatSession>;
   imports: Market[];
   addImport: (market: Market) => void;
 } | null>(null);

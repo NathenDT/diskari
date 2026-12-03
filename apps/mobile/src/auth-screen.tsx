@@ -2,10 +2,10 @@ import type { AuthError } from "@supabase/supabase-js";
 import { createURL } from "expo-linking";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Platform, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { SessionLoading, useSession } from "./session";
 import { nativeConfirmationUrl, supabase } from "./supabase";
-import { Button, Field, InlineMessage, Label, layout, Page } from "./ui";
+import { Button, Field, Heading, InlineMessage, Label, layout, Page } from "./ui";
 
 function authErrorMessage(error: AuthError, signingUp: boolean) {
   if (error.status === 429) return "Too many attempts. Wait a moment and try again.";
@@ -59,29 +59,38 @@ export function AuthScreen({ mode, confirmationFailed = false }: { mode: "sign-u
 
   if (loading) return <SessionLoading />;
 
-  return <Page title={signingUp ? "Create an account" : "Sign in"} subtitle={signingUp ? "Join the Diskari community." : "Welcome back to Diskari."}>
-    {confirmationFailed && <InlineMessage error>The confirmation link couldn’t sign you in. If your email is confirmed, sign in with your password.</InlineMessage>}
-    {!supabase ? <InlineMessage error>Account access is unavailable. Supabase isn’t configured.</InlineMessage> : confirmation ? (
-      <InlineMessage>Check your email. Open the confirmation link on this device to finish creating your account.</InlineMessage>
-    ) : (
-      <View style={layout.stack}>
-        <Field label="Email address" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none"
-          autoComplete="email" editable={!pending} />
-        <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none"
-          autoComplete={signingUp ? "new-password" : "current-password"} editable={!pending} />
-        {signingUp && <Label muted>Use at least 8 characters.</Label>}
-        {error !== "" && <InlineMessage error>{error}</InlineMessage>}
-        <Button variant="primary" disabled={pending} onPress={submit}>
-          {signingUp ? (pending ? "Creating account…" : "Create account") : (pending ? "Signing in…" : "Sign in")}
+  return <Page brand standalone>
+    <View style={[layout.panel, styles.panel]}>
+      <Heading title={signingUp ? "Create an account" : "Sign in"}
+        subtitle={signingUp ? "Save your strategies and share them with the Diskari community" : "Open your saved bots and strategy revisions"} />
+      {confirmationFailed && <InlineMessage error>The confirmation link couldn’t sign you in. If your email is confirmed, sign in with your password.</InlineMessage>}
+      {!supabase ? <InlineMessage error>Account access is unavailable. Supabase isn’t configured.</InlineMessage> : confirmation ? (
+        <InlineMessage>Check your email. Open the confirmation link on this device to finish creating your account.</InlineMessage>
+      ) : (
+        <View style={layout.stack}>
+          <Field label="Email address" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none"
+            autoComplete="email" editable={!pending} />
+          <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none"
+            autoComplete={signingUp ? "new-password" : "current-password"} editable={!pending} />
+          {signingUp && <Label muted>Use at least 8 characters.</Label>}
+          {error !== "" && <InlineMessage error>{error}</InlineMessage>}
+          <Button variant="primary" disabled={pending} onPress={submit}>
+            {signingUp ? (pending ? "Creating account…" : "Create account") : (pending ? "Signing in…" : "Sign in")}
+          </Button>
+        </View>
+      )}
+      <View style={layout.row}>
+        <Label muted>{signingUp ? "Already have an account?" : "New to Diskari?"}</Label>
+        <Button variant="text" onPress={() => router.replace(signingUp ? "/sign-in" : "/sign-up")}>
+          {signingUp ? "Sign in" : "Create an account"}
         </Button>
       </View>
-    )}
-    <View style={layout.row}>
-      <Label muted>{signingUp ? "Already have an account?" : "New to Diskari?"}</Label>
-      <Button variant="text" onPress={() => router.replace(signingUp ? "/sign-in" : "/sign-up")}>
-        {signingUp ? "Sign in" : "Create an account"}
-      </Button>
     </View>
-    <Button variant="text" icon="arrow-back" onPress={() => router.dismissTo("/")}>Back to home</Button>
+    <Button variant="text" icon="arrow-back" style={styles.back} onPress={() => router.dismissTo("/")}>Back to home</Button>
   </Page>;
 }
+
+const styles = StyleSheet.create({
+  panel: { padding: 16, gap: 16 },
+  back: { alignSelf: "flex-start" },
+});

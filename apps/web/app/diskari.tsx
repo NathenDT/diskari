@@ -7,10 +7,9 @@ import Link from "next/link";
 import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { CommunityExample, Market } from "@diskari/core";
-import { createSupabaseWorkspaceStore, useWorkspace } from "@diskari/workspace";
+import { createSupabaseWorkspaceStore, useBotChatSession, useWorkspace } from "@diskari/workspace";
 import { createClient } from "../utils/supabase/client";
 import { Brand } from "./brand";
-import { useBotChatSession } from "./bot-chat-session";
 import { useChatReplays } from "./bot-replay";
 import { ReplayScreen } from "./replay-screen";
 import { Discover } from "./discover";
@@ -125,7 +124,7 @@ export function Diskari({ accountId, email, children }: { accountId: string; ema
   const chatSession = useBotChatSession(model, strategyProposalUrl, (id) => {
     setStatus({ page: "bots", message: "New bot created." });
     router.replace(`/bots/${id}`);
-  });
+  }, true);
   const current = pages[page];
 
   function navigationLink(key: Page) {

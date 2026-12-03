@@ -1,22 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  defaultReplay, kalshiTarget, marketRange, newStrategy, parseDraft, parseUtcInput, priceUnits, runReplay,
-  sameKalshiTarget, strategySpec, toDraft, type CommunityExample, type KalshiTarget, type Market, type Proposal, type ReplayResult, type StrategyDraft,
+  defaultReplay, marketRange, newStrategy, parseDraft, parseUtcInput, priceUnits, runReplay,
+  sameKalshiTarget, toDraft, type CommunityExample, type KalshiTarget, type Market, type ReplayResult, type StrategyDraft,
 } from "@diskari/core";
 import {
   botId, botKalshiTarget, localId, sameDocument, starter, useBotPersistence,
   type Bot, type ChatMessage, type ReplayHistoryStore, type Revision, type RunSummary, type WorkspaceStore,
 } from "./persistence";
+import { proposalErrorMessage, requestBotProposal, type ProposalState } from "./proposal";
 
 export { botKalshiTarget, btc15mBot, localId } from "./persistence";
 export type { Bot, ChatMessage, Revision, RunSummary } from "./persistence";
 export { createSupabaseWorkspaceStore, type FeedEntry } from "./supabase";
 export { savedBotSnapshots, useFeed } from "./feed";
 export { useDemoDiscussion } from "./demo-discussion";
+export { useBotChatSession } from "./bot-chat-session";
+export { proposalErrorMessage, requestBotProposal, type ProposalState } from "./proposal";
 
 export type RunView = { revision: Revision; result: ReplayResult; market: Market; primary: RunSummary };
 type Feedback = { author: string; text: string };
-export type ProposalState = { botId: string; base: StrategyDraft; baseTarget?: KalshiTarget; result: Proposal };
 type ActiveRequest = { botId: string; controller: AbortController };
 
 export { defaultReplay };
@@ -289,47 +291,6 @@ function withTarget(bot: Bot, target: KalshiTarget): Bot {
     ...bot, kalshiTarget: target,
     kalshiSeries: target.kind === "series" ? target.ticker : undefined,
   };
-}
-
-export async function requestBotProposal(url: string, bot: Bot, { prompt, feedback, kalshi = false, nameChat = false }: {
-  prompt: string; feedback?: string; kalshi?: boolean; nameChat?: boolean;
-}, signal: AbortSignal): Promise<ProposalState> {
-  const base = bot.draft;
-  const parsed = parseDraft(base);
-  if (!parsed.success) throw new Error("Fix the highlighted fields before asking OpenAI to revise this draft.");
-  if (!url) throw new Error("Set EXPO_PUBLIC_API_URL to connect to the Diskari development API.");
-
-  const baseTarget = botKalshiTarget(bot);
-  const applied = bot.messages?.some((message) => message.role === "assistant"
-    && message.kind === "proposal" && message.status === "applied");
-  const comparisonDraft = kalshi && bot.messages?.some((message) => message.role === "user")
-    ? { ...base, name: newStrategy.name } : base;
-  const starting = !bot.revisions.length && !baseTarget && !applied && sameDocument(comparisonDraft, toDraft(newStrategy));
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      prompt,
-      currentStrategy: starting ? null : parsed.data,
-      ...(feedback ? { feedback } : {}),
-      ...(kalshi ? { kalshi: { currentTarget: baseTarget ?? null, ...(nameChat ? { nameChat: true } : {}) } } : {}),
-    }),
-    signal,
-  });
-  const result = await response.json() as Proposal | { error: string };
-  if ("error" in result) throw new Error(result.error);
-  if (!response.ok || !["proposal", "clarification"].includes(result.type)) throw new Error("Diskari could not read the AI response.");
-  if (result.type === "proposal" && (!strategySpec.safeParse(result.strategy).success
-    || (result.kalshiTarget && !kalshiTarget.safeParse(result.kalshiTarget).success))) {
-    throw new Error("The proposal contains invalid rules or market data.");
-  }
-  return { botId: bot.id, base, baseTarget, result };
-}
-
-export function proposalErrorMessage(error: unknown, signal: AbortSignal) {
-  return signal.aborted ? "The AI request timed out. Try again."
-    : error instanceof TypeError ? "Diskari could not reach the AI server. Check the API connection."
-    : error instanceof Error ? error.message : "Diskari could not generate a proposal.";
 }
 
 export type WorkspaceModel = ReturnType<typeof useWorkspace>;

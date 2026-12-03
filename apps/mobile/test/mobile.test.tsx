@@ -2,21 +2,23 @@
 
 import { native, resetNative } from "./native";
 import { csvTemplate, starterStrategy } from "@diskari/core";
-import { useWorkspace } from "@diskari/workspace";
 import { AuthApiError, createClient, type AuthChangeEvent, type Session } from "@supabase/supabase-js";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { accountId, savedWorkspace, starterId, workspaceServer } from "../../../test/support/workspace-server";
 import WorkspaceLayout from "../app/(workspace)/_layout";
 import Bots from "../app/(workspace)/bots";
+import NewBot from "../app/(workspace)/bots/new";
+import BotDetail from "../app/(workspace)/bots/[id]";
 import Feed from "../app/(workspace)/feed";
 import Replay from "../app/(workspace)/replay";
+import Settings from "../app/(workspace)/settings";
 import RootLayout from "../app/_layout";
 import AuthCallback from "../app/auth/callback";
 import Landing from "../app/index";
 import SignIn from "../app/sign-in";
 import SignUp from "../app/sign-up";
-import { replayStorage, useMobileWorkspace, WorkspaceContext } from "../src/context";
+import { useMobileWorkspace } from "../src/context";
 import { SessionProvider } from "../src/session";
 import { deferred } from "../../../test/support/deferred";
 
@@ -52,18 +54,34 @@ function connect(initialSession: Session | null, server = workspaceServer()) {
   return { client, server, unsubscribe, startRefresh, stopRefresh, authenticate: () => act(() => setSession("SIGNED_IN", session)) };
 }
 
-async function workspace(body: React.ReactNode) {
+function TestWorkspace() {
+  return <SessionProvider><WorkspaceLayout /></SessionProvider>;
+}
+
+async function workspace(body: React.ReactNode, pathname = "/feed") {
   native.routeBody = body;
-  await act(async () => {
-    render(<SessionProvider><WorkspaceLayout /></SessionProvider>);
-  });
+  native.pathname = pathname;
+  const view = render(<TestWorkspace />);
+  await act(async () => {});
+
+  return (route: string, screen: React.ReactNode, params: typeof native.params = {}) => {
+    native.pathname = route;
+    native.routeBody = screen;
+    native.params = params;
+    view.rerender(<TestWorkspace />);
+  };
 }
 
 async function choose(label: string, option: string) {
   await click(label);
-  const dialog = await screen.findByRole("dialog");
-  await click(within(dialog).getByRole("button", { name: option }));
+  const dialogs = await screen.findAllByRole("dialog");
+  await click(within(dialogs.at(-1)!).getByRole("button", { name: option }));
 }
+
+vi.mock("../src/context", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../src/context")>(),
+  proposalUrl: "https://proposal.test/api/strategy-proposals",
+}));
 
 beforeEach(resetNative);
 afterEach(cleanup);
@@ -72,7 +90,7 @@ it("guards the landing and workspace routes and follows the app's session", asyn
   const { authenticate } = connect(null);
   const landing = render(<SessionProvider><Landing /></SessionProvider>);
   expect(screen.getByLabelText("Loading Diskari")).toBeTruthy();
-  await screen.findByRole("heading", { name: "Build trading bots together" });
+  await screen.findByRole("heading", { name: "Build and replay event trading strategies" });
   await click("Sign up");
   expect(native.push).toHaveBeenCalledWith("/sign-up");
   landing.unmount();
@@ -88,7 +106,7 @@ it("refreshes a native session only while active and disposes listeners", async 
   native.platform = "ios";
   const { startRefresh, stopRefresh, unsubscribe } = connect(null);
   const view = render(<SessionProvider><Landing /></SessionProvider>);
-  await screen.findByRole("heading", { name: "Build trading bots together" });
+  await screen.findByRole("heading", { name: "Build and replay event trading strategies" });
   expect(startRefresh).toHaveBeenCalledOnce();
   const onChange = native.onAppStateChange.mock.calls[0][1];
   onChange("background");
@@ -179,11 +197,17 @@ it("returns to sign-in when a confirmation exchange fails", async () => {
   await waitFor(() => expect(native.redirect).toHaveBeenCalledWith("/sign-in?confirmation=failed"));
 });
 
-it("creates and edits a bot, changes its rules, saves a revision, and opens replay", async () => {
+it("opens the bot list, creates a bot with the rule editor, and hands it off to replay", async () => {
   const { server } = connect(session);
-  await workspace(<Bots />);
+  const route = await workspace(<Bots />, "/bots");
   expect(screen.getByText("Synced to your account")).toBeTruthy();
+  expect(screen.getByText("2 strategies")).toBeTruthy();
   await click("New bot");
+  expect(native.push).toHaveBeenCalledWith("/bots/new");
+  route("/bots/new", <NewBot />);
+  expect(screen.getByRole("heading", { name: "What should this bot do?" })).toBeTruthy();
+  expect(server.writes).toHaveLength(0);
+  await click("Strategy");
   expect(screen.getByLabelText("Strategy name")).toHaveProperty("value", "Untitled strategy");
   change("Strategy name", " ");
   expect(screen.getByText(/Enter a name of 1 to 60 characters/)).toBeTruthy();
@@ -201,51 +225,65 @@ it("creates and edits a bot, changes its rules, saves a revision, and opens repl
   change("Contracts per entry", "4");
   change(/Maximum entry cost/, "200");
   change(/Re-entry cooldown/, "3");
-  await click("Save and open replay");
+  await click("Create bot");
   await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.revisions[0]?.strategy).toMatchObject({
     name: "Mobile strategy", side: "no", contracts: 4, exit: null, entry: { match: "any" },
   }));
+  const id = server.writes.at(-1)!.bots.at(-1)!.id;
+  expect(native.replace).toHaveBeenCalledWith({ pathname: "/bots/[id]", params: { id } });
+  route(`/bots/${id}`, <BotDetail />, { id });
+  await click("Open in replay");
   expect(native.navigate).toHaveBeenCalledWith({ pathname: "/replay", params: { opened: expect.any(String) } });
-  await choose("Active bot", "Closing Bell");
-  expect(screen.getByLabelText("Strategy name")).toHaveProperty("value", "Closing Bell");
+  route("/replay", <Replay />);
+  expect(button("Bot").textContent).toBe("Mobile strategy");
+
+  route("/bots", <Bots />);
+  await click("Closing Bell");
+  expect(native.push).toHaveBeenCalledWith({ pathname: "/bots/[id]", params: { id: starterId } });
+  route(`/bots/${starterId}`, <BotDetail />, { id: starterId });
   await click("Delete bot");
-  const buttons = native.alert.mock.calls[0][2];
-  expect(buttons.map(({ text }: { text: string }) => text)).toEqual(["Cancel", "Delete"]);
-  act(() => buttons[1].onPress());
+  const dialog = screen.getByRole("dialog");
+  await click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await click("Delete bot");
+  await click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+  expect(native.dismissTo).toHaveBeenCalledWith("/bots");
   await waitFor(() => expect(server.writes.at(-1)?.bots.map(({ id }) => id)).not.toContain(starterId));
 }, 20_000);
 
-it("uses the strategy assistant, reviews a proposal, and keeps edits in the draft", async () => {
+it("creates a bot from its first chat turn and applies a proposal after clarification", async () => {
   const { server } = connect(session);
-  vi.stubEnv("EXPO_PUBLIC_API_URL", "https://proposal.test");
-  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(Response.json({
-    type: "proposal", strategy: { ...starterStrategy, name: "Mobile proposal" }, explanation: "Renamed the strategy.",
+  const pending = deferred<Response>();
+  const fetch = vi.fn<typeof globalThis.fetch>().mockReturnValueOnce(pending.promise).mockResolvedValueOnce(Response.json({
+    type: "proposal", strategy: { ...starterStrategy, name: "Mobile proposal" }, explanation: "Use the YES contract.",
   }));
   vi.stubGlobal("fetch", fetch);
-  const write = vi.fn().mockResolvedValue("saved");
-  const store = { read: async () => savedWorkspace(), write };
-  function Harness() {
-    const model = useWorkspace(store, replayStorage, accountId, "https://proposal.test/api/strategy-proposals");
-    return <WorkspaceContext.Provider value={{ model, imports: [], addImport: () => {} }}><Bots /></WorkspaceContext.Provider>;
-  }
-  render(<Harness />);
-  await screen.findByText("Synced to your account");
-  await click("Price threshold");
-  change("Describe your strategy", "Rename the strategy");
-  await click("Generate strategy");
-  expect(await screen.findByText("Renamed the strategy.")).toBeTruthy();
-  await click("Apply to draft");
-  expect(screen.getByLabelText("Strategy name")).toHaveProperty("value", "Mobile proposal");
-  expect(screen.getByText("Draft")).toBeTruthy();
-  await waitFor(() => expect(write).toHaveBeenCalledWith(expect.objectContaining({
-    bots: [
-      expect.objectContaining({
-        draft: expect.objectContaining({ name: "Mobile proposal" }),
-        revisions: [expect.objectContaining({ strategy: starterStrategy })],
-      }),
-      expect.objectContaining({ id: "btc-15m-favorite" }),
-    ],
+  const route = await workspace(<NewBot />, "/bots/new");
+  change("Describe your strategy", "Buy when the price reaches 60¢.");
+  await click("Send");
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).currentStrategy).toBeNull();
+  const { params: { id } } = native.replace.mock.calls[0][0];
+  route(`/bots/${id}`, <BotDetail />, { id });
+  expect(screen.getByText("Drafting the strategy…")).toBeTruthy();
+  await act(async () => pending.resolve(Response.json({
+    type: "clarification", question: "Which side should the bot buy?", options: ["YES", "NO"],
   })));
+  expect(await screen.findByText("Which side should the bot buy?")).toBeTruthy();
+  await click("YES");
+  expect(JSON.parse(String(fetch.mock.calls[1][1]?.body)).prompt).toContain("Assistant: Which side should the bot buy?");
+  expect(await screen.findByText("Use the YES contract.")).toBeTruthy();
+  await click("Apply to draft");
+  expect(screen.getByText("Added to the draft.")).toBeTruthy();
+  await click("Strategy");
+  expect(screen.getByLabelText("Strategy name")).toHaveProperty("value", "Mobile proposal");
+  await click("Back to chat");
+  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)).toMatchObject({
+    id, draft: { name: "Mobile proposal" }, revisions: [],
+    messages: expect.arrayContaining([expect.objectContaining({ kind: "proposal", status: "applied" })]),
+  }));
+  await click("Save revision");
+  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.revisions[0]?.strategy.name).toBe("Mobile proposal"));
 });
 
 it("imports native quote history, compares revisions, and saves device history", async () => {
@@ -301,21 +339,29 @@ it("imports native quote history, compares revisions, and saves device history",
   ));
 });
 
-it("publishes, replies, and forks from the mobile feed", async () => {
-  const { server, client } = connect(session);
-  server.fail.feed = true;
+it("shows the iOS workspace tabs and signs out from Settings", async () => {
+  native.platform = "ios";
+  const { client } = connect(session);
   const signOut = vi.spyOn(client.auth, "signOut").mockRejectedValueOnce(new Error("Unavailable"))
     .mockResolvedValueOnce({ error: null });
-  await workspace(<Feed />);
-  expect(await screen.findByText(/couldn’t load the feed/)).toBeTruthy();
-  server.fail.feed = false;
-  await click("Retry");
-  expect(await screen.findByText("Try a smaller position in the final hour.")).toBeTruthy();
+  await workspace(<Settings />, "/settings");
+  for (const label of ["Feed", "My bots", "Replay", "Settings"]) expect(screen.getByText(label, { selector: "span" })).toBeTruthy();
+  expect(screen.getByText("Signed in as tester@example.test")).toBeTruthy();
   await click("Sign out");
   expect(await screen.findByText(/Couldn’t sign out/)).toBeTruthy();
   await click("Sign out");
   await waitFor(() => expect(screen.queryByText(/Couldn’t sign out/)).toBeNull());
   expect(signOut).toHaveBeenLastCalledWith({ scope: "local" });
+});
+
+it("publishes, replies, and opens a private fork from the mobile feed", async () => {
+  const { server } = connect(session);
+  server.fail.feed = true;
+  await workspace(<Feed />);
+  expect(await screen.findByText(/couldn’t load the feed/)).toBeTruthy();
+  server.fail.feed = false;
+  await click("Retry");
+  expect(await screen.findByText("Try a smaller position in the final hour.")).toBeTruthy();
   await click(screen.getByText("Like", { exact: true }));
   expect(await screen.findByText("1 like")).toBeTruthy();
   await click("Repost");
@@ -326,7 +372,7 @@ it("publishes, replies, and forks from the mobile feed", async () => {
   expect(await screen.findByText("I used this on the demo quotes.", { selector: "div" })).toBeTruthy();
   await click("Delete reply");
   await waitFor(() => expect(screen.queryByText("I used this on the demo quotes.")).toBeNull());
-  await click("Back");
+  await click("Back to discussions");
 
   await choose("Bot to show", "Closing Bell");
   change("Post text", "My saved strategy.");
@@ -335,8 +381,8 @@ it("publishes, replies, and forks from the mobile feed", async () => {
   await click("Delete");
   await waitFor(() => expect(screen.queryByText("My saved strategy.")).toBeNull());
   await click(screen.getAllByRole("button", { name: "Use this bot" }).at(-1)!);
-  expect(native.navigate).toHaveBeenCalledWith("/bots");
   await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.source?.creator).toBe("fellow.reader"));
+  expect(native.push).toHaveBeenCalledWith({ pathname: "/bots/[id]", params: { id: server.writes.at(-1)!.bots.at(-1)!.id } });
 });
 
 it("requires the mobile workspace provider", () => {
