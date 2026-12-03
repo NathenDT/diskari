@@ -4,10 +4,11 @@ import { vi } from "vitest";
 
 export const native = {
   platform: "web",
+  pathname: "/feed",
   params: {} as Record<string, string | string[] | undefined>,
   routeBody: null as ReactNode,
   client: null as SupabaseClient | null,
-  push: vi.fn(), replace: vi.fn(), dismissTo: vi.fn(), navigate: vi.fn(), alert: vi.fn(),
+  push: vi.fn(), replace: vi.fn(), dismissTo: vi.fn(), navigate: vi.fn(),
   appState: "active", onAppStateChange: vi.fn(), removeAppStateListener: vi.fn(),
   pick: vi.fn(), readFile: vi.fn(), writeFile: vi.fn(), deleteFile: vi.fn(),
   sharingAvailable: vi.fn(), share: vi.fn(), readStorage: vi.fn(), writeStorage: vi.fn(),
@@ -23,7 +24,6 @@ vi.mock("react-native", async (importOriginal) => {
       visible ? <section role="dialog" onKeyDown={(event) => {
         if (event.key === "Escape") onRequestClose();
       }}>{children}</section> : null,
-    Alert: { alert: native.alert },
     AppState: {
       get currentState() { return native.appState; },
       addEventListener: native.onAppStateChange,
@@ -32,7 +32,7 @@ vi.mock("react-native", async (importOriginal) => {
 });
 vi.mock("react-native-safe-area-context", async () => {
   const { View } = await import("react-native");
-  return { SafeAreaView: ({ children, style }: PropsWithChildren<{ style?: React.ComponentProps<typeof View>["style"] }>) =>
+  return { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }), SafeAreaView: ({ children, style }: PropsWithChildren<{ style?: React.ComponentProps<typeof View>["style"] }>) =>
     <View style={style}>{children}</View> };
 });
 vi.mock("@expo/vector-icons/Ionicons", () => ({ default: () => null }));
@@ -40,8 +40,11 @@ vi.mock("@react-native-async-storage/async-storage", () => ({
   default: { getItem: native.readStorage, setItem: native.writeStorage },
 }));
 vi.mock("expo-router", () => ({
+  DarkTheme: { dark: true },
+  ThemeProvider: ({ children }: PropsWithChildren) => <>{children}</>,
   useRouter: () => native,
   useLocalSearchParams: () => native.params,
+  usePathname: () => native.pathname,
   Redirect: ({ href }: { href: string }) => { native.redirect(href); return <a href={href}>Continue</a>; },
   Stack: Object.assign(({ children }: PropsWithChildren) => <>{children}</>, {
     Protected: ({ guard, children }: PropsWithChildren<{ guard: boolean }>) => guard ? children : null,
@@ -52,8 +55,17 @@ vi.mock("expo-router", () => ({
       <span>{options.title}{options.tabBarIcon({ color: "black" })}</span>,
   }),
 }));
+vi.mock("expo-router/native-tabs", () => ({
+  NativeTabs: Object.assign(({ children }: PropsWithChildren) => <>{children}{native.routeBody}</>, {
+    Trigger: Object.assign(({ children }: PropsWithChildren) => <span>{children}</span>, {
+      Icon: () => null,
+      Label: ({ children }: PropsWithChildren) => <>{children}</>,
+    }),
+  }),
+}));
 vi.mock("expo-linking", () => ({ createURL: (path: string) => "https://diskari.test/" + path }));
 vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
+vi.mock("../src/fonts", () => ({ useDiskariFonts: () => [true, null] }));
 vi.mock("expo-document-picker", () => ({ getDocumentAsync: native.pick }));
 vi.mock("expo-file-system", () => ({
   Paths: { cache: { uri: "file:///cache/" } },
@@ -78,6 +90,7 @@ vi.mock("../src/supabase", () => ({
 export function resetNative() {
   vi.resetAllMocks();
   native.platform = "web";
+  native.pathname = "/feed";
   native.params = {};
   native.routeBody = null;
   native.client = null;

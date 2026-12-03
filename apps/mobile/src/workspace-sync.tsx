@@ -14,7 +14,7 @@ export function WorkspaceSync({ showSynced = false }: { showSynced?: boolean }) 
     </View>;
   }
 
-  if (model.syncStatus === "loading") return <Label muted>Loading from Supabase…</Label>;
-  if (model.syncStatus === "saving") return <Label muted>Syncing to Supabase…</Label>;
+  if (model.syncStatus === "loading") return <Label muted>Loading workspace…</Label>;
+  if (model.syncStatus === "saving") return <Label muted>Syncing changes…</Label>;
   return showSynced ? <Label muted>Synced to your account</Label> : null;
 }

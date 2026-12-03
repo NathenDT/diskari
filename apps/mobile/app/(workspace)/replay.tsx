@@ -2,8 +2,8 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import * as DocumentPicker from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
 import { isAvailableAsync, shareAsync } from "expo-sharing";
-import { useState } from "react";
-import { Platform, Text, View } from "react-native";
+import { useRef, useState, type ComponentRef } from "react";
+import { Platform, ScrollView, Text, View } from "react-native";
 import {
   blankImport, csvTemplate, formatMoney, formatUtcInput, importMarket, marketRange, marketSourceLabel,
   marketSourceShort, markets, maxCsvBytes, type ImportDetails, type Market,
@@ -97,7 +97,7 @@ function Result({ run }: { run: RunView }) {
   const { result, revision, market } = run;
   const [limit, setLimit] = useState(10);
   return <Card title={`Version ${revision.number} result`} note={`${market.label} · ${marketSourceLabel(market.source)}`} icon="bar-chart-outline">
-    <View style={layout.row}>
+    <View style={layout.metrics}>
       <Metric name="Simulated P&L" value={formatMoney(result.netPnl, true)} tint={result.netPnl < 0 ? colors.error : colors.accent} />
       <Metric name="Max drawdown" value={formatMoney(result.drawdown)} />
       <Metric name="Simulated fills" value={String(result.fillCount)} />
@@ -127,14 +127,18 @@ function Replay() {
   const range = marketRange(market);
   const [from, setFrom] = useState(formatUtcInput(range.from));
   const [to, setTo] = useState(formatUtcInput(range.to));
-  const [version, setVersion] = useState(model.latest?.number ?? 0);
+  const [selectedVersion, setVersion] = useState<number>();
   const [comparison, setComparison] = useState(0);
   const [cash, setCash] = useState(defaultReplay.cash);
   const [fee, setFee] = useState(defaultReplay.fee);
   const [showImport, setShowImport] = useState(false);
   const [results, setResults] = useState<RunView[]>([]);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const revealedRun = useRef<string>(null);
   const [error, setError] = useState("");
   if (!bot) return null;
+  const latest = bot.revisions.at(-1);
+  const version = bot.revisions.find((item) => item.number === selectedVersion)?.number ?? latest?.number ?? 0;
 
   function selectMarket(next: Market) {
     const selectedRange = marketRange(next);
@@ -161,10 +165,13 @@ function Replay() {
   }
 
   const revisionChoices = bot.revisions.map((item) => ({ value: item.number, label: `Version ${item.number}` }));
-  return <Page title="Historical Replay" subtitle="Test a strategy or compare two revisions on the same quotes">
+  return <Page scrollRef={scrollRef} title="Historical replay" subtitle="Test a saved strategy or compare two revisions on the same quote history">
     <WorkspaceSync />
-    <Card title="Configure replay" icon="play-outline">
-      {!model.latest && <Button variant="text" onPress={() => router.navigate("/bots")}>Save a strategy revision first</Button>}
+    <Card title="Configure replay" note="Choose the revisions, date range, and simulated costs" icon="play-outline">
+      {!latest && <View style={layout.inset}>
+        <Label muted>This bot needs a saved revision.</Label>
+        <Button variant="text" onPress={() => router.push({ pathname: "/bots/[id]", params: { id: bot.id } })}>Open strategy editor</Button>
+      </View>}
       <Choice label="Bot" value={bot.id} choices={model.state.bots.map((item) => ({ value: item.id, label: item.draft.name || "Untitled strategy" }))} onChange={model.select} />
       <Choice label="Historical market" value={market.id}
         choices={available.map((item) => ({ value: item.id, label: `${item.label} (${marketSourceShort(item.source)})` }))}
@@ -184,7 +191,15 @@ function Replay() {
       </View>
       {showImport && <ImportForm onImport={(item) => { addImport(item); selectMarket(item); setShowImport(false); }} />}
     </Card>
-    {results.map((item) => <Result run={item} key={item.primary.id} />)}
+    {results.length > 0 && <View key={results[0].primary.id} style={layout.stack}
+      onLayout={({ nativeEvent }) => {
+        const id = results[0].primary.id;
+        if (revealedRun.current === id) return;
+        revealedRun.current = id;
+        scrollRef.current?.scrollTo({ y: Math.max(0, nativeEvent.layout.y - 12), animated: true });
+      }}>
+      {results.map((item) => <Result run={item} key={item.primary.id} />)}
+    </View>}
     {results.length === 2 && <InlineMessage>Version {results[0].revision.number} minus version {results[1].revision.number} in simulated net P&L: {formatMoney(results[0].result.netPnl - results[1].result.netPnl, true)}.</InlineMessage>}
     {model.state.runs.length > 0 && <Card title="Recent replays" icon="time-outline" note="Summary results saved on this device">
       {model.state.runs.slice(0, 12).map((item) => <View key={item.id} style={layout.inset}>
@@ -198,11 +213,14 @@ function Replay() {
 export default function ReplayScreen() {
   const { model } = useMobileWorkspace();
   const { opened } = useLocalSearchParams<{ opened?: string }>();
-  if (!model.ready) return <Page title="Historical Replay" subtitle="Test a strategy or compare two revisions on the same quotes">
+  const router = useRouter();
+  if (!model.ready) return <Page title="Historical replay" subtitle="Test a saved strategy or compare two revisions on the same quote history">
     <WorkspaceSync />
   </Page>;
-  if (!model.bot) return <Page title="Historical Replay" subtitle="Test a strategy or compare two revisions on the same quotes">
-    <Label muted>Create a bot before running a replay.</Label>
+  if (!model.bot) return <Page title="Historical replay" subtitle="Test a saved strategy or compare two revisions on the same quote history">
+    <Card title="No bot to replay" note="Create a bot and save a revision to run it on historical quotes" icon="flask-outline">
+      <Button icon="add" variant="primary" onPress={() => router.push("/bots/new")}>New bot</Button>
+    </Card>
   </Page>;
   return <Replay key={`${model.bot.id}:${opened ?? ""}`} />;
 }

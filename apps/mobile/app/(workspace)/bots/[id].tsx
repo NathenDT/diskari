@@ -1,0 +1,36 @@
+import { useLocalSearchParams, usePathname, useRouter } from "expo-router";
+import { useEffect } from "react";
+import { BotChat } from "../../../src/bot-chat";
+import { useMobileWorkspace } from "../../../src/context";
+import { DeleteBot } from "../../../src/delete-bot";
+import { Button, Card, Page } from "../../../src/ui";
+import { WorkspaceSync } from "../../../src/workspace-sync";
+
+export default function BotDetail() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const pathname = usePathname();
+  const router = useRouter();
+  const { model } = useMobileWorkspace();
+  const bot = model.state.bots.find((item) => item.id === id);
+  const active = pathname === `/bots/${id}`;
+
+  useEffect(() => {
+    if (active && model.ready && bot) model.select(bot.id);
+  }, [active, bot, model]);
+
+  if (!model.ready) return <Page><WorkspaceSync /></Page>;
+  if (!bot) return <Page title="My bots">
+    <Card title="This bot is not in your account." note="The link may be out of date." icon="options-outline">
+      <Button onPress={() => router.dismissTo("/bots")}>Back to bots</Button>
+    </Card>
+  </Page>;
+  if (model.subject?.id !== bot.id) return null;
+
+  function replay() {
+    const revision = model.save();
+    if (revision) router.navigate({ pathname: "/replay", params: { opened: String(Date.now()) } });
+  }
+
+  return <BotChat key={bot.id} onSave={() => model.save()} onReplay={replay}
+    toolbar={<DeleteBot id={bot.id} name={bot.draft.name.trim() || "Untitled strategy"} onDeleted={() => router.dismissTo("/bots")} />} />;
+}

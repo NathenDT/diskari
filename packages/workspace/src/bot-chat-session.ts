@@ -1,7 +1,7 @@
 import { strategyChanges, strategyFields } from "@diskari/core";
-import {
-  localId, proposalErrorMessage, requestBotProposal, type ChatMessage, type ProposalState, type WorkspaceModel,
-} from "@diskari/workspace";
+import type { WorkspaceModel } from "./index";
+import { localId, type ChatMessage } from "./persistence";
+import { proposalErrorMessage, requestBotProposal, type ProposalState } from "./proposal";
 import { useEffect, useRef, useState } from "react";
 
 type Turn = { turnId: string; proposal?: ProposalState };
@@ -25,7 +25,7 @@ function promptFor(history: ChatMessage[], next: string) {
   return lines.join("\n").slice(-2000);
 }
 
-export function useBotChatSession(model: WorkspaceModel, url: string, openBot: (id: string) => void) {
+export function useBotChatSession(model: WorkspaceModel, url: string, openBot: (id: string) => void, kalshi = false) {
   const [turns, setTurns] = useState<Record<string, Turn>>({});
   const active = useRef(new Map<string, AbortController>());
   useEffect(() => {
@@ -74,7 +74,7 @@ export function useBotChatSession(model: WorkspaceModel, url: string, openBot: (
 
     try {
       const proposal = await requestBotProposal(url, subject, {
-        kalshi: true, prompt: promptFor(history, description), nameChat, feedback: model.feedback?.text,
+        kalshi, chat: true, prompt: promptFor(history, description), nameChat, feedback: model.feedback?.text,
       }, controller.signal);
       if (active.current.get(botId) !== controller) return;
 
