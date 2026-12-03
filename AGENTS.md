@@ -28,6 +28,7 @@ See `README.md`, `apps/web/.env.example`, and `apps/mobile/.env.example` for con
 
 ## Shared behavior
 
+- Ship every user-facing feature, workflow, and behavior change in both the web and mobile apps in the same pull request. Use platform-appropriate controls and verify the affected flow in both clients.
 - Define strategy rules and validation in `@diskari/core`. When changing the strategy schema, check the web and mobile editors, saved revisions, and the proposal endpoint, which uses the shared schemas.
 - Keep replay deterministic for identical inputs. For replay or quote-import changes, run `pnpm --filter @diskari/core test`.
 - Preserve account-scoped Supabase access and the revision checks in `save_bot_workspace` when changing persistence. Bots, drafts, and saved revisions sync to the account. Replay summaries stay on the device, and imported quotes last for the current session.
