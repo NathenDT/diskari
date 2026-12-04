@@ -3,9 +3,9 @@ import OpenAI from "openai";
 import { z } from "zod";
 import { zodTextFormat } from "openai/helpers/zod";
 import { proposalOutput, proposalRequest, strategySpec, type ProposalRequest } from "@diskari/core";
-import { readAppKey } from "../../../utils/kalshi/app-key";
 import { resolveTarget, type TargetIntent } from "../../../utils/kalshi/targets";
 import { readWorkspaceAccount } from "../../../utils/supabase/session";
+import { tradingProfileMatchesDatabase, webTradingProfile } from "../../../utils/trading-profile";
 
 export const runtime = "nodejs";
 
@@ -51,15 +51,27 @@ and no longer than 60 characters, even if the response asks a question. Use the 
 strategy when proposing rules. For all other requests, use null for chatTitle.
 `.trim();
 
+const betaInstructions = `
+The strategy runs on the shared Synthetic event market in Diskari's paper-trading beta.
+Always use that market. Do not ask which market to use. If the user asks to target an exchange
+or any other market, return a clarification that asks for rules for the Synthetic event market.
+Rounds close 14 minutes after opening and settle 30 seconds later. Use the existing rule schema.
+Default new strategies to holding until settlement unless the user requests an exit rule.
+`.trim();
+
 const targetIntent = z.strictObject({ kind: z.enum(["ticker", "name"]), query: z.string() });
 const kalshiProposalOutput = proposalOutput.extend({ target: targetIntent.nullable(), chatTitle: z.string().nullable() });
 const headers = { "Cache-Control": "no-store" };
+const betaHeaders = {
+  ...headers,
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Diskari-Trading-Profile",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
 
 async function resolveKalshiProposal(intent: TargetIntent, current: NonNullable<ProposalRequest["kalshi"]>) {
   try {
-    const credential = readAppKey();
-    if (!credential) return { kalshiIssue: "Kalshi isn’t configured. You can still apply the rules." };
-    const targets = await resolveTarget(intent, credential);
+    const targets = await resolveTarget(intent, undefined);
     if (targets.length === 1) return { kalshiTarget: targets[0] };
     const options = targets.map(({ title, ticker }) => ticker.length >= 76
       ? ticker : `${title.slice(0, 77 - ticker.length)} (${ticker})`);
@@ -79,14 +91,22 @@ async function resolveKalshiProposal(intent: TargetIntent, current: NonNullable<
   }
 }
 
-function error(message: string, status: number) {
-  return NextResponse.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
+export function OPTIONS() {
+  return new Response(null, { status: 204, headers: webTradingProfile() === "beta" ? betaHeaders : headers });
 }
 
 export async function POST(request: Request) {
+  const beta = webTradingProfile() === "beta";
+  const responseHeaders = beta ? betaHeaders : headers;
+  const reply = (body: unknown) => NextResponse.json(body, { headers: responseHeaders });
+  const error = (message: string, status: number) => NextResponse.json({ error: message }, { status, headers: responseHeaders });
+  const requestedProfile = request.headers.get("x-diskari-trading-profile");
+  if (requestedProfile && requestedProfile !== webTradingProfile()) return error("This API uses a different trading profile.", 403);
+  const authorization = request.headers.get("authorization");
+  const bearer = authorization?.match(/^Bearer (\S+)$/i)?.[1];
   // Browsers from other origins cannot spend the development server's model budget.
   const origin = request.headers.get("origin");
-  if (origin && (!URL.canParse(origin) || new URL(origin).host !== request.headers.get("host"))) {
+  if (origin && (!URL.canParse(origin) || new URL(origin).host !== request.headers.get("host")) && !(beta && bearer)) {
     return error("Open Diskari at the same API origin.", 403);
   }
   if (!request.headers.get("content-type")?.startsWith("application/json")) return error("Send a JSON request.", 415);
@@ -101,6 +121,11 @@ export async function POST(request: Request) {
   }
   const parsed = proposalRequest.safeParse(input);
   if (!parsed.success) return error(parsed.error.issues[0]?.message ?? "Check the strategy and prompt.", 400);
+  if (beta && parsed.data.kalshi) return error("Paper trading uses the shared Synthetic event market.", 400);
+  if (!await tradingProfileMatchesDatabase()) return error("The API and database trading profiles must match.", 503);
+  if (beta && !(authorization ? bearer && await readWorkspaceAccount(bearer) : await readWorkspaceAccount())) {
+    return error("Sign in to create a paper strategy.", 401);
+  }
   if (parsed.data.kalshi && !await readWorkspaceAccount()) return error("Sign in to create a Kalshi strategy.", 401);
   if (!process.env.OPENAI_API_KEY) return error("OpenAI is not configured. You can edit the rules directly.", 503);
 
@@ -108,7 +133,8 @@ export async function POST(request: Request) {
     const client = new OpenAI({ timeout: 25_000, maxRetries: 0 });
     const response = await client.responses.parse({
       model: process.env.OPENAI_MODEL || "gpt-6-luna",
-      instructions: parsed.data.kalshi ? `${instructions}\n\n${kalshiInstructions}` : instructions,
+      instructions: beta ? `${instructions}\n\n${betaInstructions}`
+        : parsed.data.kalshi ? `${instructions}\n\n${kalshiInstructions}` : instructions,
       input: JSON.stringify(parsed.data),
       text: { format: zodTextFormat(
         parsed.data.kalshi ? kalshiProposalOutput : proposalOutput, "diskari_strategy_proposal",
@@ -126,7 +152,7 @@ export async function POST(request: Request) {
       const question = result.question.trim();
       if (!question || question.length > 600) return error("The AI returned an invalid clarification.", 422);
       const options = [...new Set((result.options ?? []).map((option) => option.trim()).filter((option) => option.length > 0 && option.length <= 80))].slice(0, 4);
-      return NextResponse.json({ type: "clarification", question, options, ...title }, { headers: { "Cache-Control": "no-store" } });
+      return reply({ type: "clarification", question, options, ...title });
     }
     const valid = strategySpec.safeParse(result.strategy);
     if (!valid.success || !result.explanation.trim() || result.explanation.length > 600) {
@@ -136,10 +162,10 @@ export async function POST(request: Request) {
     const intent = output && "target" in output ? targetIntent.safeParse(output.target) : undefined;
     if (parsed.data.kalshi && intent?.success && intent.data.query.trim() && intent.data.query.length <= 160) {
       const resolved = await resolveKalshiProposal(intent.data, parsed.data.kalshi);
-      if (resolved.clarification) return NextResponse.json({ ...resolved.clarification, ...title }, { headers });
-      return NextResponse.json({ ...result, strategy, ...resolved, ...title }, { headers });
+      if (resolved.clarification) return reply({ ...resolved.clarification, ...title });
+      return reply({ ...result, strategy, ...resolved, ...title });
     }
-    return NextResponse.json({ ...result, strategy, ...title }, { headers });
+    return reply({ ...result, strategy, ...title });
   } catch (cause) {
     if (cause instanceof OpenAI.APIConnectionTimeoutError) return error("The AI request timed out. Try again.", 504);
     if (cause instanceof OpenAI.RateLimitError) return error("The AI service is at its request limit. Try again later.", 429);

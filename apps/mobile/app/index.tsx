@@ -3,6 +3,7 @@ import { defaultRange } from "@diskari/workspace";
 import { useRouter } from "expo-router";
 import { StyleSheet, Text, View } from "react-native";
 import { SessionLoading, useSession } from "../src/session";
+import { mobileTradingProfile } from "../src/trading-profile";
 import { Brand, Button, colors, fonts, Label, layout, Metric, NativeChart, Page, SideTag } from "../src/ui";
 
 const market = markets[0];
@@ -11,6 +12,7 @@ const sample = runReplay(starterStrategy, market, defaultRange(market));
 export default function Landing() {
   const router = useRouter();
   const { loading } = useSession();
+  const beta = mobileTradingProfile() === "beta";
 
   if (loading) return <SessionLoading />;
 
@@ -20,11 +22,12 @@ export default function Landing() {
       <Button variant="text" onPress={() => router.push("/sign-in")}>Sign in</Button>
     </View>
     <View style={styles.hero}>
-      <Text accessibilityRole="header" style={styles.title}>Build and replay event trading strategies</Text>
-      <Text style={styles.description}>Find a bot in the community feed or write your own rules. See how it would have performed on historical quotes.</Text>
+      <Text accessibilityRole="header" style={styles.title}>{beta ? "Paper trading" : "Build and replay event trading strategies"}</Text>
+      <Text style={styles.description}>{beta ? "Describe a strategy, run it with simulated cash on a shared market, and see why each trade happened."
+        : "Find a bot in the community feed or write your own rules. See how it would have performed on historical quotes."}</Text>
       <Button variant="primary" icon="arrow-forward" style={styles.signUp} onPress={() => router.push("/sign-up")}>Sign up</Button>
     </View>
-    <View style={[layout.panel, styles.sample]}>
+    {!beta && <View style={[layout.panel, styles.sample]}>
       <View style={[layout.between, styles.sampleHeader]}>
         <View style={layout.flex}>
           <Label muted>Sample replay</Label>
@@ -46,7 +49,7 @@ export default function Landing() {
         <Label>Entry rules</Label>
         {starterStrategy.entry.conditions.map((condition) => <Label muted key={condition.signal}>{conditionLabel(condition)}</Label>)}
       </View>
-    </View>
+    </View>}
   </Page>;
 }
 

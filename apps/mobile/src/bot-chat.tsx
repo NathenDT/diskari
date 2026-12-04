@@ -1,4 +1,4 @@
-import { promptExamples, sameKalshiTarget } from "@diskari/core";
+import { betaMarketLabel, betaPromptExample, promptExamples, sameKalshiTarget } from "@diskari/core";
 import { useRouter } from "expo-router";
 import { useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
@@ -23,10 +23,10 @@ function Composer({ label, placeholder, value, waiting, compact, onChange, onSen
   </View>;
 }
 
-export function BotChat({ creating = false, onSave, onReplay, toolbar }: {
-  creating?: boolean; onSave: () => void; onReplay: () => void; toolbar?: ReactNode;
+export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, hosting }: {
+  creating?: boolean; onSave: () => void; onReplay: () => void; toolbar?: ReactNode; paper?: ReactNode; hosting?: ReactNode;
 }) {
-  const { model, chat } = useMobileWorkspace();
+  const { model, chat, beta } = useMobileWorkspace();
   const router = useRouter();
   const { subject, target } = model;
   const botId = subject?.id;
@@ -70,16 +70,19 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar }: {
           <View style={layout.row}>
             <IconButton label="Back to bots" icon="arrow-back" onPress={() => router.dismissTo("/bots")} />
             <Text accessibilityRole="header" style={[layout.flex, styles.name]}>{creating ? "New bot" : subject?.draft.name.trim() || "Untitled strategy"}</Text>
+            {hosting}
             {toolbar}
           </View>
           <View style={layout.row}>
-            {!creating && <Button icon="play-outline" disabled={!canOpenReplay} onPress={onReplay}>
+            {!beta && !creating && <Button icon="play-outline" disabled={!canOpenReplay} onPress={onReplay}>
               {model.dirty ? "Save and open replay" : "Open in replay"}
             </Button>}
             <Button icon="options-outline" onPress={() => setStrategyOpen(true)}>Strategy</Button>
           </View>
         </View>
         <WorkspaceSync showSynced />
+        {!beta && paper}
+        {beta && creating && <Label muted>Paper trading · {betaMarketLabel}</Label>}
         {target && <Label muted>{target.title} · {target.ticker}</Label>}
         <ScrollView ref={thread} style={layout.flex} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.thread}
           onContentSizeChange={started ? () => thread.current?.scrollToEnd({ animated: false }) : undefined}>
@@ -87,7 +90,7 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar }: {
             <Text accessibilityRole="header" style={styles.heading}>{creating ? "What should this bot do?" : "How should this strategy change?"}</Text>
             {composer}
             <View style={styles.examples}>
-              {promptExamples.map(({ label, description, text }) =>
+              {(beta ? [betaPromptExample] : promptExamples).map(({ label, description, text }) =>
                 <Pressable key={label} accessibilityRole="button" onPress={() => send(text)} disabled={waiting}
                   style={({ pressed }) => [styles.example, pressed && styles.examplePressed]}>
                   <View style={styles.exampleTitle}><Text style={styles.exampleLabel}>{label}</Text>
@@ -101,7 +104,7 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar }: {
             if (message.kind === "text") return message.tone === "error"
               ? <InlineMessage key={message.id} error>{message.text}</InlineMessage>
               : <Label key={message.id}>{message.text}</Label>;
-            if (message.kind === "replay") return <Label key={message.id} muted>Kalshi replay · {message.target.title}</Label>;
+            if (message.kind === "replay") return beta ? null : <Label key={message.id} muted>Kalshi replay · {message.target.title}</Label>;
             if (message.kind === "question") {
               const options = message.options.filter((value) => value.trim()).slice(0, 4);
               return <View key={message.id} style={layout.stack}>
@@ -116,8 +119,8 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar }: {
             const canApply = message.changes.length > 0 || !sameKalshiTarget(message.target, turn?.proposal?.baseTarget);
             return <View key={message.id} style={layout.stack}>
               <Label>{message.explanation}</Label>
-              {message.target && <Label muted>{message.target.title} · {message.target.ticker}</Label>}
-              {message.kalshiIssue && <Label muted>{message.kalshiIssue}</Label>}
+              {!beta && message.target && <Label muted>{message.target.title} · {message.target.ticker}</Label>}
+              {!beta && message.kalshiIssue && <Label muted>{message.kalshiIssue}</Label>}
               {message.changes.length > 0 ? <View style={styles.changes}>
                 {message.changes.map((change) => <View key={change.label} style={styles.change}>
                   <Label muted>{change.label}</Label>
@@ -137,6 +140,7 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar }: {
             </View>;
           })}
           {waiting && <Label muted>Drafting the strategy…</Label>}
+          {beta && paper}
         </ScrollView>
         {!creating && canSave && <View style={styles.save}><Button variant="primary" onPress={onSave}>Save revision</Button></View>}
         {started && openQuestion < 0 && composer}
@@ -147,7 +151,7 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar }: {
       <Page standalone>
         <Button icon="arrow-back" variant="text" style={styles.back} onPress={() => setStrategyOpen(false)}>Back to chat</Button>
         <RuleEditor model={model} creating={creating} onSave={() => { onSave(); if (creating) setStrategyOpen(false); }} />
-        <StrategyPreview model={model} creating={creating} onReplay={() => { setStrategyOpen(false); onReplay(); }} />
+        {!beta && <StrategyPreview model={model} creating={creating} onReplay={() => { setStrategyOpen(false); onReplay(); }} />}
       </Page>
     </Modal>}
   </SafeAreaView>;

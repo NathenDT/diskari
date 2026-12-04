@@ -2,6 +2,7 @@ import { DarkTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useDiskariFonts } from "../src/fonts";
 import { SessionLoading, SessionProvider, useSession } from "../src/session";
+import { mobileHome } from "../src/trading-profile";
 import { colors } from "../src/ui";
 
 const theme = {
@@ -25,7 +26,7 @@ export default function RootLayout() {
 function RootStack() {
   const { session, loading } = useSession();
   return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
-    <Stack.Protected guard={loading || !session} redirectTo="/feed">
+    <Stack.Protected guard={loading || !session} redirectTo={mobileHome()}>
       <Stack.Screen name="index" />
       <Stack.Screen name="sign-up" />
       <Stack.Screen name="sign-in" />

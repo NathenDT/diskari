@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { native, resetNative } from "./native";
-import { csvTemplate, starterStrategy } from "@diskari/core";
+import { betaRoundMs, betaStartingCash, csvTemplate, starterStrategy } from "@diskari/core";
 import { AuthApiError, createClient, type AuthChangeEvent, type Session } from "@supabase/supabase-js";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -81,10 +81,32 @@ async function choose(label: string, option: string) {
 vi.mock("../src/context", async (importOriginal) => ({
   ...await importOriginal<typeof import("../src/context")>(),
   proposalUrl: "https://proposal.test/api/strategy-proposals",
+  paperTargetUrl: "https://proposal.test/api/kalshi/markets",
 }));
 
 beforeEach(resetNative);
 afterEach(cleanup);
+
+it("confirms a beta paper round and reopens the shared account result", async () => {
+  vi.stubEnv("EXPO_PUBLIC_DISKARI_TRADING_PROFILE", "beta");
+  const server = workspaceServer(savedWorkspace(), 1, true);
+  connect(session, server);
+  native.params = { id: starterId };
+  await workspace(<BotDetail />, `/bots/${starterId}`);
+  await click(await screen.findByRole("button", { name: "Run strategy" }));
+  expect(screen.getByText(/Run version 1 in the/)).toBeTruthy();
+  await click("Confirm run");
+  await waitFor(() => expect(server.betaPaper.runs).toHaveLength(1));
+  expect(server.paperActions).toEqual([]);
+  const [run] = server.betaPaper.runs;
+  run.outcome = "no";
+  server.betaPaper.time = run.round * betaRoundMs + 870_000;
+  cleanup();
+  await workspace(<Replay />, "/replay");
+  expect(await screen.findByText(/Settled NO · Final cash \$1,000.00/)).toBeTruthy();
+  expect(await screen.findByText("No trades filled in this round.")).toBeTruthy();
+  expect(run.cash).toBe(betaStartingCash);
+});
 
 it("guards the landing and workspace routes and follows the app's session", async () => {
   const { authenticate } = connect(null);
@@ -393,3 +415,44 @@ function MissingWorkspace() {
   useMobileWorkspace();
   return null;
 }
+
+it("saves a public Kalshi target, confirms paper deployment, and keeps activity after stopping", async () => {
+  const initial = savedWorkspace();
+  initial.bots[0].paperPromptPending = true;
+  const server = workspaceServer(initial);
+  const { client } = connect(session, server);
+  vi.spyOn(client.auth, "getSession").mockResolvedValue({ data: { session }, error: null });
+  const request = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+    expect(String(input)).toBe("https://proposal.test/api/kalshi/markets?target=kxbtc15m");
+    expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer test-access-token");
+    return Response.json({ target: { kind: "series", ticker: "KXBTC15M", title: "BTC 15 minutes" } });
+  });
+  vi.stubGlobal("fetch", request);
+  native.params.id = starterId;
+  const go = await workspace(<BotDetail />, `/bots/${starterId}`);
+  expect(await screen.findByText("Not hosted")).toBeTruthy();
+  expect(await screen.findByText("Deploy this bot for paper trading?")).toBeTruthy();
+  await click("Deploy for paper trading");
+  change("Kalshi market or series ticker", "kxbtc15m");
+  await click("Save market");
+  expect(await screen.findByText("Deploy version 2 for paper trading on BTC 15 minutes?")).toBeTruthy();
+  await waitFor(() => expect(button("Deploy for paper trading").getAttribute("aria-disabled")).not.toBe("true"));
+  expect(server.paperActions).toEqual([]);
+  await click("Deploy for paper trading");
+  expect(await screen.findByText("Paper trading · Version 2 · KXBTC15M-CURRENT")).toBeTruthy();
+  expect(await screen.findByText("Hosted")).toBeTruthy();
+  go("/bots", <Bots />);
+  expect(within(button(initial.bots[0].draft.name)).getByText("Hosted")).toBeTruthy();
+
+  go(`/bots/${starterId}`, <BotDetail />, { id: starterId });
+  expect(await screen.findByText("Bot return +0.25%")).toBeTruthy();
+  await click("Stop paper trading");
+  expect(await screen.findByText("Stopped · Version 2 · KXBTC15M-CURRENT")).toBeTruthy();
+  expect(await screen.findByText("Not hosted")).toBeTruthy();
+  await click("Paper activity");
+  expect(await screen.findByLabelText("Paper return over time, latest +0.25%")).toBeTruthy();
+  expect(screen.queryByText("KXBTC15M-CURRENT · Bought 2 YES")).toBeNull();
+  await click("Show activity log");
+  expect(await screen.findByText("KXBTC15M-CURRENT · Bought 2 YES")).toBeTruthy();
+  expect(server.paperActions).toEqual([{ action: "deploy", botId: starterId }, { action: "stop", botId: starterId }]);
+});

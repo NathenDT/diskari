@@ -1,8 +1,8 @@
 import {
-  defaultReplay, marketFromCandles, marketRange, minuteMs, priceUnits, runReplay,
+  defaultReplay, KalshiHttpError, marketFromCandles, marketRange, minuteMs, priceUnits, runReplay,
   type KalshiReplaySummary, type KalshiTarget, type StrategySpec,
 } from "@diskari/core";
-import { kalshiGet, KalshiHttpError, listedMarkets, type Credential, type ListedMarket } from "./market";
+import { kalshiGet, listedMarkets, type Credential, type ListedMarket } from "./market";
 import { lookupMarket } from "./targets";
 
 const sampleSize = 5;

@@ -5,3 +5,6 @@ export * from "./fixtures";
 export * from "./kalshi";
 export * from "./kalshi-target";
 export * from "./feed";
+export * from "./kalshi-public";
+
+export * from "./beta-market";

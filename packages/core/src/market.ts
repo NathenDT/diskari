@@ -152,3 +152,15 @@ export function marketRange(market: Market) {
     to: market.settlement?.time ?? market.quotes[market.quotes.length - 1].time,
   };
 }
+
+// Replay requires the end to be after the start, and the first quote is the start.
+// A paper step through that quote ends one millisecond later so the quote is included
+// without also including a later quote.
+export function paperTimes(market: Market) {
+  const first = market.quotes[0]?.time;
+  if (first === undefined) return [];
+  const times = market.quotes.map((quote) => quote.time === first ? first + 1 : quote.time);
+  const end = marketRange(market).to;
+  if (end > times[times.length - 1]) times.push(end);
+  return times;
+}

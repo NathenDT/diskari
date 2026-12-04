@@ -1,8 +1,11 @@
 import { useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import { useEffect } from "react";
 import { BotChat } from "../../../src/bot-chat";
+import { BotHosting } from "../../../src/bot-hosting";
 import { useMobileWorkspace } from "../../../src/context";
 import { DeleteBot } from "../../../src/delete-bot";
+import { PaperDeployment } from "../../../src/paper-deployment";
+import { BetaEnrollment } from "../../../src/paper-beta";
 import { Button, Card, Page } from "../../../src/ui";
 import { WorkspaceSync } from "../../../src/workspace-sync";
 
@@ -10,7 +13,7 @@ export default function BotDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const pathname = usePathname();
   const router = useRouter();
-  const { model } = useMobileWorkspace();
+  const { model, hosting, beta } = useMobileWorkspace();
   const bot = model.state.bots.find((item) => item.id === id);
   const active = pathname === `/bots/${id}`;
 
@@ -32,5 +35,7 @@ export default function BotDetail() {
   }
 
   return <BotChat key={bot.id} onSave={() => model.save()} onReplay={replay}
+    hosting={!beta && <BotHosting status={hosting.status(bot.id)} />}
+    paper={active && (beta ? <BetaEnrollment /> : <PaperDeployment model={model} onDeploymentChange={hosting.refresh} />)}
     toolbar={<DeleteBot id={bot.id} name={bot.draft.name.trim() || "Untitled strategy"} onDeleted={() => router.dismissTo("/bots")} />} />;
 }

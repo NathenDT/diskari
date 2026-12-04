@@ -3,6 +3,7 @@ import { z } from "zod";
 import { readAppKey } from "../../../../utils/kalshi/app-key";
 import { runKalshiReplay } from "../../../../utils/kalshi/replay";
 import { readWorkspaceAccount } from "../../../../utils/supabase/session";
+import { publicTradingAvailable } from "../../../../utils/trading-profile";
 
 export const runtime = "nodejs";
 
@@ -14,6 +15,7 @@ function error(message: string, status: number) {
 }
 
 export async function POST(request: Request) {
+  if (!await publicTradingAvailable()) return error("Kalshi replay is unavailable.", 410);
   const origin = request.headers.get("origin");
   if (origin && (!URL.canParse(origin) || new URL(origin).host !== request.headers.get("host"))) {
     return error("Open Diskari at the same API origin.", 403);

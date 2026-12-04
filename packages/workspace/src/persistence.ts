@@ -18,6 +18,7 @@ export type Bot = {
   kalshiSeries?: string;
   kalshiTarget?: KalshiTarget;
   messages?: ChatMessage[];
+  paperPromptPending?: true;
 };
 export type RunSummary = {
   id: string;
@@ -58,6 +59,7 @@ export const btc15mBot: Bot = {
   kalshiSeries: btc15mSeries,
 };
 const initialWorkspace: BotWorkspace = { version: 1, bots: [starter, btc15mBot], activeId: starter.id };
+const initialBetaWorkspace: BotWorkspace = { version: 1, bots: [], activeId: "" };
 
 export function botKalshiTarget(bot?: Bot): KalshiTarget | undefined {
   if (bot?.kalshiTarget) return bot.kalshiTarget;
@@ -194,8 +196,9 @@ function readBots(value: unknown): BotWorkspace | null {
 
 type SyncStatus = "loading" | "saved" | "saving" | "error" | "conflict";
 
-export function useBotPersistence(store: WorkspaceStore, replayStorage: ReplayHistoryStore, accountId: string) {
-  const [workspace, setWorkspace] = useState(initialWorkspace);
+export function useBotPersistence(store: WorkspaceStore, replayStorage: ReplayHistoryStore, accountId: string, beta = false) {
+  const initial = beta ? initialBetaWorkspace : initialWorkspace;
+  const [workspace, setWorkspace] = useState(initial);
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [ready, setReady] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -227,7 +230,7 @@ export function useBotPersistence(store: WorkspaceStore, replayStorage: ReplayHi
         pending.current = null;
         unacknowledged.current = null;
         blocked.current = false;
-        setWorkspace(snapshot ? withBtc15mBot(snapshot) : initialWorkspace);
+        setWorkspace(snapshot ? (beta ? snapshot : withBtc15mBot(snapshot)) : initial);
         setRuns(history);
         setReady(true);
         setSyncStatus(snapshot ? "saved" : "saving");
@@ -239,7 +242,7 @@ export function useBotPersistence(store: WorkspaceStore, replayStorage: ReplayHi
     }
     void load();
     return () => { active = false; };
-  }, [store, replayStorage, runsKey, loadAttempt]);
+  }, [store, replayStorage, runsKey, loadAttempt, beta, initial]);
 
   const flush = useCallback(async () => {
     if (writing.current || blocked.current || !pending.current) return;

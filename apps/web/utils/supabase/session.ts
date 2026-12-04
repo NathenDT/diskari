@@ -4,10 +4,10 @@ import { redirect } from "next/navigation";
 import { isSupabaseConfigured } from "./config";
 import { createClient } from "./server";
 
-const workspaceClaims = cache(async () => {
+const workspaceClaims = cache(async (accessToken?: string) => {
   if (!isSupabaseConfigured) return null;
   const supabase = createClient(await cookies());
-  const { data } = await supabase.auth.getClaims();
+  const { data } = await supabase.auth.getClaims(accessToken);
   return data?.claims ?? null;
 });
 
@@ -21,8 +21,8 @@ export async function requireWorkspaceSession() {
   return userId;
 }
 
-export async function readWorkspaceAccount() {
-  const claims = await workspaceClaims();
+export async function readWorkspaceAccount(accessToken?: string) {
+  const claims = await (accessToken ? workspaceClaims(accessToken) : workspaceClaims());
   if (!claims?.sub) return null;
   return { id: claims.sub, email: typeof claims.email === "string" ? claims.email : "" };
 }

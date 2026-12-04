@@ -1,9 +1,9 @@
-import { btc15mSeries, kalshiTicker, type KalshiTarget } from "@diskari/core";
-import { kalshiGet, KalshiHttpError, listedMarkets, type Credential } from "./market";
+import { btc15mSeries, KalshiHttpError, kalshiTicker, type KalshiTarget } from "@diskari/core";
+import { kalshiGet, listedMarkets, type Credential } from "./market";
 
 export type TargetIntent = { kind: "ticker" | "name"; query: string };
 
-export async function lookupMarket(ticker: string, credential: Credential, fetchImpl: typeof fetch = fetch) {
+export async function lookupMarket(ticker: string, credential: Credential | undefined, fetchImpl: typeof fetch = fetch) {
   for (const archived of [false, true]) {
     try {
       const payload = await kalshiGet(`${archived ? "/historical" : ""}/markets/${ticker}`, credential, fetchImpl);
@@ -41,7 +41,7 @@ const aliases = new Map([
   ["nyc daily high", "KXHIGHNY"], ["nyc high temperature", "KXHIGHNY"],
 ]);
 
-async function lookupSeries(ticker: string, credential: Credential, fetchImpl: typeof fetch) {
+async function lookupSeries(ticker: string, credential: Credential | undefined, fetchImpl: typeof fetch) {
   try {
     const payload = await kalshiGet(`/series/${ticker}`, credential, fetchImpl);
     const target = asSeries(property(payload, "series"));
@@ -53,7 +53,7 @@ async function lookupSeries(ticker: string, credential: Credential, fetchImpl: t
   }
 }
 
-export async function resolveTarget(intent: TargetIntent, credential: Credential, fetchImpl: typeof fetch = fetch): Promise<KalshiTarget[]> {
+export async function resolveTarget(intent: TargetIntent, credential: Credential | undefined, fetchImpl: typeof fetch = fetch): Promise<KalshiTarget[]> {
   const query = intent.query.trim().toUpperCase();
   const embeddedTickers = [...new Set(query.match(/\bKX[A-Z0-9]+(?:[-_][A-Z0-9]+)*\b/g))];
   const ticker = kalshiTicker.safeParse(embeddedTickers.length === 1 ? embeddedTickers[0] : query);

@@ -10,6 +10,7 @@ import {
 } from "@diskari/core";
 import { defaultReplay, executeRun, localId, replayInput, type RunView } from "@diskari/workspace";
 import { useMobileWorkspace } from "../../src/context";
+import { PaperBetaScreen } from "../../src/paper-beta";
 import { WorkspaceSync } from "../../src/workspace-sync";
 import { Button, Card, Choice, colors, Field, InlineMessage, Label, layout, Metric, NativeChart, Page } from "../../src/ui";
 
@@ -211,6 +212,11 @@ function Replay() {
 }
 
 export default function ReplayScreen() {
+  const { beta } = useMobileWorkspace();
+  return beta ? <PaperBetaScreen /> : <HistoricalReplayScreen />;
+}
+
+function HistoricalReplayScreen() {
   const { model } = useMobileWorkspace();
   const { opened } = useLocalSearchParams<{ opened?: string }>();
   const router = useRouter();

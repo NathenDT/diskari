@@ -6,6 +6,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { isSignedIn } from "../utils/supabase/session";
+import { webTradingProfile, workspaceHome } from "../utils/trading-profile";
 import { Brand } from "./brand";
 import { EquityChart } from "./chart";
 import styles from "./landing.module.css";
@@ -50,7 +51,8 @@ function SampleReplay() {
 }
 
 export default async function Home() {
-  if (await isSignedIn()) redirect("/feed");
+  if (await isSignedIn()) redirect(workspaceHome());
+  const beta = webTradingProfile() === "beta";
 
   return (
     <div className={styles.landing}>
@@ -61,22 +63,23 @@ export default async function Home() {
       <main>
         <section className={styles.hero} aria-labelledby="landing-title">
           <div className={styles.intro}>
-            <h1 id="landing-title">Build and replay event trading strategies</h1>
-            <p>Find a bot in the community feed or write your own rules. See when it would have traded and how it would have performed on historical quotes.</p>
+            <h1 id="landing-title">{beta ? "Paper trading" : "Build and replay event trading strategies"}</h1>
+            <p>{beta ? "Describe a strategy, run it with simulated cash on a shared market, and see why each trade happened."
+              : "Find a bot in the community feed or write your own rules. See when it would have traded and how it would have performed on historical quotes."}</p>
             <Link className={`primary-button ${styles.cta}`} href="/sign-up">
               Sign up <ArrowRight size={16} aria-hidden="true" />
             </Link>
           </div>
-          <SampleReplay />
+          {!beta && <SampleReplay />}
         </section>
-        <ul className={styles.features}>
+        {!beta && <ul className={styles.features}>
           {features.map(({ title, text: description }) => (
             <li key={title} className={styles.feature}>
               <h2>{title}</h2>
               <p>{description}</p>
             </li>
           ))}
-        </ul>
+        </ul>}
       </main>
     </div>
   );

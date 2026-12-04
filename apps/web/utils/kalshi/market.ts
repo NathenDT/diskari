@@ -1,9 +1,8 @@
 import {
-  appendQuote, dollarUnits, dollarUnitsFromText, kalshiTicker, marketFromCandles, minuteMs, type Market,
+  appendQuote, dollarUnits, dollarUnitsFromText, fetchPublicKalshi, KalshiHttpError, kalshiPublicBase, kalshiTicker, marketFromCandles, minuteMs, type Market,
 } from "@diskari/core";
 import { signKalshiRequest } from "./crypto";
 
-const apiBase = "https://external-api.kalshi.com/trade-api/v2";
 export type ListedMarket = {
   ticker: string;
   title: string;
@@ -34,12 +33,6 @@ export type SeriesSnapshot = {
 
 export type Credential = { keyId: string; privateKey: string };
 
-export class KalshiHttpError extends Error {
-  constructor(readonly status: number) {
-    super(`Kalshi market data is unavailable (${status}).`);
-  }
-}
-
 export function normalizeKalshiTicker(value: string, label: string) {
   const ticker = value.trim().toUpperCase();
   if (!kalshiTicker.safeParse(ticker).success) throw new Error(`Enter a Kalshi ${label}.`);
@@ -59,8 +52,9 @@ export function candlePath(market: { series: string; ticker: string; openTime: n
   return `/series/${encodeURIComponent(market.series)}/markets/${encodeURIComponent(market.ticker)}/candlesticks?start_ts=${start}&end_ts=${end}&period_interval=${interval}`;
 }
 
-export async function kalshiGet(pathAndQuery: string, credential: Credential, fetchImpl: typeof fetch = fetch) {
-  const url = new URL(apiBase + pathAndQuery);
+export async function kalshiGet(pathAndQuery: string, credential: Credential | undefined, fetchImpl: typeof fetch = fetch) {
+  if (!credential) return fetchPublicKalshi(pathAndQuery, fetchImpl);
+  const url = new URL(kalshiPublicBase + pathAndQuery);
   const timestamp = Date.now().toString();
   const response = await fetchImpl(url, {
     headers: {

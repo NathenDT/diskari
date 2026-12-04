@@ -3,11 +3,13 @@ import OpenAI from "openai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../app/api/strategy-proposals/route";
 
-const { parse, account, key, resolve } = vi.hoisted(() => ({
-  parse: vi.fn(), account: vi.fn(), key: vi.fn(), resolve: vi.fn(),
+const { parse, account, resolve, profileMatches } = vi.hoisted(() => ({
+  parse: vi.fn(), account: vi.fn(), resolve: vi.fn(), profileMatches: vi.fn(),
+}));
+vi.mock("../utils/trading-profile", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../utils/trading-profile")>(), tradingProfileMatchesDatabase: profileMatches,
 }));
 vi.mock("../utils/supabase/session", () => ({ readWorkspaceAccount: account }));
-vi.mock("../utils/kalshi/app-key", () => ({ readAppKey: key }));
 vi.mock("../utils/kalshi/targets", () => ({ resolveTarget: resolve }));
 vi.mock("openai", async (importOriginal) => {
   const { default: SDK } = await importOriginal<typeof import("openai")>();
@@ -37,9 +39,28 @@ beforeEach(() => {
   parse.mockReset();
   resolve.mockReset();
   account.mockReset().mockResolvedValue({ id: "account" });
-  key.mockReset().mockReturnValue({ keyId: "test-key", privateKey: "fixture" });
+  profileMatches.mockReset().mockResolvedValue(true);
   vi.stubEnv("OPENAI_API_KEY", "test-key");
   vi.stubEnv("OPENAI_MODEL", "");
+});
+
+it("uses fixed synthetic context for an authenticated Expo beta request", async () => {
+  vi.stubEnv("DISKARI_TRADING_PROFILE", "beta");
+  const betaRequest = { authorization: "Bearer native-token", origin: "https://expo.test", "x-diskari-trading-profile": "beta" };
+  parse.mockResolvedValue({ output_parsed: { result: { type: "proposal", strategy: newStrategy, explanation: "Buy YES and hold." } } });
+  const response = await POST(request(undefined, betaRequest));
+  expect(response.status).toBe(200);
+  expect(response.headers.get("access-control-allow-origin")).toBe("*");
+  expect(account).toHaveBeenCalledWith("native-token");
+  expect(parse).toHaveBeenCalledWith(expect.objectContaining({ instructions: expect.stringContaining("shared Synthetic event market") }), expect.anything());
+  expect(resolve).not.toHaveBeenCalled();
+
+  parse.mockClear();
+  await expectError(request(JSON.stringify({ ...validInput, kalshi: { currentTarget: null } }), betaRequest), 400, /Synthetic event market/);
+  profileMatches.mockResolvedValue(false);
+  await expectError(request(undefined, betaRequest), 503, /trading profiles/);
+  expect(parse).not.toHaveBeenCalled();
+  expect(resolve).not.toHaveBeenCalled();
 });
 
 describe("strategy proposal route", () => {
@@ -147,7 +168,7 @@ describe("Kalshi proposal mode", () => {
   it("returns only a server-verified Kalshi target", async () => {
     resolve.mockResolvedValueOnce([target]);
     expect(await (await POST(request(kalshiInput))).json()).toEqual({ ...result, kalshiTarget: target });
-    expect(resolve).toHaveBeenCalledWith(intent, { keyId: "test-key", privateKey: "fixture" });
+    expect(resolve).toHaveBeenCalledWith(intent, undefined);
   });
 
   it("returns ticker choices for an ambiguous market and asks for a ticker if nothing matches", async () => {
@@ -161,9 +182,8 @@ describe("Kalshi proposal mode", () => {
   });
 
   it("returns editable rules when verifying the target fails", async () => {
-    key.mockReturnValueOnce(null);
-    resolve.mockRejectedValueOnce(new Error("Temporary failure"));
-    expect(await (await POST(request(kalshiInput))).json()).toMatchObject({ ...result, kalshiIssue: expect.stringMatching(/configured/) });
+    resolve.mockRejectedValue(new Error("Temporary failure"));
+    expect(await (await POST(request(kalshiInput))).json()).toMatchObject({ ...result, kalshiIssue: expect.stringMatching(/couldn’t verify/) });
     const withTarget = JSON.stringify({ ...validInput, kalshi: { currentTarget: target } });
     expect(await (await POST(request(withTarget))).json()).toMatchObject({ ...result, kalshiIssue: expect.stringMatching(/keep its current target/) });
   });
