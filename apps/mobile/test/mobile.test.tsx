@@ -80,6 +80,7 @@ async function choose(label: string, option: string) {
 
 vi.mock("../src/context", async (importOriginal) => ({
   ...await importOriginal<typeof import("../src/context")>(),
+  apiOrigin: "https://proposal.test",
   proposalUrl: "https://proposal.test/api/strategy-proposals",
   paperTargetUrl: "https://proposal.test/api/kalshi/markets",
 }));
@@ -297,9 +298,9 @@ it("creates a bot from its first chat turn and applies a proposal after clarific
   expect(await screen.findByText("Use the YES contract.")).toBeTruthy();
   await click("Apply to draft");
   expect(screen.getByText("Added to the draft.")).toBeTruthy();
-  await click("Strategy");
+  await click(screen.getByRole("tab", { name: "Strategy" }));
   expect(screen.getByLabelText("Strategy name")).toHaveProperty("value", "Mobile proposal");
-  await click("Back to chat");
+  await click(screen.getByRole("tab", { name: "Chat" }));
   await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)).toMatchObject({
     id, draft: { name: "Mobile proposal" }, revisions: [],
     messages: expect.arrayContaining([expect.objectContaining({ kind: "proposal", status: "applied" })]),
@@ -416,7 +417,7 @@ function MissingWorkspace() {
   return null;
 }
 
-it("saves a public Kalshi target, confirms paper deployment, and keeps activity after stopping", async () => {
+it("deploys, undeploys, and shares the retained paper returns", async () => {
   const initial = savedWorkspace();
   initial.bots[0].paperPromptPending = true;
   const server = workspaceServer(initial);
@@ -431,6 +432,7 @@ it("saves a public Kalshi target, confirms paper deployment, and keeps activity 
   native.params.id = starterId;
   const go = await workspace(<BotDetail />, `/bots/${starterId}`);
   expect(await screen.findByText("Not hosted")).toBeTruthy();
+  await click(screen.getByRole("tab", { name: "Activity" }));
   expect(await screen.findByText("Deploy this bot for paper trading?")).toBeTruthy();
   await click("Deploy for paper trading");
   change("Kalshi market or series ticker", "kxbtc15m");
@@ -442,12 +444,18 @@ it("saves a public Kalshi target, confirms paper deployment, and keeps activity 
   expect(await screen.findByText("Paper trading · Version 2 · KXBTC15M-CURRENT")).toBeTruthy();
   expect(await screen.findByText("Hosted")).toBeTruthy();
   go("/bots", <Bots />);
-  expect(within(button(initial.bots[0].draft.name)).getByText("Hosted")).toBeTruthy();
+  expect(within(button(initial.bots[0].draft.name)).getByText("Deployed")).toBeTruthy();
+  expect(screen.getByLabelText("Simulated paper return +0.25%, version 2")).toBeTruthy();
 
   go(`/bots/${starterId}`, <BotDetail />, { id: starterId });
+  await click(screen.getByRole("tab", { name: "Activity" }));
   expect(await screen.findByText("Bot return +0.25%")).toBeTruthy();
-  await click("Stop paper trading");
-  expect(await screen.findByText("Stopped · Version 2 · KXBTC15M-CURRENT")).toBeTruthy();
+  await click("Undeploy");
+  await click("Cancel");
+  expect(server.paperActions).toEqual([{ action: "deploy", botId: starterId }]);
+  await click("Undeploy");
+  await click("Undeploy bot");
+  expect(await screen.findByText("Not deployed · Version 2 · KXBTC15M-CURRENT")).toBeTruthy();
   expect(await screen.findByText("Not hosted")).toBeTruthy();
   await click("Paper activity");
   expect(await screen.findByLabelText("Paper return over time, latest +0.25%")).toBeTruthy();
@@ -455,4 +463,23 @@ it("saves a public Kalshi target, confirms paper deployment, and keeps activity 
   await click("Show activity log");
   expect(await screen.findByText("KXBTC15M-CURRENT · Bought 2 YES")).toBeTruthy();
   expect(server.paperActions).toEqual([{ action: "deploy", botId: starterId }, { action: "stop", botId: starterId }]);
+
+  const run = server.paperRuns[0];
+  const bytes = new Uint8Array([137, 80, 78, 71]);
+  const imageFetch = vi.fn<typeof fetch>().mockResolvedValue(new Response(bytes, { headers: { "Content-Type": "image/png" } }));
+  vi.stubGlobal("fetch", imageFetch);
+  native.platform = "ios";
+  native.sharingAvailable.mockResolvedValue(true);
+  go("/bots", <Bots />);
+  await click(`Share ${initial.bots[0].draft.name}`);
+  await click("Share returns image");
+  await waitFor(() => expect(imageFetch).toHaveBeenCalledWith(
+    `https://proposal.test/api/paper-returns/image?bot=${starterId}&run=${run.id}&through=1`,
+    expect.objectContaining({ headers: { Authorization: "Bearer test-access-token" } }),
+  ));
+  await screen.findByRole("button", { name: /^Share$/ });
+  await click("Share");
+  expect(native.writeFile).toHaveBeenCalledWith(bytes);
+  expect(native.share).toHaveBeenCalledWith(expect.stringMatching(/^file:\/\/\/cache\/diskari-paper-returns-.+\.png$/),
+    { mimeType: "image/png", UTI: "public.png" });
 });

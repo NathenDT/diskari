@@ -1,5 +1,4 @@
-import { dollarUnits, formatMoney, type EquityPoint } from "@diskari/core";
-import type { PaperReturnChartData } from "@diskari/workspace";
+import { dollarUnits, formatMoney, type EquityPoint, type PaperReturnSnapshot, snapshotReturnChart, type PaperReturnChartData } from "@diskari/core";
 
 function LinePlot({ points, grid, zero }: { points: (readonly [number, number])[]; grid: number[]; zero: number }) {
   const [firstX] = points[0];
@@ -26,6 +25,22 @@ export function PaperReturnChart({ chart }: { chart: PaperReturnChartData }) {
       <div className="paper-return-times" aria-hidden="true">{chart.times.map((label, index) => <span key={index}>{label}</span>)}</div>
     </div>
   </div>;
+}
+
+export function PaperReturnMini({ snapshot, inactive = false }: { snapshot: PaperReturnSnapshot; inactive?: boolean }) {
+  const chart = snapshotReturnChart(snapshot);
+  if (!chart) return null;
+  const value = snapshot.points.at(-1)![1];
+  const [x, y] = chart.points.at(-1)!;
+  return <span className={`paper-mini${value < 0 ? " negative" : ""}${inactive ? " inactive" : ""}`}
+    role="img" aria-label={`Simulated paper return ${chart.latest}, version ${snapshot.revisionNumber}`}>
+    <strong>{chart.latest}</strong>
+    <svg viewBox="-3 -4 106 108" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+      <line x1="0" x2="100" y1="50" y2="50" vectorEffect="non-scaling-stroke" />
+      <polyline points={chart.points.map(([left, top]) => `${left},${top}`).join(" ")} vectorEffect="non-scaling-stroke" />
+      {chart.points.length === 1 && <circle cx={x} cy={y} r="2.5" />}
+    </svg>
+  </span>;
 }
 
 export function EquityChart({ points, compact = false }: { points: EquityPoint[]; compact?: boolean }) {

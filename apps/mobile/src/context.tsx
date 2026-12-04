@@ -7,7 +7,7 @@ export const replayStorage = {
   read: (key: string) => AsyncStorage.getItem(key),
   write: (key: string, value: string) => AsyncStorage.setItem(key, value),
 };
-const apiOrigin = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "");
+export const apiOrigin = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "");
 export const proposalUrl = apiOrigin ? `${apiOrigin}/api/strategy-proposals` : "";
 export const paperTargetUrl = apiOrigin ? `${apiOrigin}/api/kalshi/markets` : "";
 

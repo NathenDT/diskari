@@ -6,8 +6,10 @@ import { WorkspaceScreen } from "../../diskari";
 
 export const metadata: Metadata = { title: "feed" };
 
-export default async function FeedPage() {
+export default async function FeedPage({ searchParams }: { searchParams?: Promise<{ bot?: string | string[] }> } = {}) {
   await requireWorkspaceSession();
   if (webTradingProfile() === "beta") redirect("/replay");
-  return <WorkspaceScreen page="feed" />;
+  const { bot } = await searchParams ?? {};
+  const shareBot = typeof bot === "string" ? bot : undefined;
+  return <WorkspaceScreen key={shareBot} page="feed" shareBot={shareBot} />;
 }

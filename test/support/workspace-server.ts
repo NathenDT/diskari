@@ -1,4 +1,4 @@
-import { betaRoundMs, betaStartingCash, starterStrategy, toDraft } from "../../packages/core/src";
+import { betaRoundMs, betaStartingCash, starterStrategy, toDraft, type PaperReturnSnapshot } from "../../packages/core/src";
 import type { BetaFill, BetaRun } from "../../packages/workspace/src/beta-paper";
 import { btc15mBot, type BotWorkspace } from "../../packages/workspace/src/persistence";
 
@@ -34,13 +34,26 @@ export function workspaceServer(workspace: BotWorkspace = savedWorkspace(), pape
     id: otherPost, user_id: otherUser, author_name: "fellow.reader",
     body: "Try a smaller position in the final hour.", market_id: marketId,
     strategy: { ...starterStrategy, side: "no" }, created_at: createdAt,
-    repost_of: null as string | null, original_author_name: null as string | null,
+    repost_of: null as string | null, original_author_name: null as string | null, paper_return: null as PaperReturnSnapshot | null,
   }];
   let comments: { id: string; post_id: string; user_id: string; author_name: string; body: string; created_at: string }[] = [];
   let likes: { post_id: string; user_id: string }[] = [];
-  const fail = { read: false, feed: false, conflict: false };
+  const fail = { read: false, feed: false, conflict: false, stop: false };
   let inserts = 0;
   const nextId = () => "30000000-0000-4000-8000-" + String(++inserts).padStart(12, "0");
+
+  const activity = Array.from({ length: paperActivityCount }, (_, index) => ({
+    sequence: paperActivityCount - index, observed_at: new Date(Date.parse(createdAt) - index * 10_000).toISOString(),
+    market_ticker: "KXBTC15M-CURRENT", market_side: "yes",
+    market_percent: 62.5, move_points: 2, return_percent: 0.25 - index * 0.05,
+    trade: index === 0 ? { type: "entry", side: "yes", contracts: 2 } : null,
+  }));
+
+  function snapshot(run: (typeof paperRuns)[number], through = paperActivityCount): PaperReturnSnapshot | null {
+    const points = activity.filter((entry) => entry.sequence <= through).slice(0, 32).reverse()
+      .map(({ observed_at, return_percent, sequence }) => [observed_at, return_percent, sequence] as PaperReturnSnapshot["points"][number]);
+    return points.length ? { revisionNumber: run.revision_number, points } : null;
+  }
 
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = new URL(String(input));
@@ -76,11 +89,35 @@ export function workspaceServer(workspace: BotWorkspace = savedWorkspace(), pape
       writes.push(workspace);
       return Response.json(++revision);
     }
+    if (path.endsWith("/rpc/bot_paper_summaries")) {
+      const latest = paperRuns.filter((run, index) => paperRuns.findIndex((candidate) => candidate.bot_id === run.bot_id) === index);
+      return Response.json({
+        deployedCount: latest.filter((run) => run.status !== "stopped" && run.status !== "complete").length,
+        bots: Object.fromEntries(latest.map((run) => [run.bot_id, {
+          deployed: run.status !== "stopped" && run.status !== "complete",
+          runId: run.id, returns: snapshot(run),
+        }])),
+      });
+    }
+    if (path.endsWith("/rpc/publish_feed_bot_with_returns")) {
+      const bot = workspace.bots.find((item) => item.id === body.p_bot_id);
+      const revision = bot?.revisions.at(-1);
+      const run = paperRuns.find((item) => item.id === body.p_run_id && item.bot_id === bot?.id);
+      const returns = run && snapshot(run, body.p_through_sequence);
+      if (!bot || !revision || !returns || returns.revisionNumber !== revision.number) {
+        return Response.json({ message: "Returns unavailable" }, { status: 400 });
+      }
+      const post = {
+        id: nextId(), created_at: createdAt, user_id: accountId, author_name: body.p_author_name, body: body.p_body,
+        market_id: bot.suggestedMarketId, strategy: revision.strategy, paper_return: returns, repost_of: null, original_author_name: null,
+      };
+      posts.unshift(post);
+      return Response.json(post);
+    }
     if (path.endsWith("/bot_deployments")) {
-      const limit = Number(url.searchParams.get("limit") ?? 500);
-      const after = url.searchParams.get("bot_id")?.slice(3) ?? "";
-      const activeIds = new Set(paperRuns.filter((run) => run.status !== "stopped" && run.status !== "complete").map((run) => run.bot_id));
-      return Response.json([...activeIds].sort().filter((botId) => botId > after).slice(0, limit).map((bot_id) => ({ bot_id })));
+      const id = url.searchParams.get("bot_id")?.slice(3);
+      const run = paperRuns.find((item) => item.bot_id === id);
+      return Response.json(run ? [{ status: run.status === "stopped" || run.status === "complete" ? "stopped" : "live" }] : []);
     }
     if (path.endsWith("/paper_runs")) {
       return Response.json(paperRuns.filter((run) => run.bot_id === url.searchParams.get("bot_id")?.slice(3)));
@@ -88,12 +125,6 @@ export function workspaceServer(workspace: BotWorkspace = savedWorkspace(), pape
     if (path.endsWith("/paper_activity")) {
       const before = Number(url.searchParams.get("sequence")?.slice(3) ?? paperActivityCount + 1);
       const limit = Number(url.searchParams.get("limit") ?? paperActivityCount);
-      const activity = Array.from({ length: paperActivityCount }, (_, index) => ({
-        sequence: paperActivityCount - index, observed_at: new Date(Date.parse(createdAt) - index * 10_000).toISOString(),
-        market_ticker: "KXBTC15M-CURRENT", market_side: "yes",
-        market_percent: 62.5, move_points: 2, return_percent: 0.25 - index * 0.05,
-        trade: index === 0 ? { type: "entry", side: "yes", contracts: 2 } : null,
-      }));
       return Response.json(activity.filter((entry) => entry.sequence < before).slice(0, limit));
     }
     if (path.endsWith("/rpc/deploy_paper_bot")) {
@@ -108,9 +139,10 @@ export function workspaceServer(workspace: BotWorkspace = savedWorkspace(), pape
       return Response.json(run.id);
     }
     if (path.endsWith("/rpc/stop_paper_bot")) {
+      if (fail.stop) return Response.json({ message: "Stop unavailable" }, { status: 500 });
       paperActions.push({ action: "stop", botId: body.p_bot_id });
       const run = paperRuns.find((item) => item.id === body.p_run_id);
-      if (run) run.status = "stopped";
+      if (run && paperRuns.find((item) => item.bot_id === run.bot_id)?.id === run.id) run.status = "stopped";
       return new Response(null, { status: 204 });
     }
     if (path.endsWith("/feed_posts")) {
@@ -119,7 +151,8 @@ export function workspaceServer(workspace: BotWorkspace = savedWorkspace(), pape
         return Response.json(url.searchParams.has("repost_of") ? posts.filter(({ repost_of }) => repost_of) : posts);
       }
       if (method === "POST") {
-        const saved = { repost_of: null, original_author_name: null, ...body, id: nextId(), created_at: createdAt };
+        const saved = { repost_of: null, original_author_name: null, ...body, id: nextId(), created_at: createdAt,
+          paper_return: posts.find(({ id }) => id === body.repost_of)?.paper_return ?? null };
         posts.unshift(saved);
         return Response.json(saved, { status: 201 });
       }
@@ -149,5 +182,5 @@ export function workspaceServer(workspace: BotWorkspace = savedWorkspace(), pape
     throw new Error("Unexpected Supabase request: " + method + " " + path);
   };
 
-  return { fetch, writes, fail, paperActions, betaPaper };
+  return { fetch, writes, fail, paperActions, paperRuns, betaPaper };
 }

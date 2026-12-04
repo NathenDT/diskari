@@ -35,7 +35,7 @@ export function createSupabaseWorkspaceStore(client: () => SupabaseClient, accou
   };
 }
 
-const feedColumns = "id, user_id, author_name, body, market_id, strategy, created_at, repost_of, original_author_name";
+const feedColumns = "id, user_id, author_name, body, market_id, strategy, created_at, repost_of, original_author_name, paper_return";
 
 type FeedRow = {
   id: string;
@@ -47,6 +47,7 @@ type FeedRow = {
   created_at: string;
   repost_of: string | null;
   original_author_name: string | null;
+  paper_return?: unknown;
 };
 
 type CommentRow = {
@@ -69,6 +70,7 @@ function readFeedPost(row: FeedRow) {
     createdAt: row.created_at,
     repostOf: row.repost_of,
     originalAuthorName: row.original_author_name,
+    ...(row.paper_return ? { paperReturn: row.paper_return } : {}),
   });
   return parsed.success ? parsed.data : null;
 }
@@ -91,6 +93,13 @@ export type FeedEntry = FeedPost & {
   repostCount: number;
   reposted: boolean;
   comments: FeedComment[];
+};
+
+export type FeedReturnSource = {
+  botId: string;
+  revisionNumber: number;
+  runId: string;
+  throughSequence: number;
 };
 
 export function createFeedClient(client: SupabaseClient) {
@@ -143,8 +152,18 @@ export function createFeedClient(client: SupabaseClient) {
         };
       });
     },
-    async create(userId: string, input: FeedPostInput) {
+    async create(userId: string, input: FeedPostInput, returns?: FeedReturnSource) {
       const parsed = feedPostInput.parse(input);
+      if (returns) {
+        const { data, error } = await client.rpc("publish_feed_bot_with_returns", {
+          p_author_name: parsed.authorName, p_body: parsed.body, p_bot_id: returns.botId,
+          p_revision_number: returns.revisionNumber, p_run_id: returns.runId, p_through_sequence: returns.throughSequence,
+        }).single();
+        if (error) throw error;
+        const post = readFeedPost(data as FeedRow);
+        if (!post) throw new Error("Diskari couldn’t read the post it saved.");
+        return post;
+      }
       return insertPost({
         user_id: userId,
         author_name: parsed.authorName,

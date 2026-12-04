@@ -235,9 +235,9 @@ export function Diskari({ accountId, email, beta = false, children }: { accountI
   </div>;
 }
 
-export function WorkspaceScreen({ page }: { page: Exclude<Page, "bots"> }) {
+export function WorkspaceScreen({ page, shareBot }: { page: Exclude<Page, "bots">; shareBot?: string }) {
   const router = useRouter();
-  const { model, imports, fork, addImport, accountId, email, beta, betaPaper, betaClient } = useDiskariWorkspace();
+  const { model, imports, fork, addImport, accountId, email, beta, betaPaper, betaClient, hosting } = useDiskariWorkspace();
 
   if (page === "settings") return <div className="settings-stack">
     <section className="panel account-panel account-summary">
@@ -250,7 +250,7 @@ export function WorkspaceScreen({ page }: { page: Exclude<Page, "bots"> }) {
     {!beta && <KalshiKeys />}
   </div>;
   if (beta) return <PaperBetaScreen paper={betaPaper} client={betaClient} />;
-  if (page === "feed") return <Discover onFork={fork} ready={model.ready} bots={model.state.bots} accountId={accountId} email={email} />;
+  if (page === "feed") return <Discover onFork={fork} ready={model.ready} bots={model.state.bots} accountId={accountId} email={email} shareBot={shareBot} paperFor={hosting.returns} />;
   if (!model.ready) return null;
   if (!model.bot) return <section className="panel missing-bot">
     <h2>No bot to replay</h2>

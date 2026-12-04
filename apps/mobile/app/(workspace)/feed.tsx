@@ -1,6 +1,6 @@
-import { Redirect, useRouter } from "expo-router";
+import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import {
   authorNameFromEmail, centUnits, conditionLabel, exampleFromPost, feedBodyMax, feedCommentBodyMax, feedSourceId,
   formatFeedTime, formatMoney,
@@ -10,15 +10,17 @@ import { useMobileWorkspace } from "../../src/context";
 import { useSession } from "../../src/session";
 import { supabase } from "../../src/supabase";
 import { WorkspaceSync } from "../../src/workspace-sync";
-import { Button, Choice, Field, InlineMessage, Icon, Label, colors, fonts, layout, Page, SideTag } from "../../src/ui";
+import { Button, Choice, Field, InlineMessage, Icon, Label, colors, fonts, layout, Page, PaperReturnMini, SideTag } from "../../src/ui";
 
 export default function Feed() {
   const { beta } = useMobileWorkspace();
-  return beta ? <Redirect href="/replay" /> : <CommunityFeed />;
+  const { bot } = useLocalSearchParams<{ bot?: string }>();
+  const preselected = typeof bot === "string" ? bot : undefined;
+  return beta ? <Redirect href="/replay" /> : <CommunityFeed key={preselected} preselected={preselected} />;
 }
 
-function CommunityFeed() {
-  const { model } = useMobileWorkspace();
+function CommunityFeed({ preselected }: { preselected?: string }) {
+  const { model, hosting } = useMobileWorkspace();
   const { session } = useSession();
   const router = useRouter();
   const accountId = session?.user.id ?? "";
@@ -28,19 +30,25 @@ function CommunityFeed() {
   const demo = useDemoDiscussion(accountId, author);
   const saved = useMemo(() => savedBotSnapshots(model.state.bots), [model.state.bots]);
   const [body, setBody] = useState("");
-  const [botId, setBotId] = useState("");
+  const [botId, setBotId] = useState(preselected ?? "");
+  const [includeReturns, setIncludeReturns] = useState(false);
   const [openPostId, setOpenPostId] = useState<string | null>(null);
   const selected = saved.find((bot) => bot.id === botId) ?? saved[0];
+  const paper = selected && hosting.returns(selected.id);
+  const attachment = paper && paper.snapshot.revisionNumber === selected?.revisionNumber ? paper : null;
 
   async function publish() {
-    if (!model.ready || !selected || !body.trim() || feed.posting) return;
+    if (!model.ready || !selected || !body.trim() || feed.posting || (includeReturns && !attachment)) return;
     const posted = await feed.publish({
       authorName: author,
       body,
       marketId: selected.marketId,
       strategy: selected.strategy,
-    });
-    if (posted) setBody("");
+    }, includeReturns && attachment ? {
+      botId: selected.id, revisionNumber: selected.revisionNumber, runId: attachment.runId,
+      throughSequence: attachment.snapshot.points.at(-1)![2],
+    } : undefined);
+    if (posted) { setBody(""); setIncludeReturns(false); }
   }
 
   const openedPost = openPostId === demo.post?.id ? demo.post : feed.posts.find((post) => post.id === openPostId);
@@ -83,14 +91,22 @@ function CommunityFeed() {
         <View style={[layout.between, styles.botFooter]}>
           <View style={layout.flex}>
             {selected
-              ? <Choice label="Bot to show" value={selected.id} choices={saved.map((bot) => ({ value: bot.id, label: bot.name }))} onChange={setBotId} />
+              ? <Choice label="Bot to show" value={selected.id} choices={saved.map((bot) => ({ value: bot.id, label: bot.name }))} onChange={(value) => { setBotId(value); setIncludeReturns(false); }} />
               : <Label muted>Save a bot to share it here</Label>}
           </View>
           <Button style={styles.postButton} variant="primary" icon="paper-plane-outline"
-            disabled={!model.ready || !selected || !body.trim() || feed.posting} onPress={() => void publish()}>
+            disabled={!model.ready || !selected || !body.trim() || feed.posting || (includeReturns && !attachment)} onPress={() => void publish()}>
             {feed.posting ? "Posting…" : "Post"}
           </Button>
         </View>
+        {(attachment || includeReturns) && <View style={layout.stack}>
+          <View style={layout.between}>
+            <Label>Include paper returns</Label>
+            <Switch accessibilityLabel="Include paper returns" value={includeReturns} onValueChange={setIncludeReturns} />
+          </View>
+          {includeReturns && (attachment ? <PaperReturnMini snapshot={attachment.snapshot} />
+            : <Label muted>Paper returns are unavailable.</Label>)}
+        </View>}
       </View>
       <Text accessibilityRole="header" style={styles.heading}>Discussions</Text>
       {feed.status === "loading" && <Label muted>Loading discussions…</Label>}
@@ -158,6 +174,10 @@ function FeedPostCard({ post, accountId, ready, demo, open, onOpen, onUse, onDel
           {onUse && <Button icon="git-branch-outline" disabled={!ready} variant="text" onPress={onUse}>Use this bot</Button>}
         </View>
       </View>
+      {post.paperReturn && <View style={layout.between}>
+        <Label muted>Simulated paper return · Version {post.paperReturn.revisionNumber}</Label>
+        <PaperReturnMini snapshot={post.paperReturn} />
+      </View>}
       <View style={styles.actions}>
         {!open && <Button icon="chatbubble-outline" variant="text" onPress={onOpen}>{count ? replies : "Reply"}</Button>}
         <Pressable accessibilityRole="togglebutton" accessibilityState={{ checked: post.liked }} onPress={onLike}

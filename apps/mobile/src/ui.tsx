@@ -5,8 +5,8 @@ import {
   Text, TextInput, View, type ColorValue, type StyleProp, type TextInputProps, type ViewStyle,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { dollarUnits, formatMoney, sideLabel, type EquityPoint, type StrategySpec } from "@diskari/core";
-import type { PaperReturnChartData } from "@diskari/workspace";
+import { dollarUnits, formatMoney, sideLabel, type EquityPoint, type PaperReturnSnapshot, type StrategySpec } from "@diskari/core";
+import { snapshotReturnChart, type PaperReturnChartData } from "@diskari/workspace";
 
 export const colors = {
   bg: "#151716", sidebar: "#111312", panel: "#1c1f1d", inset: "#161917", raised: "#262a27",
@@ -36,15 +36,16 @@ export function InlineMessage({ children, error = false }: { children: ReactNode
 }
 
 export function Button({ children, icon, onPress, disabled, variant = "secondary", style }: {
-  children: string; icon?: IconName; onPress: () => void; disabled?: boolean; variant?: "primary" | "secondary" | "text";
+  children: string; icon?: IconName; onPress: () => void; disabled?: boolean; variant?: "primary" | "secondary" | "text" | "danger";
   style?: StyleProp<ViewStyle>;
 }) {
   const main = variant === "primary";
+  const danger = variant === "danger";
   const transparent = variant === "text";
   return <Pressable accessibilityRole="button" accessibilityLabel={children} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
-    style={({ pressed }) => [styles.button, main && styles.primary, transparent && styles.textButton, pressed && styles.faded, disabled && styles.disabled, style]}>
+    style={({ pressed }) => [styles.button, main && styles.primary, danger && styles.danger, transparent && styles.textButton, pressed && styles.faded, disabled && styles.disabled, style]}>
     {icon && <Icon name={icon} size={17} color={disabled ? colors.dim : main ? colors.accentInk : colors.muted} />}
-    <Text style={[styles.buttonText, main && styles.primaryText, transparent && styles.textButtonText, disabled && styles.disabledText]}>{children}</Text>
+    <Text style={[styles.buttonText, main && styles.primaryText, danger && styles.dangerText, transparent && styles.textButtonText, disabled && styles.disabledText]}>{children}</Text>
   </Pressable>;
 }
 
@@ -148,9 +149,10 @@ export function Metric({ name, value, tint }: { name: string; value: string; tin
   return <View style={styles.metric}><Label muted>{name}</Label><Text style={[styles.metricNumber, tint ? { color: tint } : undefined]}>{value}</Text></View>;
 }
 
-function ChartSegment({ x1, y1, x2, y2 }: { x1: number; y1: number; x2: number; y2: number }) {
+function ChartSegment({ x1, y1, x2, y2, color }: { x1: number; y1: number; x2: number; y2: number; color?: string }) {
   const length = Math.hypot(x2 - x1, y2 - y1);
   return <View style={[styles.chartLine, {
+    ...(color ? { backgroundColor: color } : {}),
     left: (x1 + x2 - length) / 2, top: (y1 + y2) / 2, width: length + 1,
     transform: [{ rotate: `${Math.atan2(y2 - y1, x2 - x1)}rad` }],
   }]} />;
@@ -180,6 +182,28 @@ export function NativePaperReturnChart({ chart }: { chart: PaperReturnChartData 
         <View style={styles.returnAxis}>{chart.ticks.map((tick) => <Text key={tick} style={styles.chartTick}>{tick}</Text>)}</View>
       </View>
       <View style={layout.between}>{chart.times.map((time, index) => <Text key={index} style={styles.chartTick}>{time}</Text>)}</View>
+    </View>
+  </View>;
+}
+
+export function PaperReturnMini({ snapshot, inactive = false }: { snapshot: PaperReturnSnapshot; inactive?: boolean }) {
+  const chart = snapshotReturnChart(snapshot);
+  if (!chart) return null;
+  const ink = snapshot.points.at(-1)![1] < 0 ? colors.error : colors.accent;
+  const line = inactive ? colors.dim : ink;
+  const x = (value: number) => 2 + value * 0.7;
+  const y = (value: number) => 2 + value * 0.2;
+  const [lastX, lastY] = chart.points.at(-1)!;
+  return <View accessible accessibilityRole="image" accessibilityLabel={`Simulated paper return ${chart.latest}, version ${snapshot.revisionNumber}`}
+    style={{ alignItems: "flex-end", gap: 2 }}>
+    <Text style={{ color: ink, fontFamily: fonts.strong, fontSize: 15, fontVariant: ["tabular-nums"] }}>{chart.latest}</Text>
+    <View style={{ width: 74, height: 24 }}>
+      <View style={[styles.chartZero, { position: "absolute", top: 12, width: "100%" }]} />
+      {chart.points.slice(1).map(([right, bottom], index) => {
+        const [left, top] = chart.points[index];
+        return <ChartSegment key={index} x1={x(left)} y1={y(top)} x2={x(right)} y2={y(bottom)} color={line} />;
+      })}
+      {chart.points.length === 1 && <View style={[styles.chartEnd, { backgroundColor: line, left: x(lastX) - 3, top: y(lastY) - 3 }]} />}
     </View>
   </View>;
 }
@@ -256,6 +280,8 @@ const styles = StyleSheet.create({
   disabled: { backgroundColor: colors.raised, borderColor: colors.line },
   disabledText: { color: colors.dim },
   buttonText: { fontSize: 13, color: colors.ink, fontFamily: fonts.medium, flexShrink: 1 },
+  danger: { backgroundColor: colors.error, borderColor: colors.error },
+  dangerText: { color: "#26171b" },
   primaryText: { color: colors.accentInk },
   textButtonText: { color: colors.accent },
   notice: { borderColor: colors.line, borderWidth: 1, borderRadius: 8, backgroundColor: colors.inset, padding: 9 },
