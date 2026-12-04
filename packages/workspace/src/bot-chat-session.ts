@@ -25,7 +25,9 @@ function promptFor(history: ChatMessage[], next: string) {
   return lines.join("\n").slice(-2000);
 }
 
-export function useBotChatSession(model: WorkspaceModel, url: string, openBot: (id: string) => void, kalshi = false) {
+export function useBotChatSession(model: WorkspaceModel, url: string, openBot: (id: string) => void, options: {
+  kalshi?: boolean; beta?: boolean; accessToken?: () => Promise<string>;
+} = {}) {
   const [turns, setTurns] = useState<Record<string, Turn>>({});
   const active = useRef(new Map<string, AbortController>());
   useEffect(() => {
@@ -74,7 +76,8 @@ export function useBotChatSession(model: WorkspaceModel, url: string, openBot: (
 
     try {
       const proposal = await requestBotProposal(url, subject, {
-        kalshi, chat: true, prompt: promptFor(history, description), nameChat, feedback: model.feedback?.text,
+        kalshi: options.kalshi, beta: options.beta, accessToken: options.accessToken ? await options.accessToken() : undefined,
+        chat: true, prompt: promptFor(history, description), nameChat, feedback: model.feedback?.text,
       }, controller.signal);
       if (active.current.get(botId) !== controller) return;
 

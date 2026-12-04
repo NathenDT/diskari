@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { isSupabaseConfigured } from "../../utils/supabase/config";
 import { createClient } from "../../utils/supabase/server";
+import { workspaceHome } from "../../utils/trading-profile";
 
 const credentialsSchema = z.object({
   email: z.string().trim().pipe(z.email()),
@@ -43,7 +44,7 @@ export async function signUp(_previousState: AuthState, formData: FormData): Pro
     return { error: "Couldn’t create your account. Try again shortly." };
   }
 
-  if (data.session) redirect("/feed");
+  if (data.session) redirect(workspaceHome());
   return { confirmation: true };
 }
 
@@ -65,7 +66,7 @@ export async function signIn(_previousState: AuthState, formData: FormData): Pro
     return { error: "Couldn’t sign in. Check your email and password and try again." };
   }
 
-  redirect("/feed");
+  redirect(workspaceHome());
 }
 
 export async function signOut() {

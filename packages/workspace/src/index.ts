@@ -23,10 +23,10 @@ type ActiveRequest = { botId: string; controller: AbortController };
 
 export { defaultReplay };
 
-export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistoryStore, accountId: string, proposalUrl: string, editingNew = false) {
+export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistoryStore, accountId: string, proposalUrl: string, editingNew = false, beta = false) {
   const {
     workspace, setWorkspace, runs, setRuns, ready, syncStatus, storageError, retrySync, reloadWorkspace,
-  } = useBotPersistence(store, replayStorage, accountId);
+  } = useBotPersistence(store, replayStorage, accountId, beta);
   const state = { ...workspace, runs };
   const [prompt, setPrompt] = useState("");
   const [feedback, setFeedback] = useState<Feedback | null>(null);
@@ -65,8 +65,8 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
   const subject = editingRef.current && pendingRef.current ? pendingRef.current : bot;
   const validation = useMemo(() => parseDraft(subject ? subject.draft : toDraft(newStrategy)), [subject]);
   const latest = subject?.revisions.at(-1);
-  const target = botKalshiTarget(subject);
-  const savedTarget = latest?.kalshiTarget ?? (subject?.kalshiTarget ? undefined : target);
+  const target = beta ? undefined : botKalshiTarget(subject);
+  const savedTarget = beta ? undefined : latest?.kalshiTarget ?? (subject?.kalshiTarget ? undefined : target);
   const dirty = Boolean(subject && (!latest || !sameDocument(subject.draft, toDraft(latest.strategy))
     || !sameKalshiTarget(target, savedTarget)));
 
@@ -119,9 +119,9 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
     if (!ready || !editingRef.current || !current) return null;
     const parsed = parseDraft(current.draft);
     if (!parsed.success) return null;
-    const market = botKalshiTarget(current);
+    const market = beta ? undefined : botKalshiTarget(current);
     const revision = { number: 1, savedAt: Date.now(), strategy: parsed.data, ...(market ? { kalshiTarget: market } : {}) };
-    const created: Bot = { ...current, draft: toDraft(revision.strategy), revisions: [revision] };
+    const created: Bot = { ...current, draft: toDraft(revision.strategy), revisions: [revision], paperPromptPending: true };
     publishNew(created);
     return created.id;
   }
@@ -212,10 +212,27 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
     setWorkspace((current) => ({
       ...current,
       bots: current.bots.map((item) => item.id === savedId
-        ? { ...item, draft: toDraft(revision.strategy), revisions: [...item.revisions, revision] }
+        ? { ...item, draft: toDraft(revision.strategy), revisions: [...item.revisions, revision],
+            ...(!beta && !latest ? { paperPromptPending: true as const } : {}) }
         : item),
     }));
     return revision;
+  }
+
+  function savePaperTarget(market: KalshiTarget) {
+    if (!ready || !subject || !latest || editingRef.current) return;
+    updateBot(subject.id, (current) => {
+      const revision = current.revisions.at(-1);
+      if (!revision || revision.number !== latest.number) return current;
+      return {
+        ...withTarget(current, market),
+        revisions: [...current.revisions, { ...revision, number: revision.number + 1, savedAt: Date.now(), kalshiTarget: market }],
+      };
+    });
+  }
+
+  function dismissPaperPrompt() {
+    if (subject) updateBot(subject.id, (current) => ({ ...current, paperPromptPending: undefined }));
   }
 
   function nameChat(id: string, previousName: string, name: string) {
@@ -281,7 +298,7 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
 
   return {
     state, bot, subject, target, ready, syncStatus, storageError, retrySync, reloadWorkspace,
-    validation, latest, dirty, select, create, beginNew, commitNew, startChat, nameChat, remove, fork, updateDraft, setChat, setKalshiTarget, save,
+    validation, latest, dirty, select, create, beginNew, commitNew, startChat, nameChat, remove, fork, updateDraft, setChat, setKalshiTarget, save, savePaperTarget, dismissPaperPrompt,
     prompt, setPrompt, feedback, setFeedback, proposal, setProposal, busy, aiError, generate, stale, isProposalStale, apply, applyProposal, record,
   };
 }
@@ -315,3 +332,9 @@ export function executeRun(botId: string, revision: Revision, market: Market, op
     },
   };
 }
+
+export { paperActivityLabel, paperPercent, paperReturnChart, paperReturnPercent, paperStatusLabel, paperSignedPercent, usePaperDeployment, type PaperReturnChartData } from "./paper";
+
+export { botHostingLabel, useBotHosting, type BotHostingStatus } from "./bot-hosting";
+
+export { betaCountdown, betaFillCopy, betaRoundLabel, betaTime, useBetaEnrollment, useBetaFills, useBetaPaper, type BetaRun } from "./beta-paper";

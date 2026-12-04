@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { isSupabaseConfigured } from "../../utils/supabase/config";
 import { isSignedIn } from "../../utils/supabase/session";
+import { workspaceHome } from "../../utils/trading-profile";
 import { Brand } from "../brand";
 import styles from "./auth.module.css";
 
@@ -13,7 +14,7 @@ export async function AuthPanel({ title, description, children, accountPrompt }:
   children: ReactNode;
   accountPrompt: ReactNode;
 }) {
-  if (await isSignedIn()) redirect("/feed");
+  if (await isSignedIn()) redirect(workspaceHome());
 
   return (
     <main className={styles.page}>

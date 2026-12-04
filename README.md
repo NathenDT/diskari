@@ -11,7 +11,7 @@ pnpm install
 pnpm dev:web
 ```
 
-Open [http://localhost:3000](http://localhost:3000). For the AI assistant, copy `apps/web/.env.example` to `apps/web/.env.local` and set `OPENAI_API_KEY`. The server defaults to `gpt-6-luna`. Set `OPENAI_MODEL` to use another OpenAI Responses model that supports Structured Outputs and low reasoning effort. Restart Next.js after changing the environment. For Kalshi quotes and historical replay in bot chat, configure the server’s read-only `KALSHI_ACCESS_KEY_ID` and `KALSHI_PRIVATE_KEY`. Manual rules and CSV replay use no API keys.
+Open [http://localhost:3000](http://localhost:3000). For the AI assistant, copy `apps/web/.env.example` to `apps/web/.env.local` and set `OPENAI_API_KEY`. The server defaults to `gpt-6-luna`. Set `OPENAI_MODEL` to use another OpenAI Responses model that supports Structured Outputs and low reasoning effort. Restart Next.js after changing the environment. For Kalshi historical replay and market previews, configure the server’s read-only `KALSHI_ACCESS_KEY_ID` and `KALSHI_PRIVATE_KEY`. Paper trading and target selection use public data. The Expo app uses `EXPO_PUBLIC_API_URL` to look up paper-trading markets. Manual rules and CSV replay use no API keys.
 
 For account access, set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in `apps/web/.env.local`. Open `/sign-up` and confirm the email address in the same browser. For a deployed app, set `AUTH_SITE_URL` to its public origin and add that origin’s `/auth/callback` to Supabase Auth’s redirect URLs. Configure [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp) in Supabase for sign-ups outside the project team.
 
@@ -38,7 +38,24 @@ Restart Expo after changing the environment. The Next.js dev command binds to al
 
 Bots, drafts, and saved revisions sync to your Supabase account. Recent replay summaries are stored on the device, and imported quotes last for the current session. The gallery uses fictional creators and synthetic data. Account sharing and live order execution are outside this prototype.
 
-Bots marked live paper-run on the synthetic markets in one worker process. Copy `apps/worker/.env.example` to `apps/worker/.env`, set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, and apply the deployments migration. Then run `pnpm dev:worker`. The worker listens on port 8080 and advances one quote per second. Railway starts that same build with `node apps/worker/dist/index.js`.
+On web or mobile, save a strategy with a Kalshi market or series and choose **Deploy for paper trading**. The worker polls public Kalshi quotes, paper-trades the saved revision, and logs market movement in percentage points and bot return as a percentage of its starting balance. For strategies that can buy either side, the displayed market price follows YES throughout the contract. An exact-market deployment completes at settlement. Series deployments carry the simulated balance to the next open contract. Stopping preserves that run’s activity, and deploying again starts a new virtual balance.
+
+Apply the Supabase migrations, then copy `apps/worker/.env.example` to `apps/worker/.env` and set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Run `pnpm dev:worker` locally. The worker advances each eligible run about every 10 seconds by default and serves health information on port 8080. Railway starts the same build with `node apps/worker/dist/index.js`. The worker needs no Kalshi credentials.
+
+## Synthetic paper-trading beta
+
+Use a separate Supabase project, Next.js deployment, Expo build, and Railway worker for the beta. Apply the repository migrations to that project, then set its profile once in the Supabase SQL editor:
+
+```sql
+update diskari_private.trading_config set profile = 'beta' where singleton;
+```
+
+- Point both apps and the worker at that project. Set `DISKARI_TRADING_PROFILE=beta` for Next.js and the worker. Set `EXPO_PUBLIC_DISKARI_TRADING_PROFILE=beta` when building Expo, and point `EXPO_PUBLIC_API_URL` to the beta Next.js deployment.
+- Set the beta web origin in `AUTH_SITE_URL`. Allow the beta web and Expo auth callbacks in Supabase, including `diskari-beta://auth/callback` for installed apps. The beta builds use separate iOS and Android app IDs.
+- Set `OPENAI_API_KEY` on the Next.js server and `SUPABASE_SERVICE_ROLE_KEY` on the worker. Leave the Kalshi environment variables unset in beta. Use the existing Railway build and start commands and check that `/health` reports the beta profile and a recent successful poll before inviting testers.
+- Give testers time for a fresh quarter-hour round. Ask them to describe, apply, and save a strategy, run it, then explain a fill using the matched rule and observed value. After settlement, have them reopen the app and find their final balance and history. Note where they needed help. The **Buy YES and hold** example gives a simple path to a fill.
+
+Run `supabase test db` against a local Supabase project to verify the paper beta database rules.
 
 ## Checks
 

@@ -124,7 +124,9 @@ function RulesGroup({ field, group, model }: { field: RuleField; group: DraftGro
   </fieldset>;
 }
 
-export function RuleEditor({ model, onSave, intent = "save" }: { model: WorkspaceModel; onSave: () => void; intent?: "create" | "save" }) {
+export function RuleEditor({ model, onSave, intent = "save", beta = false }: {
+  model: WorkspaceModel; onSave: () => void; intent?: "create" | "save"; beta?: boolean;
+}) {
   if (!model.subject) return null;
   const { draft, source } = model.subject;
   const error = (field: keyof typeof draft) => model.validation.success ? undefined : model.validation.error.issues.find((issue) => issue.path[0] === field)?.message;
@@ -161,7 +163,7 @@ export function RuleEditor({ model, onSave, intent = "save" }: { model: Workspac
       </label>)}
     </div>
     <div className="editor-footer">
-      <span><Clock3 size={15} /> {intent === "create" ? "Create the bot to save version 1." : model.latest ? `Latest revision · Version ${model.latest.number}` : "Save a revision to use it in Replay"}</span>
+      <span><Clock3 size={15} /> {intent === "create" ? "Create the bot to save version 1." : model.latest ? `Latest revision · Version ${model.latest.number}` : beta ? "Save a revision to run it in a paper round" : "Save a revision to use it in Replay"}</span>
       <button className="secondary-button" disabled={!model.ready || !model.dirty || !model.validation.success} onClick={onSave}>
         {intent === "create" ? <><Plus size={16} /> Create bot</> : <><Save size={16} /> Save revision</>}
       </button>

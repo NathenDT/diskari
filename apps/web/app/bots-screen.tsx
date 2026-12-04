@@ -6,6 +6,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BotChat } from "./bot-chat";
+import { BotHosting } from "./bot-hosting";
+import { PaperDeployment } from "./paper-deployment";
+import { BetaEnrollment } from "./paper-beta";
 import { useDiskariWorkspace } from "./diskari";
 
 function botName(name: string) {
@@ -31,7 +34,7 @@ function DeleteBot({ id, name, redirect }: { id: string; name: string; redirect?
 }
 
 export function BotList() {
-  const { model } = useDiskariWorkspace();
+  const { model, hosting, beta } = useDiskariWorkspace();
   if (!model.ready) return null;
   const bots = model.state.bots;
   return <section className="panel bot-index" aria-labelledby="bot-index-title">
@@ -49,6 +52,7 @@ export function BotList() {
             {bot.draft.description.trim() && <p>{bot.draft.description}</p>}
             <span className="bot-index-meta">
               <span className={`side-tag ${bot.draft.side}`}><span aria-hidden="true" /> {sideLabel(bot.draft.side)}</span>
+              {!beta && <BotHosting status={hosting.status(bot.id)} />}
               <span className={`revision-tag ${latest ? "" : "unsaved"}`}>{latest ? `Version ${latest.number}` : "Draft"}</span>
               {bot.source && <span className="bot-index-source"><GitFork size={14} /> Forked from {bot.source.name} by @{bot.source.creator}</span>}
             </span>
@@ -67,7 +71,7 @@ export function BotCreate() {
 }
 
 export function BotDetail({ id }: { id: string }) {
-  const { model } = useDiskariWorkspace();
+  const { model, hosting, beta, betaPaper } = useDiskariWorkspace();
   const saved = model.state.bots.find((item) => item.id === id);
   useEffect(() => {
     if (model.ready && saved) model.select(saved.id);
@@ -79,5 +83,7 @@ export function BotDetail({ id }: { id: string }) {
     <Link className="secondary-button" href="/bots">Back to bots</Link>
   </section>;
   if (model.bot?.id !== id) return null;
-  return <BotChat key={saved.id} intent="save" toolbar={<DeleteBot id={saved.id} name={botName(saved.draft.name)} redirect />} />;
+  return <BotChat key={saved.id} intent="save" hosting={!beta && <BotHosting status={hosting.status(id)} />}
+    paper={beta ? <BetaEnrollment model={model} betaPaper={betaPaper} /> : <PaperDeployment model={model} onDeploymentChange={hosting.refresh} />}
+    toolbar={<DeleteBot id={saved.id} name={botName(saved.draft.name)} redirect />} />;
 }

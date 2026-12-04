@@ -34,4 +34,4 @@ See `README.md`, `apps/web/.env.example`, `apps/worker/.env.example`, and `apps/
 - Define strategy rules and validation in `@diskari/core`. When changing the strategy schema, check the web and mobile editors, saved revisions, and the proposal endpoint, which uses the shared schemas.
 - Keep replay deterministic for identical inputs. For replay or quote-import changes, run `pnpm --filter @diskari/core test`.
 - Preserve account-scoped Supabase access and the revision checks in `save_bot_workspace` when changing persistence. Bots, drafts, and saved revisions sync to the account. Replay summaries stay on the device, and imported quotes last for the current session.
-- Paper sessions for live bots run in `apps/worker` on the synthetic markets. The worker claims deployments with the service-role key. Live order execution stays out of scope. Local and Railway use the same start command.
+- Paper sessions for deployed bots run in `apps/worker` using public Kalshi quotes. The worker claims deployments with the service-role key. Live order execution stays out of scope. Local and Railway use the same start command.

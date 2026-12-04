@@ -1,4 +1,4 @@
-import { useRouter } from "expo-router";
+import { Redirect, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import {
@@ -13,6 +13,11 @@ import { WorkspaceSync } from "../../src/workspace-sync";
 import { Button, Choice, Field, InlineMessage, Icon, Label, colors, fonts, layout, Page, SideTag } from "../../src/ui";
 
 export default function Feed() {
+  const { beta } = useMobileWorkspace();
+  return beta ? <Redirect href="/replay" /> : <CommunityFeed />;
+}
+
+function CommunityFeed() {
   const { model } = useMobileWorkspace();
   const { session } = useSession();
   const router = useRouter();

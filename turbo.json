@@ -1,11 +1,11 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
   "tasks": {
-    "dev": { "cache": false, "persistent": true, "passThroughEnv": ["OPENAI_API_KEY", "OPENAI_MODEL", "EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY"] },
-    "dev:worker": { "cache": false, "persistent": true, "passThroughEnv": ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "WORKER_ID", "PORT", "PAPER_TICK_MS", "POLL_INTERVAL_MS", "LEASE_SECONDS"] },
+    "dev": { "cache": false, "persistent": true, "passThroughEnv": ["DISKARI_TRADING_PROFILE", "EXPO_PUBLIC_DISKARI_TRADING_PROFILE", "OPENAI_API_KEY", "OPENAI_MODEL", "EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY"] },
+    "dev:worker": { "cache": false, "persistent": true, "passThroughEnv": ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "WORKER_ID", "PORT", "PAPER_TICK_MS", "POLL_INTERVAL_MS", "LEASE_SECONDS", "DISKARI_TRADING_PROFILE"] },
     "build": { "dependsOn": ["^typecheck"], "outputs": [".next/**", "!.next/cache/**", "dist/**"] },
-    "@diskari/web#build": { "dependsOn": ["^typecheck"], "env": ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"], "inputs": ["$TURBO_DEFAULT$", ".env*"], "outputs": [".next/**", "!.next/cache/**"] },
-    "@diskari/mobile#build": { "dependsOn": ["^typecheck"], "env": ["EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY"], "inputs": ["$TURBO_DEFAULT$", ".env*"], "outputs": ["dist/**"] },
+    "@diskari/web#build": { "dependsOn": ["^typecheck"], "env": ["DISKARI_TRADING_PROFILE", "NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"], "inputs": ["$TURBO_DEFAULT$", ".env*"], "outputs": [".next/**", "!.next/cache/**"] },
+    "@diskari/mobile#build": { "dependsOn": ["^typecheck"], "env": ["EXPO_PUBLIC_DISKARI_TRADING_PROFILE", "EXPO_PUBLIC_API_URL", "EXPO_PUBLIC_SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY"], "inputs": ["$TURBO_DEFAULT$", ".env*"], "outputs": ["dist/**"] },
     "typecheck": { "dependsOn": ["^typecheck"], "outputs": [] },
     "test": { "dependsOn": ["^typecheck"], "outputs": [] }
   }

@@ -6,6 +6,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { dollarUnits, formatMoney, sideLabel, type EquityPoint, type StrategySpec } from "@diskari/core";
+import type { PaperReturnChartData } from "@diskari/workspace";
 
 export const colors = {
   bg: "#151716", sidebar: "#111312", panel: "#1c1f1d", inset: "#161917", raised: "#262a27",
@@ -147,6 +148,42 @@ export function Metric({ name, value, tint }: { name: string; value: string; tin
   return <View style={styles.metric}><Label muted>{name}</Label><Text style={[styles.metricNumber, tint ? { color: tint } : undefined]}>{value}</Text></View>;
 }
 
+function ChartSegment({ x1, y1, x2, y2 }: { x1: number; y1: number; x2: number; y2: number }) {
+  const length = Math.hypot(x2 - x1, y2 - y1);
+  return <View style={[styles.chartLine, {
+    left: (x1 + x2 - length) / 2, top: (y1 + y2) / 2, width: length + 1,
+    transform: [{ rotate: `${Math.atan2(y2 - y1, x2 - x1)}rad` }],
+  }]} />;
+}
+
+export function NativePaperReturnChart({ chart }: { chart: PaperReturnChartData }) {
+  const [width, setWidth] = useState(0);
+  const height = 124;
+  const x = (percent: number) => 4 + percent / 100 * (width - 8);
+  const y = (percent: number) => 6 + percent / 100 * (height - 12);
+  const last = chart.points[chart.points.length - 1];
+  return <View style={styles.returnChart}>
+    <View style={layout.between}>
+      <Text accessibilityRole="header" style={layout.sectionTitle}>Return over time</Text>
+      <Text style={styles.metricNumber}>{chart.latest}</Text>
+    </View>
+    <View accessible accessibilityRole="image" accessibilityLabel={`Paper return over time, latest ${chart.latest}`} style={styles.returnChart}>
+      <View style={styles.returnPlotRow}>
+        <View style={[styles.chart, layout.flex, { height }]} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+          {[0, 50, 100].map((tick) => <View key={tick} style={[styles.chartGrid, { top: y(tick) }, tick === 50 && styles.chartZero]} />)}
+          {width > 10 && chart.points.slice(1).map(([right, bottom], index) => {
+            const [left, top] = chart.points[index];
+            return <ChartSegment key={index} x1={x(left)} y1={y(top)} x2={x(right)} y2={y(bottom)} />;
+          })}
+          {width > 10 && <View style={[styles.chartEnd, { left: x(last[0]) - 3, top: y(last[1]) - 3 }]} />}
+        </View>
+        <View style={styles.returnAxis}>{chart.ticks.map((tick) => <Text key={tick} style={styles.chartTick}>{tick}</Text>)}</View>
+      </View>
+      <View style={layout.between}>{chart.times.map((time, index) => <Text key={index} style={styles.chartTick}>{time}</Text>)}</View>
+    </View>
+  </View>;
+}
+
 export function NativeChart({ points }: { points: EquityPoint[] }) {
   const [width, setWidth] = useState(0);
   const height = 108;
@@ -168,15 +205,7 @@ export function NativeChart({ points }: { points: EquityPoint[] }) {
     {[0.18, 0.44, 0.7, 0.94].map((grid) => <View key={grid} style={[styles.chartGrid, { top: height * grid }]} />)}
     {width > 10 && sampled.slice(1).map((point, index) => {
       const previous = sampled[index];
-      const x1 = x(previous.time);
-      const x2 = x(point.time);
-      const y1 = y(previous.equity);
-      const y2 = y(point.equity);
-      const length = Math.hypot(x2 - x1, y2 - y1);
-      return <View key={point.time} style={[styles.chartLine, {
-        left: (x1 + x2 - length) / 2, top: (y1 + y2) / 2, width: length + 1,
-        transform: [{ rotate: `${Math.atan2(y2 - y1, x2 - x1)}rad` }],
-      }]} />;
+      return <ChartSegment key={point.time} x1={x(previous.time)} y1={y(previous.equity)} x2={x(point.time)} y2={y(point.equity)} />;
     })}
   </View>;
 }
@@ -237,4 +266,10 @@ const styles = StyleSheet.create({
   chart: { height: 108, backgroundColor: colors.inset, borderRadius: 8, overflow: "hidden" },
   chartGrid: { position: "absolute", left: 4, right: 4, borderTopWidth: 1, borderColor: colors.line },
   chartLine: { position: "absolute", height: 2, borderRadius: 1, backgroundColor: colors.accent },
+  chartZero: { borderColor: colors.dim, borderStyle: "dashed" },
+  chartEnd: { position: "absolute", width: 6, height: 6, borderRadius: 3, backgroundColor: colors.accent },
+  returnChart: { gap: 6 },
+  returnPlotRow: { flexDirection: "row", gap: 8 },
+  returnAxis: { alignItems: "flex-end", justifyContent: "space-between" },
+  chartTick: { color: colors.muted, fontFamily: fonts.body, fontSize: 11, fontVariant: ["tabular-nums"] },
 });

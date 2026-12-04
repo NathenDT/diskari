@@ -2,6 +2,7 @@ import { Redirect, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { SessionLoading, useSession } from "../../src/session";
 import { supabase } from "../../src/supabase";
+import { mobileHome } from "../../src/trading-profile";
 
 export default function AuthCallback() {
   const { code } = useLocalSearchParams<{ code?: string }>();
@@ -25,7 +26,7 @@ export default function AuthCallback() {
   }, [code, loading, session]);
 
   if (loading) return <SessionLoading />;
-  if (session) return <Redirect href="/feed" />;
+  if (session) return <Redirect href={mobileHome()} />;
   if (!supabase || typeof code !== "string" || !code || code === failedCode) {
     return <Redirect href="/sign-in?confirmation=failed" />;
   }

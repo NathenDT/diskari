@@ -1,6 +1,6 @@
 "use client";
 
-import { kalshiTarget, promptExamples, sameKalshiTarget, type KalshiTarget, type StrategySpec } from "@diskari/core";
+import { betaMarketLabel, betaPromptExample, kalshiTarget, promptExamples, sameKalshiTarget, type KalshiTarget, type StrategySpec } from "@diskari/core";
 import { localId, type ChatMessage } from "@diskari/workspace";
 import { ArrowLeft, ArrowRight, ArrowUp, Check, Play, SlidersHorizontal, X } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -41,15 +41,15 @@ function Composer({
   </form>;
 }
 
-export function BotChat({ intent, toolbar }: { intent: "create" | "save"; toolbar?: ReactNode }) {
+export function BotChat({ intent, toolbar, paper, hosting }: { intent: "create" | "save"; toolbar?: ReactNode; paper?: ReactNode; hosting?: ReactNode }) {
   const router = useRouter();
-  const { model, createBot, save, chatReplays, chatSession } = useDiskariWorkspace();
+  const { model, createBot, save, chatReplays, chatSession, beta } = useDiskariWorkspace();
   const { subject, target } = model;
   const botId = subject?.id;
   const onSave = intent === "create" ? createBot : save;
   const onReplay = intent === "create" ? createBot : () => { if (save()) router.push("/replay"); };
   const heading = intent === "create" ? "What should this bot do?" : "How should this strategy change?";
-  const placeholder = intent === "create"
+  const placeholder = beta ? "Describe when to buy and sell in the synthetic market." : intent === "create"
     ? "Describe when to buy and which Kalshi market to use."
     : "Ask for a rule change or choose a Kalshi market.";
   const messages: ChatMessage[] = subject?.messages ?? [];
@@ -144,9 +144,9 @@ export function BotChat({ intent, toolbar }: { intent: "create" | "save"; toolba
     if (!applied) return;
     chatSession.clearTurn(botId);
     model.setChat((current) => current.map((message) => message.id === id && message.role === "assistant" && message.kind === "proposal"
-      ? { ...message, status: "applied", replay: !!applied.target }
+      ? { ...message, status: "applied", replay: !beta && !!applied.target }
       : message));
-    if (applied.target) void chatReplays.run(applied.botId, id, { target: applied.target, strategy: applied.strategy });
+    if (!beta && applied.target) void chatReplays.run(applied.botId, id, { target: applied.target, strategy: applied.strategy });
   }
 
   function dismiss(id: string) {
@@ -161,12 +161,15 @@ export function BotChat({ intent, toolbar }: { intent: "create" | "save"; toolba
       <div className="bot-chat-toolbar">
         {started ? <h1 className="bot-chat-name">{subject?.draft.name.trim() || "Untitled strategy"}</h1>
           : <p className="bot-chat-name">{intent === "create" ? "New bot" : subject?.draft.name.trim() || "Untitled strategy"}</p>}
-        <button type="button" className="secondary-button" disabled={!canRun || (targetPicker && !target)}
-          aria-expanded={target ? undefined : targetPicker} onClick={runCurrent}><Play size={16} aria-hidden="true" /> Run replay</button>
+        {hosting}
+        {!beta && <button type="button" className="secondary-button" disabled={!canRun || (targetPicker && !target)}
+          aria-expanded={target ? undefined : targetPicker} onClick={runCurrent}><Play size={16} aria-hidden="true" /> Run replay</button>}
         {toolbar}
         <button ref={strategyTrigger} type="button" className="secondary-button bot-chat-strategy" aria-expanded={strategyOpen}
           aria-controls="bot-strategy" onClick={() => setStrategyOpen(true)}><SlidersHorizontal size={16} aria-hidden="true" /> Strategy</button>
       </div>
+      {paper}
+      {beta && intent === "create" && <p className="bot-chat-target text-muted">Paper trading · {betaMarketLabel}</p>}
       {target?.kind === "series" && <KalshiMarket key={target.ticker} series={target.ticker} compact />}
       {target?.kind === "market" && <p className="bot-chat-target text-muted">{target.title} · {target.ticker}</p>}
       {model.feedback && <div className="bot-chat-feedback">
@@ -217,19 +220,19 @@ export function BotChat({ intent, toolbar }: { intent: "create" | "save"; toolba
               </form>}
             </div>;
           }
-          const replay = botId && (message.kind === "replay" || message.replay) && <BotReplay
+          const replay = !beta && botId && (message.kind === "replay" || message.replay) && <BotReplay
             state={chatReplays.result(botId, message.id)}
             retry={(input) => { void chatReplays.run(botId, message.id, input); }} />;
-          if (message.kind === "replay") return <div className="bot-chat-message assistant" key={message.id}>{replay}</div>;
+          if (message.kind === "replay") return beta ? null : <div className="bot-chat-message assistant" key={message.id}>{replay}</div>;
           const liveProposal = message.id === turn?.turnId && !!proposal;
           const targetChanged = !sameKalshiTarget(message.target, proposal?.baseTarget);
           const canApply = message.changes.length > 0 || targetChanged;
           return <div className="bot-chat-message assistant" key={message.id}>
             <p>{message.explanation}</p>
-            {message.target && <p className="bot-chat-target">
+            {!beta && message.target && <p className="bot-chat-target">
               <strong>{message.target.title}</strong>{message.target.title !== message.target.ticker && ` · ${message.target.ticker}`}
             </p>}
-            {message.kalshiIssue && <p className="text-muted">{message.kalshiIssue}</p>}
+            {!beta && message.kalshiIssue && <p className="text-muted">{message.kalshiIssue}</p>}
             {message.changes.length > 0 ? <dl className={`changes${message.full ? " full-strategy" : ""}`}>
               {message.changes.map((change) => <div key={change.label}>
                 <dt>{change.label}</dt>
@@ -256,7 +259,7 @@ export function BotChat({ intent, toolbar }: { intent: "create" | "save"; toolba
         <button type="button" className="primary-button" onClick={() => { save(); }}>Save revision</button>
       </div>}
       {!started && <div className="bot-chat-examples" aria-label="Strategy examples">
-        {(target ? promptExamples : [{
+        {(beta ? [betaPromptExample] : target ? promptExamples : [{
           label: "Bitcoin 15-minute favorites",
           description: "Buy the higher-priced side just before close.",
           text: "In Bitcoin 15-minute markets, buy five contracts on the higher side at a midpoint of 95¢ or more in the last 2.5 minutes. Hold to settlement.",
@@ -274,8 +277,8 @@ export function BotChat({ intent, toolbar }: { intent: "create" | "save"; toolba
           <ArrowLeft size={16} aria-hidden="true" /> Back to chat
         </button>
       </div>
-      <RuleEditor model={model} onSave={onSave} intent={intent} />
-      <StrategyPreview model={model} onReplay={onReplay} intent={intent} />
+      <RuleEditor model={model} onSave={onSave} intent={intent} beta={beta} />
+      {!beta && <StrategyPreview model={model} onReplay={onReplay} intent={intent} />}
     </aside>
   </div>;
 }

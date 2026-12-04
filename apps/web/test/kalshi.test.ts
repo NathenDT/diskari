@@ -2,9 +2,9 @@ import { newStrategy, type KalshiReplaySummary, type KalshiTarget, type Strategy
 import { constants, generateKeyPairSync, verify } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as replayPost } from "../app/api/kalshi/replay/route";
-import { GET as marketsGet } from "../app/api/kalshi/markets/route";
+import { GET as marketsGet, OPTIONS as marketsOptions } from "../app/api/kalshi/markets/route";
 import { DELETE, GET, POST } from "../app/api/kalshi/credentials/route";
-import { assertPrivateKey, decryptPrivateKey, encryptPrivateKey, signKalshiRequest } from "../utils/kalshi/crypto";
+import { assertPrivateKey, signKalshiRequest } from "../utils/kalshi/crypto";
 import { resolveTarget } from "../utils/kalshi/targets";
 import { bookPrices, listedMarkets } from "../utils/kalshi/market";
 
@@ -30,10 +30,6 @@ function memory() {
         maybeSingle() {
           return Promise.resolve({ data: users.get(String(filters.user_id)) ?? null, error: null });
         },
-        upsert(row: Row) {
-          users.set(String(row.user_id), row);
-          return Promise.resolve({ error: null });
-        },
         delete() {
           return { eq(_column: string, value: unknown) {
             users.delete(String(value));
@@ -57,15 +53,25 @@ function request(path: string, method = "GET", body?: unknown) {
 beforeEach(() => {
   mocks.account.mockResolvedValue({ id: userId, email: "tester@example.test" });
   mocks.service.mockReturnValue(memory());
-  vi.stubEnv("KALSHI_SECRETS_KEY", "test-secret");
+});
+
+it("blocks every exchange endpoint in the beta before calling the account or exchange services", async () => {
+  vi.stubEnv("DISKARI_TRADING_PROFILE", "beta");
+  vi.stubGlobal("fetch", vi.fn());
+  mocks.account.mockClear();
+  expect((await POST()).status).toBe(410);
+  expect((await GET()).status).toBe(410);
+  expect((await DELETE(request("/api/kalshi/credentials", "DELETE", {}))).status).toBe(410);
+  expect((await replayPost(request("/api/kalshi/replay", "POST", {}))).status).toBe(410);
+  expect((await marketsGet(request("/api/kalshi/markets?target=KXBTC15M"))).status).toBe(410);
+  expect(marketsOptions().status).toBe(410);
+  expect(mocks.account).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 describe("Kalshi key storage", () => {
-  it("encrypts a private key and signs with the key type", () => {
+  it("validates the app key and signs with the key type", () => {
     expect(() => assertPrivateKey("not a key")).toThrow(/PEM format/);
-    const stored = encryptPrivateKey(pem);
-    expect(stored).not.toContain("PRIVATE KEY");
-    expect(decryptPrivateKey(stored)).toBe(pem);
     const signature = signKalshiRequest(pem, "1000", "GET", "/trade-api/v2/markets");
     expect(verify(null, Buffer.from("1000GET/trade-api/v2/markets"), ed.publicKey, Buffer.from(signature, "base64"))).toBe(true);
     const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -76,30 +82,16 @@ describe("Kalshi key storage", () => {
     }, Buffer.from(rsaSignature, "base64"))).toBe(true);
   });
 
-  it("rejects unsigned, oversized, and invalid key uploads", async () => {
+  it("rejects new personal keys and keeps deletion available for existing accounts", async () => {
     mocks.account.mockResolvedValueOnce(null);
     expect((await GET()).status).toBe(401);
-    expect((await POST(request("/api/kalshi/credentials", "POST", {}))).status).toBe(400);
-    expect((await POST(request("/api/kalshi/credentials", "POST", { keyId, privateKey: "nope" }))).status).toBe(400);
-    expect((await POST(request("/api/kalshi/credentials", "POST", { scope: "global", keyId, privateKey: pem }))).status).toBe(400);
-    const oversized = request("/api/kalshi/credentials", "POST", { keyId, privateKey: pem });
-    oversized.headers.set("content-length", "20000");
-    expect((await POST(oversized)).status).toBe(413);
-    mocks.service.mockReturnValueOnce(null);
-    expect((await POST(request("/api/kalshi/credentials", "POST", { keyId, privateKey: pem }))).status).toBe(503);
-  });
-
-  it("stores a personal key without returning the private key", async () => {
+    expect((await POST()).status).toBe(410);
     const client = memory();
+    client.users.set(userId, { user_id: userId, key_id: keyId, private_key: "encrypted legacy key" });
     mocks.service.mockReturnValue(client);
-    const saved = await POST(request("/api/kalshi/credentials", "POST", { keyId, privateKey: pem }));
-    expect(saved.status).toBe(200);
-    const text = await saved.text();
-    expect(text).not.toContain("PRIVATE KEY");
-    expect(JSON.parse(text).user).toEqual({ configured: true, keyId });
-    expect(client.users.get(userId)?.private_key).not.toBe(pem);
+    expect((await (await GET()).json()).user).toEqual({ configured: true });
     const cleared = await DELETE(request("/api/kalshi/credentials", "DELETE", {}));
-    expect((await cleared.json()).user).toEqual({ configured: false, keyId: null });
+    expect((await cleared.json()).user).toEqual({ configured: false });
     expect(client.users.has(userId)).toBe(false);
   });
 });
@@ -136,6 +128,30 @@ describe("Kalshi market route", () => {
       const body = kalshi(url);
       return Response.json(body, { status: Object.keys(body).length ? 200 : 404 });
     }));
+  });
+
+  it("lets the signed-in Expo app look up a public target across origins", async () => {
+    const preflight = marketsOptions();
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(preflight.headers.get("Access-Control-Allow-Headers")).toBe("Authorization");
+    const input = request("/api/kalshi/markets?target=kxbtc15m");
+    input.headers.set("Authorization", "Bearer diskari-session");
+    const publicRequest = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
+      series: { ticker: "KXBTC15M", title: "Bitcoin 15-minute" },
+    }));
+    vi.stubGlobal("fetch", publicRequest);
+    const response = await marketsGet(input);
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(await response.json()).toMatchObject({ target: { kind: "series", ticker: "KXBTC15M" } });
+    expect(mocks.account).toHaveBeenCalledWith("diskari-session");
+    expect(new Headers(publicRequest.mock.calls[0][1]?.headers).has("KALSHI-ACCESS-KEY")).toBe(false);
+
+    mocks.account.mockResolvedValueOnce(null);
+    const rejected = await marketsGet(input);
+    expect(rejected.status).toBe(401);
+    expect(rejected.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(publicRequest).toHaveBeenCalledTimes(1);
   });
 
   it("loads any series and reads history from that market's series", async () => {

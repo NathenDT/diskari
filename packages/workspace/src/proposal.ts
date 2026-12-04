@@ -3,8 +3,8 @@ import { botKalshiTarget, sameDocument, type Bot } from "./persistence";
 
 export type ProposalState = { botId: string; base: StrategyDraft; baseTarget?: KalshiTarget; result: Proposal };
 
-export async function requestBotProposal(url: string, bot: Bot, { prompt, feedback, kalshi = false, nameChat = false, chat = false }: {
-  prompt: string; feedback?: string; kalshi?: boolean; nameChat?: boolean; chat?: boolean;
+export async function requestBotProposal(url: string, bot: Bot, { prompt, feedback, kalshi = false, nameChat = false, chat = false, beta = false, accessToken }: {
+  prompt: string; feedback?: string; kalshi?: boolean; nameChat?: boolean; chat?: boolean; beta?: boolean; accessToken?: string;
 }, signal: AbortSignal): Promise<ProposalState> {
   const base = bot.draft;
   const parsed = parseDraft(base);
@@ -19,7 +19,11 @@ export async function requestBotProposal(url: string, bot: Bot, { prompt, feedba
   const starting = !bot.revisions.length && !baseTarget && !applied && sameDocument(comparisonDraft, toDraft(newStrategy));
   const response = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(beta ? { "X-Diskari-Trading-Profile": "beta" } : {}),
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+    },
     body: JSON.stringify({
       prompt,
       currentStrategy: starting ? null : parsed.data,

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tradingProfile } from "@diskari/core";
 
 export function loadEnvFile() {
   const path = join(dirname(fileURLToPath(import.meta.url)), "../.env");
@@ -40,11 +41,12 @@ function positiveInteger(name: string, fallback: number) {
 
 export function readConfig() {
   return {
+    profile: tradingProfile(process.env.DISKARI_TRADING_PROFILE),
     supabaseUrl: required("SUPABASE_URL"),
     serviceRoleKey: required("SUPABASE_SERVICE_ROLE_KEY"),
     workerId: process.env.WORKER_ID?.trim() || "local",
     port: positiveInteger("PORT", 8080),
-    paperTickMs: positiveInteger("PAPER_TICK_MS", 1000),
+    paperTickMs: Math.max(1000, positiveInteger("PAPER_TICK_MS", 10_000)),
     pollIntervalMs: positiveInteger("POLL_INTERVAL_MS", 5000),
     leaseSeconds: positiveInteger("LEASE_SECONDS", 30),
   };

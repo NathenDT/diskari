@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { SessionLoading, useSession } from "./session";
 import { nativeConfirmationUrl, supabase } from "./supabase";
+import { mobileTradingProfile } from "./trading-profile";
 import { Button, Field, Heading, InlineMessage, Label, layout, Page } from "./ui";
 
 function authErrorMessage(error: AuthError, signingUp: boolean) {
@@ -62,7 +63,7 @@ export function AuthScreen({ mode, confirmationFailed = false }: { mode: "sign-u
   return <Page brand standalone>
     <View style={[layout.panel, styles.panel]}>
       <Heading title={signingUp ? "Create an account" : "Sign in"}
-        subtitle={signingUp ? "Save your strategies and share them with the Diskari community" : "Open your saved bots and strategy revisions"} />
+        subtitle={signingUp && mobileTradingProfile() === "public" ? "Save your strategies and share them with the Diskari community" : "Open your saved bots and strategy revisions"} />
       {confirmationFailed && <InlineMessage error>The confirmation link couldn’t sign you in. If your email is confirmed, sign in with your password.</InlineMessage>}
       {!supabase ? <InlineMessage error>Account access is unavailable. Supabase isn’t configured.</InlineMessage> : confirmation ? (
         <InlineMessage>Check your email. Open the confirmation link on this device to finish creating your account.</InlineMessage>

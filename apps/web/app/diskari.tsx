@@ -7,13 +7,15 @@ import Link from "next/link";
 import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { CommunityExample, Market } from "@diskari/core";
-import { createSupabaseWorkspaceStore, useBotChatSession, useWorkspace } from "@diskari/workspace";
+import { createSupabaseWorkspaceStore, useBetaPaper, useBotChatSession, useBotHosting, useWorkspace } from "@diskari/workspace";
 import { createClient } from "../utils/supabase/client";
 import { Brand } from "./brand";
+import { BotHosting } from "./bot-hosting";
 import { useChatReplays } from "./bot-replay";
 import { ReplayScreen } from "./replay-screen";
 import { Discover } from "./discover";
 import { KalshiKeys } from "./kalshi-keys";
+import { PaperBetaScreen } from "./paper-beta";
 import { SignOutButton } from "./sign-out-button";
 
 const strategyProposalUrl = "/api/strategy-proposals";
@@ -35,6 +37,14 @@ const pages = {
 type Page = keyof typeof pages;
 const desktopPages = ["feed", "bots", "replay"] as const;
 const mobilePages = [...desktopPages, "settings"] as const;
+const betaPages = {
+  ...pages,
+  bots: { ...pages.bots, text: "Open a strategy to edit its rules or enter a paper round" },
+  replay: { ...pages.replay, nav: "Paper trading", title: "Paper trading", text: "Run one strategy each round with simulated cash" },
+  settings: { ...pages.settings, text: "Manage your account" },
+};
+const betaDesktopPages = ["replay", "bots"] as const;
+const betaMobilePages = [...betaDesktopPages, "settings"] as const;
 
 function accountName(email: string) {
   const name = email.split("@")[0]?.trim();
@@ -43,6 +53,10 @@ function accountName(email: string) {
 
 const WorkspaceContext = createContext<{
   model: ReturnType<typeof useWorkspace>;
+  hosting: ReturnType<typeof useBotHosting>;
+  beta: boolean;
+  betaClient: ReturnType<typeof createClient> | null;
+  betaPaper: ReturnType<typeof useBetaPaper>;
   imports: Market[];
   chatReplays: ReturnType<typeof useChatReplays>;
   chatSession: ReturnType<typeof useBotChatSession>;
@@ -108,10 +122,26 @@ function AccountMenu({ email, disabled, current }: { email: string; disabled: bo
   </div>;
 }
 
-export function Diskari({ accountId, email, children }: { accountId: string; email: string; children: ReactNode }) {
+export function Diskari({ accountId, email, beta = false, children }: { accountId: string; email: string; beta?: boolean; children: ReactNode }) {
   const store = useMemo(() => createSupabaseWorkspaceStore(createClient, accountId), [accountId]);
+  const hosting = useBotHosting(createClient, accountId, !beta);
+  const betaClient = useMemo(() => beta ? createClient() : null, [beta]);
+  const betaPaper = useBetaPaper(betaClient);
+  const refreshPaper = betaPaper.refreshNow;
+  useEffect(() => {
+    if (!beta) return;
+    function resume() {
+      if (document.visibilityState === "visible") refreshPaper();
+    }
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("online", refreshPaper);
+    return () => {
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("online", refreshPaper);
+    };
+  }, [beta, refreshPaper]);
   const pathname = usePathname();
-  const model = useWorkspace(store, replayStorage, accountId, strategyProposalUrl, pathname === "/bots/new");
+  const model = useWorkspace(store, replayStorage, accountId, strategyProposalUrl, pathname === "/bots/new", beta);
   const chatReplays = useChatReplays(accountId);
   const router = useRouter();
   const segment = useSelectedLayoutSegment();
@@ -124,11 +154,12 @@ export function Diskari({ accountId, email, children }: { accountId: string; ema
   const chatSession = useBotChatSession(model, strategyProposalUrl, (id) => {
     setStatus({ page: "bots", message: "New bot created." });
     router.replace(`/bots/${id}`);
-  }, true);
-  const current = pages[page];
+  }, { kalshi: !beta, beta });
+  const pageLabels = beta ? betaPages : pages;
+  const current = pageLabels[page];
 
   function navigationLink(key: Page) {
-    const item = pages[key];
+    const item = pageLabels[key];
     const Icon = item.icon;
     return <Link key={key} href={`/${key}`} className={`nav-link ${key === page ? "active" : ""}`}
       aria-current={key === page ? (pathname === `/${key}` ? "page" : "location") : undefined}
@@ -158,9 +189,9 @@ export function Diskari({ accountId, email, children }: { accountId: string; ema
   return <div className="app-shell">
     <a className="skip-link" href="#main">Skip to content</a>
     <aside className="sidebar">
-      <Brand href="/feed" onNavigate={() => setStatus(null)} />
+      <Brand href={beta ? "/replay" : "/feed"} onNavigate={() => setStatus(null)} />
       <nav className="desktop-nav" aria-label="Workspace">
-        {desktopPages.map(navigationLink)}
+        {(beta ? betaDesktopPages : desktopPages).map(navigationLink)}
       </nav>
       <div className="sidebar-bots">
         <div className="sidebar-bots-heading"><h2>Saved bots</h2>
@@ -169,8 +200,12 @@ export function Diskari({ accountId, email, children }: { accountId: string; ema
         </div>
         {model.ready && model.state.bots.length === 0 && <p className="sidebar-empty">No bots yet</p>}
         <ul>{model.ready && model.state.bots.map((bot) => <li key={bot.id}><Link className={`bot-link ${pathname === `/bots/${bot.id}` ? "selected" : ""}`}
-          href={`/bots/${bot.id}`} aria-current={pathname === `/bots/${bot.id}` ? "page" : undefined} onNavigate={() => setStatus(null)}>
-          <SlidersHorizontal size={16} aria-hidden="true" /><span>{bot.draft.name.trim() || "Untitled strategy"}</span></Link></li>)}</ul>
+          href={`/bots/${bot.id}`} aria-labelledby={`sidebar-bot-name-${bot.id}`} aria-describedby={beta ? undefined : `sidebar-bot-hosting-${bot.id}`}
+          aria-current={pathname === `/bots/${bot.id}` ? "page" : undefined} onNavigate={() => setStatus(null)}>
+          <SlidersHorizontal size={16} aria-hidden="true" />
+          <span id={`sidebar-bot-name-${bot.id}`} className="sidebar-bot-name">{bot.draft.name.trim() || "Untitled strategy"}</span>
+          {!beta && <BotHosting id={`sidebar-bot-hosting-${bot.id}`} status={hosting.status(bot.id)} />}
+        </Link></li>)}</ul>
       </div>
       <AccountMenu email={email} disabled={model.syncStatus === "saving"} current={page === "settings"} />
     </aside>
@@ -185,7 +220,7 @@ export function Diskari({ accountId, email, children }: { accountId: string; ema
             ? <button className="secondary-button" onClick={model.reloadWorkspace}>Discard unsynced edits and reload</button>
             : <button className="secondary-button" onClick={model.retrySync}>{model.ready ? "Retry sync" : "Retry loading"}</button>}
         </div> : (page === "bots" || !model.ready) && <p className="workspace-sync" role="status">{syncLabels[model.syncStatus]}</p>}
-        <WorkspaceContext.Provider value={{ model, imports, chatReplays, chatSession, fork, save, createBot, accountId, email,
+        <WorkspaceContext.Provider value={{ model, hosting, beta, betaClient, betaPaper, imports, chatReplays, chatSession, fork, save, createBot, accountId, email,
           addImport: (market) => setImports((currentImports) => [
             ...currentImports.filter((item) => item.id !== market.id), market,
           ]),
@@ -195,14 +230,14 @@ export function Diskari({ accountId, email, children }: { accountId: string; ema
       </main>
     </div>
     <nav className="mobile-nav" aria-label="Workspace">
-      {mobilePages.map(navigationLink)}
+      {(beta ? betaMobilePages : mobilePages).map(navigationLink)}
     </nav>
   </div>;
 }
 
 export function WorkspaceScreen({ page }: { page: Exclude<Page, "bots"> }) {
   const router = useRouter();
-  const { model, imports, fork, addImport, accountId, email } = useDiskariWorkspace();
+  const { model, imports, fork, addImport, accountId, email, beta, betaPaper, betaClient } = useDiskariWorkspace();
 
   if (page === "settings") return <div className="settings-stack">
     <section className="panel account-panel account-summary">
@@ -212,8 +247,9 @@ export function WorkspaceScreen({ page }: { page: Exclude<Page, "bots"> }) {
       </div>
       <SignOutButton className="secondary-button" disabled={model.syncStatus === "saving"} />
     </section>
-    <KalshiKeys />
+    {!beta && <KalshiKeys />}
   </div>;
+  if (beta) return <PaperBetaScreen paper={betaPaper} client={betaClient} />;
   if (page === "feed") return <Discover onFork={fork} ready={model.ready} bots={model.state.bots} accountId={accountId} email={email} />;
   if (!model.ready) return null;
   if (!model.bot) return <section className="panel missing-bot">

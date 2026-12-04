@@ -1,151 +1,170 @@
 import {
-  defaultReplay, paperTimes, priceUnits, runReplay, strategySpec,
-  type Market, type StrategySpec,
+  advancePaperTrading, centUnits, defaultReplay, dollarUnits, KalshiHttpError, kalshiTarget, minuteMs,
+  paperEquity, priceUnits, settlePaperTrading, sideQuote, startPaperTrading, strategySpec,
+  type ContractSide, type PaperTradeState, type Quote, type StrategySpec, type Trade,
 } from "@diskari/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { QuoteSource } from "./quotes";
+import type { LiveMarket, QuoteSource } from "./quotes";
 
-type DeploymentRecord = {
-  user_id: string;
-  bot_id: string;
-  revision_number: number;
+const startingCash = priceUnits(defaultReplay.cash);
+const fee = priceUnits(defaultReplay.fee);
+
+type PriceSample = Quote & { totalVolume: number | null };
+
+type RunState = {
+  trade: PaperTradeState;
+  quotes: PriceSample[];
+  marketPercent: number | null;
+  settledClose: number | null;
+};
+
+export type PaperRunClaim = {
+  run_id: string;
   strategy: unknown;
-  market_id: string;
-  status: string;
+  target: unknown;
+  sequence: number;
+  market_ticker: string | null;
+  state: RunState | null;
 };
 
-type SessionRecord = {
-  user_id: string;
-  bot_id: string;
-  revision_number: number;
-  market_id: string;
-  quote_index: number;
-  status: "running" | "complete";
-  net_pnl: number | string;
-  realized_pnl: number | string;
-  drawdown: number | string;
-  fills: number;
-  open_position: { contracts: number; mark: number; unrealizedPnl: number } | null;
-  cash: number | string;
-  fee: number | string;
-  updated_at?: string;
+type PaperActivity = {
+  time: string;
+  marketSide: ContractSide;
+  marketPercent: number;
+  movePoints: number | null;
+  returnPercent: number;
+  trade: Trade | null;
 };
 
-type Runner = {
-  deployment: DeploymentRecord;
-  market: Market;
-  strategy: StrategySpec;
-  times: number[];
-  session: SessionRecord | null;
+type Step = {
+  status: "waiting" | "running" | "paused" | "settling" | "complete";
+  ticker: string | null;
+  state: RunState;
+  activity: PaperActivity | null;
+  retryAfter?: number;
 };
 
-let runners: Runner[] = [];
-let live = 0;
-
-export function liveCount() {
-  return live;
+function record(state: RunState, time: number, marketSide: ContractSide, marketPercent: number, trade: Trade | null): PaperActivity {
+  const movePoints = state.marketPercent === null ? null : marketPercent - state.marketPercent;
+  state.marketPercent = marketPercent;
+  return {
+    time: new Date(time).toISOString(),
+    marketSide,
+    marketPercent,
+    movePoints,
+    returnPercent: (paperEquity(state.trade) - startingCash) / startingCash * 100,
+    trade,
+  };
 }
 
-export function clearRunners() {
-  runners = [];
-  live = 0;
+function addQuote(state: RunState, market: LiveMarket, quote: NonNullable<LiveMarket["quote"]>, time: number, strategy: StrategySpec) {
+  const sample = { ...quote, time, volume: 0, totalVolume: market.volume };
+  state.quotes.push(sample);
+  const oldest = time - 5 * minuteMs;
+  while (state.quotes.length > 1 && state.quotes[1].time <= oldest) state.quotes.shift();
+  const baseline = state.quotes[0].time <= oldest ? state.quotes[0] : undefined;
+  const baseVolume = baseline?.totalVolume;
+  const trailingVolume = baseVolume != null && market.volume != null && market.volume >= baseVolume
+    ? market.volume - baseVolume : undefined;
+  return advancePaperTrading(state.trade, strategy, sample, market.closeTime, fee, baseline, trailingVolume);
 }
 
-function key(userId: string, botId: string) {
-  return `${userId}:${botId}`;
+export async function stepRun(claim: PaperRunClaim, source: QuoteSource, clock: () => number = Date.now): Promise<Step> {
+  const strategy = strategySpec.parse(claim.strategy);
+  const target = kalshiTarget.parse(claim.target);
+  const state = claim.state ?? { trade: startPaperTrading(startingCash), quotes: [], marketPercent: null, settledClose: null };
+  const marketSide = strategy.side === "higher" ? "yes" : strategy.side;
+  const ticker = claim.market_ticker;
+  const nextContract = target.kind === "series" && (!ticker || state.settledClose !== null);
+  const unavailable = (status: "waiting" | "paused" | "settling", retryAfter?: number): Step => {
+    state.trade.pending = null;
+    state.quotes = [];
+    return { status, ticker, state, activity: null, retryAfter };
+  };
+
+  let market: LiveMarket | null;
+  try {
+    market = nextContract
+      ? (await source.series(target.ticker, clock())).find((entry) => entry.closeTime > (state.settledClose ?? 0)) ?? null
+      : await source.market(ticker ?? target.ticker);
+  } catch (error) {
+    if (error instanceof KalshiHttpError && error.status === 429) return unavailable("paused", error.retryAfterMs);
+    return unavailable("paused");
+  }
+  if (!market) return unavailable(nextContract ? "waiting" : "paused");
+  const now = clock();
+
+  if (ticker !== market.ticker) {
+    state.quotes = [];
+    state.marketPercent = null;
+    state.settledClose = null;
+  }
+  if (market.settlement) {
+    const trade = settlePaperTrading(state.trade, market.settlement.outcome, market.settlement.time);
+    const price = market.settlement.outcome === marketSide ? dollarUnits : 0;
+    const activity = record(state, now, marketSide, price / centUnits, trade);
+    state.settledClose = market.closeTime;
+    state.quotes = [];
+    return { status: target.kind === "series" ? "waiting" : "complete", ticker: market.ticker, state, activity };
+  }
+
+  if (now >= market.closeTime) return { ...unavailable("settling"), ticker: market.ticker };
+  if (now < market.openTime) return { ...unavailable("waiting"), ticker: market.ticker };
+  if (!market.active || !market.quote) return { ...unavailable("paused"), ticker: market.ticker };
+  const trade = addQuote(state, market, market.quote, now, strategy);
+  const { bid, ask } = sideQuote({ ...market.quote, time: now, volume: 0 }, marketSide);
+  return {
+    status: "running", ticker: market.ticker, state,
+    activity: record(state, now, marketSide, (bid + ask) / 2 / centUnits, trade),
+  };
 }
 
-function whole(value: number | string, label: string) {
-  const parsed = typeof value === "number" ? value : Number(value);
-  if (!Number.isSafeInteger(parsed)) throw new Error(`${label} is invalid.`);
-  return parsed;
+function cacheQuotes(source: QuoteSource): QuoteSource {
+  const markets = new Map<string, ReturnType<QuoteSource["market"]>>();
+  const series = new Map<string, ReturnType<QuoteSource["series"]>>();
+  return {
+    market(ticker) {
+      if (!markets.has(ticker)) markets.set(ticker, source.market(ticker));
+      return markets.get(ticker)!;
+    },
+    series(ticker, now) {
+      if (!series.has(ticker)) series.set(ticker, source.series(ticker, now));
+      return series.get(ticker)!;
+    },
+  };
 }
 
-export async function refresh(supabase: SupabaseClient, source: QuoteSource, workerId: string, leaseSeconds: number) {
-  const { data, error } = await supabase.rpc("claim_live_deployments", {
-    p_worker_id: workerId,
-    p_lease_seconds: leaseSeconds,
+export async function runPaperBatch(supabase: SupabaseClient, source: QuoteSource, config: {
+  workerId: string;
+  leaseSeconds: number;
+  paperTickMs: number;
+}) {
+  const { data, error } = await supabase.rpc("claim_paper_runs", {
+    p_worker_id: config.workerId, p_lease_seconds: config.leaseSeconds, p_limit: 12,
   });
   if (error) throw error;
-  const claimed = (data ?? []) as DeploymentRecord[];
-  live = claimed.length;
-  if (!claimed.length) {
-    runners = [];
-    return;
+  const runs = (data ?? []) as PaperRunClaim[];
+  const quotes = cacheQuotes(source);
+  for (let offset = 0; offset < runs.length; offset += 4) {
+    await Promise.all(runs.slice(offset, offset + 4).map(async (claim) => {
+      try {
+        const step = await stepRun(claim, quotes);
+        const { error: commitError } = await supabase.rpc("record_paper_step", {
+          p_worker_id: config.workerId, p_run_id: claim.run_id, p_sequence: claim.sequence,
+          p_delay_ms: Math.max(config.paperTickMs, step.retryAfter ?? 0), p_status: step.status,
+          p_market_ticker: step.ticker, p_state: step.state, p_activity: step.activity,
+        });
+        if (commitError) throw commitError;
+      } catch (error) {
+        const message = error && typeof error === "object" && "message" in error ? error.message : "Unknown error";
+        console.error(`Paper run ${claim.run_id}: ${message}`);
+      }
+    }));
   }
-
-  const userIds = [...new Set(claimed.map((deployment) => deployment.user_id))];
-  const { data: sessionRows, error: sessionError } = await supabase
-    .from("paper_sessions")
-    .select("*")
-    .in("user_id", userIds);
-  if (sessionError) throw sessionError;
-  const sessions = new Map<string, SessionRecord>();
-  for (const row of (sessionRows ?? []) as SessionRecord[]) sessions.set(key(row.user_id, row.bot_id), row);
-
-  const next: Runner[] = [];
-  for (const deployment of claimed) {
-    const parsed = strategySpec.safeParse(deployment.strategy);
-    const market = source.load(deployment.market_id);
-    if (!parsed.success || !market?.quotes.length) {
-      console.error(`Skipping ${deployment.user_id}/${deployment.bot_id}: strategy or market is not runnable.`);
-      continue;
-    }
-    const session = sessions.get(key(deployment.user_id, deployment.bot_id)) ?? null;
-    const aligned = session
-      && session.revision_number === deployment.revision_number
-      && session.market_id === deployment.market_id
-      ? session
-      : null;
-    next.push({ deployment, market, strategy: parsed.data, times: paperTimes(market), session: aligned });
-  }
-  runners = next;
-}
-
-export async function advance(supabase: SupabaseClient) {
-  for (const runner of runners) {
-    if (runner.session?.status === "complete") continue;
-    const index = runner.session?.quote_index ?? 0;
-    if (index >= runner.times.length) continue;
-    try {
-      const cash = runner.session ? whole(runner.session.cash, "Cash") : priceUnits(defaultReplay.cash);
-      const fee = runner.session ? whole(runner.session.fee, "Fee") : priceUnits(defaultReplay.fee);
-      const result = runReplay(runner.strategy, runner.market, {
-        from: runner.market.quotes[0].time,
-        to: runner.times[index],
-        cash,
-        fee,
-      });
-      const quoteIndex = index + 1;
-      const row: SessionRecord = {
-        user_id: runner.deployment.user_id,
-        bot_id: runner.deployment.bot_id,
-        revision_number: runner.deployment.revision_number,
-        market_id: runner.deployment.market_id,
-        quote_index: quoteIndex,
-        status: quoteIndex >= runner.times.length ? "complete" : "running",
-        net_pnl: result.netPnl,
-        realized_pnl: result.realizedPnl,
-        drawdown: result.drawdown,
-        fills: result.fillCount,
-        open_position: result.openPosition,
-        cash,
-        fee,
-        updated_at: new Date().toISOString(),
-      };
-      const { error } = await supabase.from("paper_sessions").upsert(row, { onConflict: "user_id,bot_id" });
-      if (error) throw error;
-      runner.session = row;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Paper tick failed.";
-      console.error(`Paper tick failed for ${runner.deployment.user_id}/${runner.deployment.bot_id}: ${message}`);
-    }
-  }
+  return runs.length;
 }
 
 export async function release(supabase: SupabaseClient, workerId: string) {
   const { error } = await supabase.rpc("release_worker_leases", { p_worker_id: workerId });
   if (error) throw error;
-  runners = [];
-  live = 0;
 }

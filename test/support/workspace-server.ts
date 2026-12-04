@@ -1,4 +1,5 @@
-import { starterStrategy, toDraft } from "../../packages/core/src";
+import { betaRoundMs, betaStartingCash, starterStrategy, toDraft } from "../../packages/core/src";
+import type { BetaFill, BetaRun } from "../../packages/workspace/src/beta-paper";
 import { btc15mBot, type BotWorkspace } from "../../packages/workspace/src/persistence";
 
 export const accountId = "00000000-0000-4000-8000-000000000001";
@@ -16,9 +17,19 @@ export function savedWorkspace(compare = false): BotWorkspace {
   }, btc15mBot] };
 }
 
-export function workspaceServer(workspace: BotWorkspace = savedWorkspace()) {
+export function workspaceServer(workspace: BotWorkspace = savedWorkspace(), paperActivityCount = 1, beta = false) {
   let revision = 1;
   const writes: BotWorkspace[] = [];
+  const paperActions: { action: string; botId: string }[] = [];
+  const betaPaper = {
+    time: 2_000_001 * betaRoundMs + 60_000,
+    runs: [] as BetaRun[],
+    fills: new Map<string, BetaFill[]>(),
+  };
+  const paperRuns: {
+    id: string; bot_id: string; revision_number: number; target: unknown; status: string;
+    market_ticker: string; sequence: number; started_at: string;
+  }[] = [];
   const posts = [{
     id: otherPost, user_id: otherUser, author_name: "fellow.reader",
     body: "Try a smaller position in the final hour.", market_id: marketId,
@@ -37,6 +48,24 @@ export function workspaceServer(workspace: BotWorkspace = savedWorkspace()) {
     const path = url.pathname;
     const body = init?.body ? JSON.parse(String(init.body)) : {};
     const deletedId = url.searchParams.get("id")?.slice(3);
+    if (path.endsWith("/rpc/trading_profile")) return Response.json(beta ? "beta" : "public");
+    if (beta && path.endsWith("/rpc/beta_paper_clock")) return Response.json(betaPaper.time);
+    if (beta && path.endsWith("/beta_paper_runs")) {
+      const before = Number(url.searchParams.get("round")?.slice(3) ?? Infinity);
+      const limit = Number(url.searchParams.get("limit") ?? 21);
+      return Response.json(betaPaper.runs.filter((run) => run.round < before).slice(0, limit));
+    }
+    if (beta && path.endsWith("/beta_paper_fills")) {
+      return Response.json(betaPaper.fills.get(url.searchParams.get("run_id")?.slice(3) ?? "") ?? []);
+    }
+    if (beta && path.endsWith("/rpc/start_beta_paper_run")) {
+      const revision = workspace.bots.find((bot) => bot.id === body.p_bot_id)?.revisions.at(-1);
+      if (!revision || revision.number !== body.p_revision_number) return Response.json({ message: "Save first" }, { status: 400 });
+      const run = { id: nextId(), bot_id: body.p_bot_id, revision_number: revision.number,
+        strategy: revision.strategy, round: body.p_round, cash: betaStartingCash, outcome: null };
+      betaPaper.runs.unshift(run);
+      return Response.json(run.id);
+    }
     if (path.endsWith("/bot_workspaces") && method === "GET") {
       if (fail.read) return Response.json({ message: "Read unavailable" }, { status: 500 });
       return Response.json([{ workspace, revision }]);
@@ -46,6 +75,43 @@ export function workspaceServer(workspace: BotWorkspace = savedWorkspace()) {
       workspace = body.workspace_data;
       writes.push(workspace);
       return Response.json(++revision);
+    }
+    if (path.endsWith("/bot_deployments")) {
+      const limit = Number(url.searchParams.get("limit") ?? 500);
+      const after = url.searchParams.get("bot_id")?.slice(3) ?? "";
+      const activeIds = new Set(paperRuns.filter((run) => run.status !== "stopped" && run.status !== "complete").map((run) => run.bot_id));
+      return Response.json([...activeIds].sort().filter((botId) => botId > after).slice(0, limit).map((bot_id) => ({ bot_id })));
+    }
+    if (path.endsWith("/paper_runs")) {
+      return Response.json(paperRuns.filter((run) => run.bot_id === url.searchParams.get("bot_id")?.slice(3)));
+    }
+    if (path.endsWith("/paper_activity")) {
+      const before = Number(url.searchParams.get("sequence")?.slice(3) ?? paperActivityCount + 1);
+      const limit = Number(url.searchParams.get("limit") ?? paperActivityCount);
+      const activity = Array.from({ length: paperActivityCount }, (_, index) => ({
+        sequence: paperActivityCount - index, observed_at: new Date(Date.parse(createdAt) - index * 10_000).toISOString(),
+        market_ticker: "KXBTC15M-CURRENT", market_side: "yes",
+        market_percent: 62.5, move_points: 2, return_percent: 0.25 - index * 0.05,
+        trade: index === 0 ? { type: "entry", side: "yes", contracts: 2 } : null,
+      }));
+      return Response.json(activity.filter((entry) => entry.sequence < before).slice(0, limit));
+    }
+    if (path.endsWith("/rpc/deploy_paper_bot")) {
+      const bot = workspace.bots.find((item) => item.id === body.p_bot_id);
+      const revision = bot?.revisions.at(-1);
+      if (!revision || revision.number !== body.p_revision_number) return Response.json({ message: "Save first" }, { status: 400 });
+      paperActions.push({ action: "deploy", botId: body.p_bot_id });
+      const run = { id: nextId(), bot_id: body.p_bot_id, revision_number: revision.number,
+        target: revision.kalshiTarget ?? { ticker: "KXBTC15M" }, status: "running",
+        market_ticker: "KXBTC15M-CURRENT", sequence: 1, started_at: createdAt };
+      paperRuns.unshift(run);
+      return Response.json(run.id);
+    }
+    if (path.endsWith("/rpc/stop_paper_bot")) {
+      paperActions.push({ action: "stop", botId: body.p_bot_id });
+      const run = paperRuns.find((item) => item.id === body.p_run_id);
+      if (run) run.status = "stopped";
+      return new Response(null, { status: 204 });
     }
     if (path.endsWith("/feed_posts")) {
       if (method === "GET") {
@@ -83,5 +149,5 @@ export function workspaceServer(workspace: BotWorkspace = savedWorkspace()) {
     throw new Error("Unexpected Supabase request: " + method + " " + path);
   };
 
-  return { fetch, writes, fail };
+  return { fetch, writes, fail, paperActions, betaPaper };
 }
