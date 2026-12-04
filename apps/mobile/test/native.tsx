@@ -13,6 +13,11 @@ export const native = {
   pick: vi.fn(), readFile: vi.fn(), writeFile: vi.fn(), deleteFile: vi.fn(),
   sharingAvailable: vi.fn(), share: vi.fn(), readStorage: vi.fn(), writeStorage: vi.fn(),
   redirect: vi.fn(),
+  voiceGranted: true,
+  voiceUri: "",
+  prepareRecording: vi.fn(),
+  startRecording: vi.fn(),
+  stopRecording: vi.fn(async () => {}),
 };
 
 vi.mock("react-native", async (importOriginal) => {
@@ -67,6 +72,17 @@ vi.mock("expo-linking", () => ({ createURL: (path: string) => "https://diskari.t
 vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
 vi.mock("../src/fonts", () => ({ useDiskariFonts: () => [true, null] }));
 vi.mock("expo-document-picker", () => ({ getDocumentAsync: native.pick }));
+vi.mock("expo-audio", () => ({
+  requestRecordingPermissionsAsync: async () => ({ granted: native.voiceGranted, status: native.voiceGranted ? "granted" : "denied" }),
+  setAudioModeAsync: async () => {},
+  useAudioRecorder: () => ({
+    get uri() { return native.voiceUri; },
+    prepareToRecordAsync: (...args: unknown[]) => native.prepareRecording(...args),
+    record: (...args: unknown[]) => native.startRecording(...args),
+    stop: () => native.stopRecording(),
+  }),
+  RecordingPresets: { HIGH_QUALITY: { extension: ".m4a" } },
+}));
 vi.mock("expo-file-system", () => ({
   Paths: { cache: { uri: "file:///cache/" } },
   File: class {
@@ -95,6 +111,8 @@ export function resetNative() {
   native.routeBody = null;
   native.client = null;
   native.appState = "active";
+  native.voiceGranted = true;
+  native.voiceUri = "";
   native.readStorage.mockResolvedValue(null);
   native.writeStorage.mockResolvedValue(undefined);
   native.onAppStateChange.mockReturnValue({ remove: native.removeAppStateListener });

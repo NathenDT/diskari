@@ -6,20 +6,39 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useMobileWorkspace } from "./context";
 import { RuleEditor, StrategyPreview } from "./strategy-editor";
 import { Button, colors, fonts, Icon, IconButton, InlineMessage, Label, layout, Page } from "./ui";
+import { appendTranscript, useVoiceInput } from "./voice-input";
 import { WorkspaceSync } from "./workspace-sync";
 
 function Composer({ label, placeholder, value, waiting, compact, onChange, onSend }: {
   label: string; placeholder?: string; value: string; waiting: boolean; compact?: boolean;
   onChange: (value: string) => void; onSend: () => void;
 }) {
+  const latest = useRef(value);
+  latest.current = value;
   const [focused, setFocused] = useState(false);
-  return <View style={[styles.composer, focused && styles.composerFocused]}>
-    <TextInput accessibilityLabel={label} multiline maxLength={2000} value={value} editable={!waiting}
-      placeholder={placeholder} placeholderTextColor={colors.dim} onChangeText={onChange}
-      onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-      style={[styles.composerInput, compact && styles.compactInput]} />
-    <IconButton label={label === "Your answer" ? "Send answer" : "Send"} icon="arrow-up" primary
-      disabled={waiting || !value.trim()} onPress={onSend} />
+  const voice = useVoiceInput((transcript) => onChange(appendTranscript(latest.current, transcript)), waiting);
+  const micLabel = voice.listening ? "Stop voice input" : voice.transcribing ? "Transcribing voice input" : voice.requesting ? "Waiting for microphone" : "Start voice input";
+  return <View style={styles.composerBlock}>
+    <View style={[styles.composer, focused && styles.composerFocused]}>
+      {voice.listening ? <View style={styles.wave}>
+        <IconButton label="Cancel voice input" icon="close" onPress={voice.cancel} />
+        <View style={styles.waveBars} accessibilityRole="image" accessibilityLabel="Listening">
+          {voice.levels.map((level, index) => <View key={index} style={[styles.waveBar, { height: Math.max(2, Math.round(level * 22)) }]} />)}
+        </View>
+      </View> : <TextInput accessibilityLabel={label} multiline maxLength={2000} value={value} editable={!waiting}
+        placeholder={placeholder} placeholderTextColor={colors.dim} onChangeText={onChange}
+        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+        style={[styles.composerInput, compact && styles.compactInput]} />}
+      <View style={styles.composerActions}>
+        {voice.supported && <IconButton label={micLabel} icon={voice.listening ? "stop" : "mic"}
+          disabled={waiting || voice.transcribing || voice.requesting} onPress={() => void voice.toggle()} />}
+        <IconButton label={label === "Your answer" ? "Send answer" : "Send"} icon="arrow-up" primary
+          disabled={waiting || !value.trim()} onPress={onSend} />
+      </View>
+    </View>
+    {voice.requesting && <Label muted>Waiting for the microphone…</Label>}
+    {voice.transcribing && <Label muted>Transcribing…</Label>}
+    {!!voice.error && <InlineMessage error>{voice.error}</InlineMessage>}
   </View>;
 }
 
@@ -185,7 +204,12 @@ const styles = StyleSheet.create({
   name: { color: colors.ink, fontFamily: fonts.heading, fontSize: 20, lineHeight: 25 },
   heading: { color: colors.ink, fontFamily: fonts.heading, fontSize: 28, lineHeight: 32, marginTop: 8 },
   thread: { paddingBottom: 8, gap: 16 },
+  composerBlock: { gap: 8 },
   composer: { flexDirection: "row", alignItems: "flex-end", gap: 8, padding: 8, borderWidth: 1, borderColor: colors.line, borderRadius: 12, backgroundColor: colors.inset },
+  composerActions: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
+  wave: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8 },
+  waveBars: { flex: 1, minWidth: 0, height: 28, flexDirection: "row", alignItems: "center", justifyContent: "space-between", overflow: "hidden" },
+  waveBar: { width: 3, borderRadius: 999, backgroundColor: colors.muted },
   composerFocused: { borderColor: colors.accent },
   composerInput: { flex: 1, minWidth: 0, minHeight: 72, maxHeight: 144, padding: 8, fontFamily: fonts.body, fontSize: 16, lineHeight: 24, textAlignVertical: "top", color: colors.ink },
   compactInput: { minHeight: 44 },
