@@ -672,6 +672,15 @@ input::file-selector-button { background: var(--raised); color: var(--ink); bord
 }
 .bot-chat.has-thread .bot-chat-form textarea { min-height: 48px; }
 .bot-chat-form textarea:focus, .prompt-box textarea:focus { outline: none; }
+.bot-chat-form:has(.bot-chat-wave), .bot-chat-answer:has(.bot-chat-wave) { align-items: center; }
+.bot-chat-wave { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 48px; }
+.bot-chat-wave-bars { display: flex; flex: 1; align-items: center; justify-content: space-between; height: 28px; min-width: 0; overflow: hidden; }
+.bot-chat-wave-bars span { width: 3px; flex: 0 0 3px; border-radius: 999px; background: var(--muted); }
+.bot-chat-actions { display: flex; align-items: flex-end; gap: 8px; }
+.bot-chat-mic { width: 40px; min-height: 40px; }
+.bot-chat-mic[aria-pressed="true"] { color: var(--negative); border-color: var(--negative); }
+.bot-chat-voice { grid-column: 1 / -1; margin: 0; color: var(--dim); font-size: 13px; }
+.bot-chat-voice.error { color: var(--negative); }
 .bot-chat-send { width: 40px; min-height: 40px; padding: 0; }
 .bot-chat-message { max-width: min(100%, 640px); }
 .bot-chat-message.user {

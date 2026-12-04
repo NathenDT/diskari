@@ -4,7 +4,7 @@ import { betaRoundMs, betaStartingCash, csvTemplate, promptExamples, starterStra
 import { createClient } from "@supabase/supabase-js";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentProps, ReactNode } from "react";
+import { StrictMode, type ComponentProps, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { accountId, savedWorkspace, starterId, workspaceServer } from "../../../test/support/workspace-server";
 import BotDetailPage, { metadata as botMetadata } from "../app/(workspace)/bots/[id]/page";
@@ -50,9 +50,10 @@ function connect(server: ReturnType<typeof workspaceServer>) {
   }));
 }
 
-async function openPage(path: string, page: ReactNode) {
+async function openPage(path: string, page: ReactNode, strict = false) {
   router.pathname = path;
-  return render(await WorkspaceLayout({ children: page }));
+  const layout = await WorkspaceLayout({ children: page });
+  return render(strict ? <StrictMode>{layout}</StrictMode> : layout);
 }
 
 async function followNewChat(view: Awaited<ReturnType<typeof openPage>>) {
@@ -697,4 +698,78 @@ it("deploys a saved revision, pages paper activity, and preserves it when stoppe
   expect(sidebar().getByRole("link", { name: bot.draft.name, description: "Not hosted" })).toBeTruthy();
   expect(within(history).getByText("KXBTC15M-CURRENT · Bought 2 YES")).toBeTruthy();
   expect(server.paperActions).toEqual([{ action: "deploy", botId: bot.id }, { action: "stop", botId: bot.id }]);
+});
+
+function installRecorder() {
+  class FakeRecorder {
+    state = "inactive";
+    mimeType: string;
+    ondataavailable: ((event: BlobEvent) => void) | null = null;
+    onstop: (() => void) | null = null;
+    static isTypeSupported(type: string) { return type.startsWith("audio/webm"); }
+    constructor(_stream: MediaStream, options?: MediaRecorderOptions) {
+      this.mimeType = options?.mimeType?.split(";")[0] ?? "audio/webm";
+    }
+    start() { this.state = "recording"; }
+    stop() {
+      this.state = "inactive";
+      this.ondataavailable?.({ data: new Blob(["voice"], { type: this.mimeType }) } as BlobEvent);
+      this.onstop?.();
+    }
+  }
+  vi.stubGlobal("MediaRecorder", FakeRecorder);
+  const getUserMedia = vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] }));
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+  return getUserMedia;
+}
+
+it("puts a spoken strategy in the chat box without sending it", async () => {
+  installRecorder();
+  connect(workspaceServer());
+  const request = vi.fn(async (path: string, options?: RequestInit) => {
+    if (path === "/api/strategy-transcriptions") {
+      expect((options?.body as FormData).get("audio")).toBeInstanceOf(File);
+      return Response.json({ text: "Buy the higher side near the close." });
+    }
+    if (path === "/api/strategy-proposals") return Response.json({
+      type: "clarification", question: "Which price?", options: [],
+    });
+    return new Response("missing", { status: 404 });
+  });
+  vi.stubGlobal("fetch", request);
+  await openPage("/bots/new", await NewBotPage(), true);
+  await screen.findByRole("heading", { name: "What should this bot do?" });
+  change("Describe your strategy", "Hold");
+  click("Start voice input");
+  expect(await screen.findByRole("img", { name: "Listening" })).toBeTruthy();
+  click("Stop voice input");
+  await waitFor(() => expect(field("Describe your strategy")).toHaveProperty("value", "Hold Buy the higher side near the close."));
+  expect(request).toHaveBeenCalledOnce();
+  expect(request.mock.calls[0][0]).toBe("/api/strategy-transcriptions");
+  click("Send");
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(String(request.mock.calls[1][1]?.body)).prompt).toContain("Hold Buy the higher side near the close.");
+});
+
+it("leaves the strategy draft unchanged when voice input fails", async () => {
+  const getUserMedia = installRecorder();
+  connect(workspaceServer());
+  const request = vi.fn(async () => Response.json({
+    error: "Diskari could not transcribe that recording. You can type the strategy instead.",
+  }, { status: 502 }));
+  vi.stubGlobal("fetch", request);
+  await openPage("/bots/new", await NewBotPage(), true);
+  await screen.findByRole("heading", { name: "What should this bot do?" });
+  change("Describe your strategy", "Hold");
+  getUserMedia.mockRejectedValueOnce(new DOMException("denied", "NotAllowedError"));
+  click("Start voice input");
+  expect((await screen.findByRole("alert")).textContent).toContain("Allow microphone access to speak a strategy.");
+  expect(field("Describe your strategy")).toHaveProperty("value", "Hold");
+  expect(request).not.toHaveBeenCalled();
+  click("Start voice input");
+  expect(await screen.findByRole("img", { name: "Listening" })).toBeTruthy();
+  click("Stop voice input");
+  expect((await screen.findByRole("alert")).textContent).toContain("could not transcribe that recording");
+  expect(field("Describe your strategy")).toHaveProperty("value", "Hold");
+  expect(screen.queryByText("Drafting the strategy…")).toBeNull();
 });

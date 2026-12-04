@@ -309,6 +309,71 @@ it("creates a bot from its first chat turn and applies a proposal after clarific
   await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.revisions[0]?.strategy.name).toBe("Mobile proposal"));
 });
 
+it("puts a spoken strategy in the chat box without sending it", async () => {
+  const { client } = connect(session);
+  vi.spyOn(client.auth, "getSession").mockResolvedValue({ data: { session }, error: null });
+  native.stopRecording.mockImplementation(async () => { native.voiceUri = "file:///recording.m4a"; });
+  const request = vi.fn<typeof fetch>(async (input) => {
+    const path = String(input);
+    if (path === "file:///recording.m4a") {
+      return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "audio/mp4" } });
+    }
+    if (path === "https://proposal.test/api/strategy-transcriptions") {
+      return Response.json({ text: "Buy the higher side near the close." });
+    }
+    if (path === "https://proposal.test/api/strategy-proposals") {
+      return Response.json({ type: "clarification", question: "Which side?", options: ["YES", "NO"] });
+    }
+    return new Response("missing", { status: 404 });
+  });
+  vi.stubGlobal("fetch", request);
+  await workspace(<NewBot />, "/bots/new");
+  change("Describe your strategy", "Hold");
+  await click("Start voice input");
+  expect(await screen.findByRole("img", { name: "Listening" })).toBeTruthy();
+  expect(native.startRecording).toHaveBeenCalledWith({ forDuration: 60 });
+  vi.stubEnv("EXPO_PUBLIC_DISKARI_TRADING_PROFILE", "beta");
+  await click("Stop voice input");
+  await waitFor(() => expect(screen.getByLabelText("Describe your strategy")).toHaveProperty("value", "Hold Buy the higher side near the close."));
+  const transcription = request.mock.calls.find(([path]) => String(path) === "https://proposal.test/api/strategy-transcriptions");
+  expect(new Headers(transcription?.[1]?.headers).get("Authorization")).toBe("Bearer test-access-token");
+  expect(new Headers(transcription?.[1]?.headers).get("X-Diskari-Trading-Profile")).toBe("beta");
+  expect((transcription?.[1]?.body as FormData).get("audio")).toBeInstanceOf(File);
+  expect(request.mock.calls.some(([path]) => String(path) === "https://proposal.test/api/strategy-proposals")).toBe(false);
+  await click("Send");
+  await waitFor(() => expect(request.mock.calls.some(([path]) => String(path) === "https://proposal.test/api/strategy-proposals")).toBe(true));
+  const proposal = request.mock.calls.find(([path]) => String(path) === "https://proposal.test/api/strategy-proposals");
+  expect(JSON.parse(String(proposal?.[1]?.body)).prompt).toContain("Hold Buy the higher side near the close.");
+});
+
+it("leaves the strategy draft unchanged when voice input fails", async () => {
+  connect(session);
+  native.voiceGranted = false;
+  await workspace(<NewBot />, "/bots/new");
+  change("Describe your strategy", "Hold");
+  await click("Start voice input");
+  expect(await screen.findByText("Allow microphone access to speak a strategy.")).toBeTruthy();
+  expect(screen.getByLabelText("Describe your strategy")).toHaveProperty("value", "Hold");
+  expect(native.startRecording).not.toHaveBeenCalled();
+  native.voiceGranted = true;
+  native.stopRecording.mockImplementation(async () => { native.voiceUri = "file:///recording.m4a"; });
+  const request = vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input) === "file:///recording.m4a") {
+      return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "audio/mp4" } });
+    }
+    return Response.json({
+      error: "Diskari could not transcribe that recording. You can type the strategy instead.",
+    }, { status: 502 });
+  });
+  vi.stubGlobal("fetch", request);
+  await click("Start voice input");
+  expect(await screen.findByRole("img", { name: "Listening" })).toBeTruthy();
+  await click("Stop voice input");
+  expect(await screen.findByText(/could not transcribe that recording/)).toBeTruthy();
+  expect(screen.getByLabelText("Describe your strategy")).toHaveProperty("value", "Hold");
+  expect(screen.queryByText("Drafting the strategy…")).toBeNull();
+});
+
 it("imports native quote history, compares revisions, and saves device history", async () => {
   native.platform = "android";
   connect(session, workspaceServer(savedWorkspace(true)));

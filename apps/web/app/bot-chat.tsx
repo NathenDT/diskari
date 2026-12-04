@@ -2,28 +2,42 @@
 
 import { betaMarketLabel, betaPromptExample, kalshiTarget, promptExamples, sameKalshiTarget, type KalshiTarget, type StrategySpec } from "@diskari/core";
 import { localId, type ChatMessage } from "@diskari/workspace";
-import { ArrowLeft, ArrowRight, ArrowUp, Check, Play, SlidersHorizontal, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUp, Check, Mic, Play, SlidersHorizontal, Square, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RuleEditor, StrategyPreview } from "./builder";
 import { BotReplay } from "./bot-replay";
 import { useDiskariWorkspace } from "./diskari";
 import { KalshiMarket } from "./kalshi-market";
+import { appendTranscript, useVoiceInput } from "./voice-input";
 
 function Composer({
-  value, waiting, placeholder, onChange, onSend,
+  value, waiting, placeholder, label = "Describe your strategy", sendLabel = "Send", rows = 2, onChange, onSend,
 }: {
   value: string;
   waiting: boolean;
-  placeholder: string;
+  placeholder?: string;
+  label?: string;
+  sendLabel?: string;
+  rows?: number;
   onChange: (value: string) => void;
   onSend: (value: string) => void;
 }) {
-  return <form className="bot-chat-form" onSubmit={(event) => { event.preventDefault(); onSend(value); }}>
-    <textarea
-      aria-label="Describe your strategy"
+  const latest = useRef(value);
+  latest.current = value;
+  const voice = useVoiceInput((transcript) => onChange(appendTranscript(latest.current, transcript)), waiting);
+  const status = voice.error || (voice.transcribing ? "Transcribing…" : voice.requesting ? "Waiting for the microphone…" : "");
+  const micLabel = voice.listening ? "Stop voice input" : voice.transcribing ? "Transcribing voice input" : voice.requesting ? "Waiting for microphone" : "Start voice input";
+  return <form className={label === "Your answer" ? "bot-chat-answer" : "bot-chat-form"} onSubmit={(event) => { event.preventDefault(); onSend(value); }}>
+    {voice.listening ? <div className="bot-chat-wave">
+      <button className="icon-button bot-chat-mic" type="button" aria-label="Cancel voice input" onClick={voice.cancel}><X size={16} /></button>
+      <div className="bot-chat-wave-bars" role="img" aria-label="Listening">
+        {voice.levels.map((level, index) => <span key={index} style={{ height: `${Math.max(2, Math.round(level * 22))}px` }} />)}
+      </div>
+    </div> : <textarea
+      aria-label={label}
       maxLength={2000}
-      rows={2}
+      rows={rows}
       value={value}
       placeholder={placeholder}
       disabled={waiting}
@@ -34,10 +48,17 @@ function Composer({
           onSend(value);
         }
       }}
-    />
-    <button className="primary-button bot-chat-send" type="submit" aria-label="Send" disabled={waiting || !value.trim()}>
-      <ArrowUp size={16} />
-    </button>
+    />}
+    <div className="bot-chat-actions">
+      {voice.supported && <button className="icon-button bot-chat-mic" type="button" aria-pressed={voice.listening}
+        aria-label={micLabel} disabled={waiting || voice.transcribing || voice.requesting} onClick={() => void voice.toggle()}>
+        {voice.listening ? <Square size={14} /> : <Mic size={16} />}
+      </button>}
+      <button className="primary-button bot-chat-send" type="submit" aria-label={sendLabel} disabled={waiting || !value.trim()}>
+        <ArrowUp size={16} />
+      </button>
+    </div>
+    {status && <p className={`bot-chat-voice${voice.error ? " error" : ""}`} role={voice.error ? "alert" : "status"}>{status}</p>}
   </form>;
 }
 
@@ -206,19 +227,8 @@ export function BotChat({ intent, toolbar, paper, hosting }: { intent: "create" 
               {open && choices.length >= 2 && <div className="bot-chat-options">
                 {choices.map((option) => <button key={option} type="button" className="secondary-button" disabled={waiting} onClick={() => send(option)}>{option}</button>)}
               </div>}
-              {open && choices.length < 2 && <form className="bot-chat-answer" onSubmit={(event) => { event.preventDefault(); send(answer); }}>
-                <textarea aria-label="Your answer" rows={3} maxLength={2000} value={answer} disabled={waiting}
-                  onChange={(event) => setAnswer(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                      event.preventDefault();
-                      send(answer);
-                    }
-                  }} />
-                <button className="primary-button bot-chat-send" type="submit" aria-label="Send answer" disabled={waiting || !answer.trim()}>
-                  <ArrowUp size={16} />
-                </button>
-              </form>}
+              {open && choices.length < 2 && <Composer label="Your answer" sendLabel="Send answer" rows={3}
+                value={answer} waiting={waiting} onChange={setAnswer} onSend={send} />}
             </div>;
           }
           const replay = !beta && botId && (message.kind === "replay" || message.replay) && <BotReplay
