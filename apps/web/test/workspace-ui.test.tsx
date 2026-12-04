@@ -659,8 +659,13 @@ it("deploys a saved revision, pages paper activity, and preserves it when stoppe
   router.pathname = "/bots";
   view.rerender(await WorkspaceLayout({ children: await BotsPage() }));
   const index = within(screen.getByRole("region", { name: "2 strategies" }));
-  expect(index.getByRole("link", { name: new RegExp(`${bot.draft.name}.*Hosted`) })).toBeTruthy();
-  expect(index.getByRole("link", { name: /BTC.*Not hosted/i })).toBeTruthy();
+  expect(index.getByRole("link", { name: new RegExp(`${bot.draft.name}.*Deployed`) })).toBeTruthy();
+  expect(index.getByRole("link", { name: /BTC.*Not deployed/i })).toBeTruthy();
+  expect(index.getByRole("img", { name: "Simulated paper return +0.25%, version 1" })).toBeTruthy();
+  expect(within(index.getByRole("link", { name: /BTC.*Not deployed/i })).getByText("No returns yet")).toBeTruthy();
+  click(`Share ${bot.draft.name}`);
+  expect(screen.getByRole("link", { name: "Post to Feed" }).getAttribute("href")).toBe(`/feed?bot=${bot.id}`);
+  click("Close share");
 
   router.pathname = `/bots/${bot.id}`;
   view.rerender(await WorkspaceLayout({ children: detail }));
@@ -678,8 +683,16 @@ it("deploys a saved revision, pages paper activity, and preserves it when stoppe
   await waitFor(() => expect(pointCount()).toBe(24));
   log.open = true;
   expect(within(log).getAllByRole("listitem")).toHaveLength(24);
-  click("Stop paper trading");
-  expect(await screen.findByText("Stopped · Version 1 · KXBTC15M-CURRENT")).toBeTruthy();
+  click("Undeploy");
+  click("Cancel");
+  expect(server.paperActions).toEqual([{ action: "deploy", botId: bot.id }]);
+  click("Undeploy");
+  server.fail.stop = true;
+  click("Undeploy bot");
+  expect(await screen.findByText("Stop unavailable")).toBeTruthy();
+  server.fail.stop = false;
+  click("Undeploy bot");
+  expect(await screen.findByText("Not deployed · Version 1 · KXBTC15M-CURRENT")).toBeTruthy();
   expect(await chat().findByText("Not hosted")).toBeTruthy();
   expect(sidebar().getByRole("link", { name: bot.draft.name, description: "Not hosted" })).toBeTruthy();
   expect(within(history).getByText("KXBTC15M-CURRENT · Bought 2 YES")).toBeTruthy();

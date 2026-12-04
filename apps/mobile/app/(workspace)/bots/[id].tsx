@@ -1,6 +1,7 @@
 import { useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import { useEffect } from "react";
 import { BotChat } from "../../../src/bot-chat";
+import { BotShare } from "../../../src/bot-share";
 import { BotHosting } from "../../../src/bot-hosting";
 import { useMobileWorkspace } from "../../../src/context";
 import { DeleteBot } from "../../../src/delete-bot";
@@ -37,5 +38,5 @@ export default function BotDetail() {
   return <BotChat key={bot.id} onSave={() => model.save()} onReplay={replay}
     hosting={!beta && <BotHosting status={hosting.status(bot.id)} />}
     paper={active && (beta ? <BetaEnrollment /> : <PaperDeployment model={model} onDeploymentChange={hosting.refresh} />)}
-    toolbar={<DeleteBot id={bot.id} name={bot.draft.name.trim() || "Untitled strategy"} onDeleted={() => router.dismissTo("/bots")} />} />;
+    toolbar={<>{!beta && <BotShare bot={bot} />}<DeleteBot id={bot.id} name={bot.draft.name.trim() || "Untitled strategy"} onDeleted={() => router.dismissTo("/bots")} /></>} />;
 }

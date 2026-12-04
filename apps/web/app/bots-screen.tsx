@@ -1,11 +1,13 @@
 "use client";
 
-import { sideLabel } from "@diskari/core";
+import { botDeploymentLabel } from "@diskari/workspace";
 import { GitFork, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BotChat } from "./bot-chat";
+import { BotShare } from "./bot-share";
+import { PaperReturnMini } from "./chart";
 import { BotHosting } from "./bot-hosting";
 import { PaperDeployment } from "./paper-deployment";
 import { BetaEnrollment } from "./paper-beta";
@@ -42,21 +44,27 @@ export function BotList() {
       <h2 id="bot-index-title">{bots.length === 1 ? "1 strategy" : `${bots.length} strategies`}</h2>
       <Link className="primary-button" href="/bots/new"><Plus size={16} aria-hidden="true" /> New bot</Link>
     </div>
+    {!beta && hosting.deployedCount !== undefined && <p className="bot-index-deployed" role="status">{hosting.deployedCount} deployed</p>}
     {bots.length === 0 ? <p className="text-muted bot-index-empty">No bots yet. Create one to start a strategy.</p> : <ul className="bot-index-list">
       {bots.map((bot) => {
         const latest = bot.revisions.at(-1);
         const name = botName(bot.draft.name);
+        const status = hosting.status(bot.id);
+        const returns = hosting.returns(bot.id);
         return <li key={bot.id} className="bot-index-row">
-          <Link href={`/bots/${bot.id}`}>
-            <span className="bot-index-title">{name}</span>
-            {bot.draft.description.trim() && <p>{bot.draft.description}</p>}
-            <span className="bot-index-meta">
-              <span className={`side-tag ${bot.draft.side}`}><span aria-hidden="true" /> {sideLabel(bot.draft.side)}</span>
-              {!beta && <BotHosting status={hosting.status(bot.id)} />}
-              <span className={`revision-tag ${latest ? "" : "unsaved"}`}>{latest ? `Version ${latest.number}` : "Draft"}</span>
+          <Link href={`/bots/${bot.id}`} className="bot-index-summary">
+            <span className="bot-index-description">
+              <span className="bot-index-title">{name}</span>
+              {!beta && <span className={`deployment-label ${status}`}>{botDeploymentLabel[status]}</span>}
+              {(!latest || beta) && <span className="text-muted">{latest ? `Version ${latest.number}` : "Draft"}</span>}
+              {bot.draft.description.trim() && <span className="text-muted">{bot.draft.description}</span>}
               {bot.source && <span className="bot-index-source"><GitFork size={14} /> Forked from {bot.source.name} by @{bot.source.creator}</span>}
             </span>
+            {!beta && (returns
+              ? <PaperReturnMini snapshot={returns.snapshot} inactive={status === "inactive"} />
+              : status === "inactive" || status === "hosted" ? <span className="text-muted">No returns yet</span> : null)}
           </Link>
+          {!beta && <BotShare bot={bot} />}
           <DeleteBot id={bot.id} name={name} />
         </li>;
       })}
@@ -84,6 +92,6 @@ export function BotDetail({ id }: { id: string }) {
   </section>;
   if (model.bot?.id !== id) return null;
   return <BotChat key={saved.id} intent="save" hosting={!beta && <BotHosting status={hosting.status(id)} />}
-    paper={beta ? <BetaEnrollment model={model} betaPaper={betaPaper} /> : <PaperDeployment model={model} onDeploymentChange={hosting.refresh} />}
-    toolbar={<DeleteBot id={saved.id} name={botName(saved.draft.name)} redirect />} />;
+    paper={beta ? <BetaEnrollment model={model} betaPaper={betaPaper} /> : <PaperDeployment model={model} deployedCount={hosting.deployedCount} onDeploymentChange={hosting.refresh} />}
+    toolbar={<>{!beta && <BotShare bot={saved} labeled />}<DeleteBot id={saved.id} name={botName(saved.draft.name)} redirect /></>} />;
 }

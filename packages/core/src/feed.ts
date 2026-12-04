@@ -5,6 +5,13 @@ import { strategySpec } from "./strategy";
 export const feedBodyMax = 500;
 export const feedCommentBodyMax = 300;
 
+export const paperReturnSnapshot = z.strictObject({
+  revisionNumber: z.number().int().positive(),
+  points: z.array(z.tuple([z.iso.datetime({ offset: true }), z.number().finite(), z.number().int().positive()])).min(1).max(32),
+});
+
+export type PaperReturnSnapshot = z.infer<typeof paperReturnSnapshot>;
+
 export const feedPostInput = z.strictObject({
   authorName: z.string().trim().min(1).max(40),
   body: z.string().trim().min(1).max(feedBodyMax),
@@ -17,6 +24,7 @@ export const feedPost = feedPostInput.extend({
   userId: z.uuid(),
   createdAt: z.string().min(1),
   repostOf: z.uuid().nullable().default(null),
+  paperReturn: paperReturnSnapshot.nullish(),
   originalAuthorName: z.string().trim().min(1).max(40).nullable().default(null),
 }).superRefine((post, context) => {
   if ((post.repostOf === null) !== (post.originalAuthorName === null)) {

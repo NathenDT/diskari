@@ -156,7 +156,8 @@ export function BotChat({ intent, toolbar, paper, hosting }: { intent: "create" 
       : message));
   }
 
-  return <div className={`bot-chat-layout${strategyOpen ? " strategy-open" : ""}`}>
+  const paperWorkspace = intent === "save" && !beta && paper;
+  return <div className={`bot-chat-layout${strategyOpen ? " strategy-open" : ""}${paperWorkspace ? " paper-workspace" : ""}`}>
     <section className={`bot-chat${started ? " has-thread" : " is-empty"}`} aria-label="Strategy chat" aria-busy={waiting}>
       <div className="bot-chat-toolbar">
         {started ? <h1 className="bot-chat-name">{subject?.draft.name.trim() || "Untitled strategy"}</h1>
@@ -166,9 +167,9 @@ export function BotChat({ intent, toolbar, paper, hosting }: { intent: "create" 
           aria-expanded={target ? undefined : targetPicker} onClick={runCurrent}><Play size={16} aria-hidden="true" /> Run replay</button>}
         {toolbar}
         <button ref={strategyTrigger} type="button" className="secondary-button bot-chat-strategy" aria-expanded={strategyOpen}
-          aria-controls="bot-strategy" onClick={() => setStrategyOpen(true)}><SlidersHorizontal size={16} aria-hidden="true" /> Strategy</button>
+          aria-controls="bot-strategy" onClick={strategyOpen ? returnToChat : () => setStrategyOpen(true)}><SlidersHorizontal size={16} aria-hidden="true" /> Strategy</button>
       </div>
-      {paper}
+      {!paperWorkspace && paper}
       {beta && intent === "create" && <p className="bot-chat-target text-muted">Paper trading · {betaMarketLabel}</p>}
       {target?.kind === "series" && <KalshiMarket key={target.ticker} series={target.ticker} compact />}
       {target?.kind === "market" && <p className="bot-chat-target text-muted">{target.title} · {target.ticker}</p>}
@@ -269,6 +270,7 @@ export function BotChat({ intent, toolbar, paper, hosting }: { intent: "create" 
         </button>)}
       </div>}
     </section>
+    {paperWorkspace && <aside className="bot-chat-paper" aria-label="Bot activity">{paper}</aside>}
     <aside className="bot-chat-side" id="bot-strategy" aria-label="Strategy" onKeyDown={(event) => {
       if (strategyOpen && event.key === "Escape") returnToChat();
     }}>

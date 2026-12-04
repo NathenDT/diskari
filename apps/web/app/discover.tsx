@@ -6,26 +6,32 @@ import {
   authorNameFromEmail, centUnits, conditionLabel, exampleFromPost, feedBodyMax, feedCommentBodyMax, feedSourceId,
   formatFeedTime, formatMoney, sideLabel, type CommunityExample, type FeedComment, type StrategySpec,
 } from "@diskari/core";
-import { savedBotSnapshots, useDemoDiscussion, useFeed, type Bot, type FeedEntry } from "@diskari/workspace";
+import { savedBotSnapshots, useDemoDiscussion, useFeed, type Bot, type FeedEntry, type useBotHosting } from "@diskari/workspace";
+import { PaperReturnMini } from "./chart";
 import { createClient } from "../utils/supabase/client";
 
-export function Discover({ onFork, ready, bots, accountId, email }: {
+export function Discover({ onFork, ready, bots, accountId, email, shareBot, paperFor }: {
   onFork: (example: CommunityExample) => void;
   ready: boolean;
   bots: Bot[];
   accountId: string;
   email: string;
+  shareBot?: string;
+  paperFor?: ReturnType<typeof useBotHosting>["returns"];
 }) {
   const client = useMemo(() => createClient(), []);
   const feed = useFeed(client, accountId);
   const saved = useMemo(() => savedBotSnapshots(bots), [bots]);
   const [body, setBody] = useState("");
-  const [botId, setBotId] = useState("");
+  const [botId, setBotId] = useState(shareBot ?? "");
+  const [includeReturns, setIncludeReturns] = useState(false);
   const [openPostId, setOpenPostId] = useState<string | null>(null);
   const feedScroll = useRef(0);
   const author = authorNameFromEmail(email);
   const demo = useDemoDiscussion(accountId, author);
   const selected = saved.find((bot) => bot.id === botId) ?? saved[0];
+  const paper = selected && paperFor?.(selected.id);
+  const attachment = paper && paper.snapshot.revisionNumber === selected?.revisionNumber ? paper : null;
   const openedPost = openPostId === demo.post?.id ? demo.post : feed.posts.find((post) => post.id === openPostId);
 
   function openPost(id: string) {
@@ -41,14 +47,17 @@ export function Discover({ onFork, ready, bots, accountId, email }: {
 
   async function publish(event: FormEvent) {
     event.preventDefault();
-    if (!ready || !selected || !body.trim() || feed.posting) return;
+    if (!ready || !selected || !body.trim() || feed.posting || (includeReturns && !attachment)) return;
     const posted = await feed.publish({
       authorName: author,
       body,
       marketId: selected.marketId,
       strategy: selected.strategy,
-    });
-    if (posted) setBody("");
+    }, includeReturns && attachment ? {
+      botId: selected.id, revisionNumber: selected.revisionNumber, runId: attachment.runId,
+      throughSequence: attachment.snapshot.points.at(-1)![2],
+    } : undefined);
+    if (posted) { setBody(""); setIncludeReturns(false); }
   }
 
   function renderPost(post: FeedEntry, open = false) {
@@ -83,14 +92,19 @@ export function Discover({ onFork, ready, bots, accountId, email }: {
           {saved.length > 0 ? <label className="feed-bot-picker">
             <SlidersHorizontal size={16} aria-hidden="true" />
             <span>Bot</span>
-            <select value={selected?.id ?? ""} onChange={(event) => setBotId(event.target.value)} disabled={!ready}>
+            <select value={selected?.id ?? ""} onChange={(event) => { setBotId(event.target.value); setIncludeReturns(false); }} disabled={!ready}>
               {saved.map((bot) => <option key={bot.id} value={bot.id}>{bot.name}</option>)}
             </select>
           </label> : <p>Save a bot to share it here</p>}
-          <button className="primary-button" type="submit" disabled={!ready || !selected || !body.trim() || feed.posting}>
+          <button className="primary-button" type="submit" disabled={!ready || !selected || !body.trim() || feed.posting || (includeReturns && !attachment)}>
             <Send size={16} aria-hidden="true" /> {feed.posting ? "Posting…" : "Post"}
           </button>
         </div>
+        {(attachment || includeReturns) && <div className="feed-returns">
+          <label><input type="checkbox" checked={includeReturns} onChange={(event) => setIncludeReturns(event.target.checked)} /> Include paper returns</label>
+          {includeReturns && (attachment ? <PaperReturnMini snapshot={attachment.snapshot} />
+            : <span className="text-muted">Paper returns are unavailable.</span>)}
+        </div>}
       </form>
 
       <section className="feed-timeline" aria-labelledby="feed-timeline-heading">
@@ -159,6 +173,10 @@ function PostCard({ post, accountId, authorName, open, demo, ready, onOpen, onBa
       </header>
       <p className="feed-body">{post.body}</p>
       <BotCard strategy={post.strategy} ready={ready} onFork={onFork} />
+      {post.paperReturn && <div className="feed-returns">
+        <span className="text-muted">Simulated paper return · Version {post.paperReturn.revisionNumber}</span>
+        <PaperReturnMini snapshot={post.paperReturn} />
+      </div>}
       <div className="feed-actions">
         <button className="feed-action" type="button" onClick={open ? () => reply.current?.focus() : onOpen}>
           <MessageCircle size={16} aria-hidden="true" /> {commentCount ? commentsLabel : "Reply"}

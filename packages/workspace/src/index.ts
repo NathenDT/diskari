@@ -333,8 +333,9 @@ export function executeRun(botId: string, revision: Revision, market: Market, op
   };
 }
 
-export { paperActivityLabel, paperPercent, paperReturnChart, paperReturnPercent, paperStatusLabel, paperSignedPercent, usePaperDeployment, type PaperReturnChartData } from "./paper";
+export type { BotWorkspace } from "./persistence";
+export { paperActivityLabel, paperPercent, paperReturnChart, paperReturnPercent, paperStatusLabel, paperSignedPercent, snapshotReturnChart, usePaperDeployment, type PaperReturnChartData } from "./paper";
 
-export { botHostingLabel, useBotHosting, type BotHostingStatus } from "./bot-hosting";
+export { botDeploymentLabel, botHostingLabel, returnsImagePath, useBotHosting, type BotHostingStatus } from "./bot-hosting";
 
 export { betaCountdown, betaFillCopy, betaRoundLabel, betaTime, useBetaEnrollment, useBetaFills, useBetaPaper, type BetaRun } from "./beta-paper";

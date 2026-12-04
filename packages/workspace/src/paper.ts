@@ -48,43 +48,7 @@ export function paperSignedPercent(value: number, unit = "%") {
   return `${rounded > 0 ? "+" : ""}${rounded.toFixed(2)}${unit}`;
 }
 
-function returnPercent(value: number) {
-  return `${value.toFixed(5).replace(/(\.\d{2}\d*?)0+$/, "$1")}%`;
-}
-
-export function paperReturnPercent(value: number) {
-  const rounded = Number(Number(value).toFixed(5));
-  return `${rounded > 0 ? "+" : ""}${returnPercent(rounded)}`;
-}
-
-export function paperReturnChart(activity: Pick<PaperActivity, "observed_at" | "return_percent" | "sequence">[]) {
-  const samples = activity.map((entry) => ({ time: Date.parse(entry.observed_at), value: Number(entry.return_percent), sequence: entry.sequence }))
-    .filter(({ time, value }) => Number.isFinite(time) && Number.isFinite(value))
-    .sort((left, right) => left.time - right.time || left.sequence - right.sequence);
-  const last = samples.at(-1);
-  if (!last) return null;
-
-  const start = samples[0].time;
-  const elapsed = last.time - start;
-  const peak = samples.reduce((maximum, sample) => Math.max(maximum, Math.abs(sample.value)), 0);
-  const magnitude = 10 ** Math.floor(Math.log10(Math.max(peak, 0.00001)));
-  const edge = peak ? Math.ceil(peak * 1.15 / magnitude) * magnitude : 0.01;
-  const firstDate = new Date(start);
-  const lastDate = new Date(last.time);
-  const acrossDates = firstDate.toDateString() !== lastDate.toDateString();
-  const timeFormat = new Intl.DateTimeFormat(undefined, {
-    ...(acrossDates ? { month: "short", day: "numeric" } : {}),
-    hour: "numeric", minute: "2-digit", ...(elapsed < 5 * 60_000 ? { second: "2-digit" } : {}),
-  });
-  return {
-    points: samples.map(({ time, value }) => [elapsed ? (time - start) / elapsed * 100 : 50, 50 - value / edge * 50] as const),
-    ticks: [edge, 0, -edge].map(returnPercent),
-    times: (elapsed ? [firstDate, lastDate] : [firstDate]).map((date) => timeFormat.format(date)),
-    latest: paperReturnPercent(last.value),
-  };
-}
-
-export type PaperReturnChartData = NonNullable<ReturnType<typeof paperReturnChart>>;
+export { paperReturnChart, paperReturnPercent, snapshotReturnChart, type PaperReturnChartData } from "@diskari/core";
 
 export function paperActivityLabel(activity: PaperActivity) {
   if (!activity.trade) return "Quote";
@@ -285,8 +249,8 @@ export function usePaperDeployment(client: SupabaseClient | null, model: Workspa
     }
   }
 
-  async function change(operation: "deploy" | "stop") {
-    if (!client || busy) return;
+  async function change(operation: "deploy" | "stop", runToStop?: string) {
+    if (!client || busy || (operation === "deploy" ? !canDeploy || !latest : !runToStop)) return false;
     setBusy(true);
     setActionError("");
     try {
@@ -294,19 +258,26 @@ export function usePaperDeployment(client: SupabaseClient | null, model: Workspa
         const { error } = await client.rpc("deploy_paper_bot", { p_bot_id: botId, p_revision_number: latest.number });
         if (error) throw error;
         onDeploymentChange();
-        if (!mounted.current) return;
+        if (!mounted.current) return false;
         setHistoryId(null);
         dismiss();
-      } else if (operation === "stop" && activeRun) {
-        const { error } = await client.rpc("stop_paper_bot", { p_bot_id: botId, p_run_id: activeRun.id });
+      } else if (operation === "stop") {
+        const { error } = await client.rpc("stop_paper_bot", { p_bot_id: botId, p_run_id: runToStop });
         if (error) throw error;
         onDeploymentChange();
+        const result = await client.from("bot_deployments").select("status").eq("bot_id", botId).maybeSingle();
+        if (result.error) throw result.error;
+        if (result.data?.status === "live") throw new Error("This bot is still deployed. Review its current run and try again.");
       }
-      if (mounted.current) setRefresh((current) => current + 1);
+      return true;
     } catch (error) {
       if (mounted.current) setActionError(errorMessage(error, "Couldn’t change the deployment."));
+      return false;
     } finally {
-      if (mounted.current) setBusy(false);
+      if (mounted.current) {
+        setBusy(false);
+        setRefresh((current) => current + 1);
+      }
     }
   }
 

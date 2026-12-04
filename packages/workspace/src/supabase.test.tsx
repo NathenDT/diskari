@@ -188,7 +188,7 @@ describe("account feed", () => {
     });
     expect(result.current.posts).toEqual([]);
     expect(savedBotSnapshots([{ ...starter, id: "draft", revisions: [] }, starter])).toEqual([
-      { id: starter.id, marketId: starter.suggestedMarketId, name: starterStrategy.name, strategy: starterStrategy },
+      { id: starter.id, marketId: starter.suggestedMarketId, revisionNumber: 1, name: starterStrategy.name, strategy: starterStrategy },
     ]);
   });
 });

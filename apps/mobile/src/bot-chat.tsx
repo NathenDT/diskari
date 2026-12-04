@@ -37,6 +37,8 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
   const [draft, setDraft] = useState("");
   const [answer, setAnswer] = useState("");
   const [strategyOpen, setStrategyOpen] = useState(false);
+  const [tab, setTab] = useState<"Chat" | "Activity" | "Strategy">("Chat");
+  const tabbed = !creating && !beta;
   const thread = useRef<ComponentRef<typeof ScrollView>>(null);
   const started = messages.length > 0;
   const openQuestion = messages.findLastIndex((message, index) => message.role === "assistant" && message.kind === "question"
@@ -77,73 +79,88 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
             {!beta && !creating && <Button icon="play-outline" disabled={!canOpenReplay} onPress={onReplay}>
               {model.dirty ? "Save and open replay" : "Open in replay"}
             </Button>}
-            <Button icon="options-outline" onPress={() => setStrategyOpen(true)}>Strategy</Button>
+            {!tabbed && <Button icon="options-outline" onPress={() => setStrategyOpen(true)}>Strategy</Button>}
           </View>
+          {tabbed && <View accessibilityRole="tablist" style={styles.tabs}>
+            {(["Chat", "Activity", "Strategy"] as const).map((item) => <Pressable key={item}
+              accessibilityRole="tab" accessibilityState={{ selected: tab === item }} onPress={() => setTab(item)}
+              style={[styles.tab, tab === item && styles.selectedTab]}>
+              <Text style={[styles.tabLabel, tab === item && styles.selectedTabLabel]}>{item}</Text>
+            </Pressable>)}
+          </View>}
         </View>
         <WorkspaceSync showSynced />
-        {!beta && paper}
-        {beta && creating && <Label muted>Paper trading · {betaMarketLabel}</Label>}
-        {target && <Label muted>{target.title} · {target.ticker}</Label>}
-        <ScrollView ref={thread} style={layout.flex} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.thread}
-          onContentSizeChange={started ? () => thread.current?.scrollToEnd({ animated: false }) : undefined}>
-          {!started && <>
-            <Text accessibilityRole="header" style={styles.heading}>{creating ? "What should this bot do?" : "How should this strategy change?"}</Text>
-            {composer}
-            <View style={styles.examples}>
-              {(beta ? [betaPromptExample] : promptExamples).map(({ label, description, text }) =>
-                <Pressable key={label} accessibilityRole="button" onPress={() => send(text)} disabled={waiting}
-                  style={({ pressed }) => [styles.example, pressed && styles.examplePressed]}>
-                  <View style={styles.exampleTitle}><Text style={styles.exampleLabel}>{label}</Text>
-                    <Icon name="arrow-forward" size={16} color={colors.dim} /></View>
-                  <Label muted>{description}</Label>
-                </Pressable>)}
-            </View>
-          </>}
-          {messages.map((message, index) => {
-            if (message.role === "user") return <View key={message.id} style={styles.user}><Label>{message.text}</Label></View>;
-            if (message.kind === "text") return message.tone === "error"
-              ? <InlineMessage key={message.id} error>{message.text}</InlineMessage>
-              : <Label key={message.id}>{message.text}</Label>;
-            if (message.kind === "replay") return beta ? null : <Label key={message.id} muted>Kalshi replay · {message.target.title}</Label>;
-            if (message.kind === "question") {
-              const options = message.options.filter((value) => value.trim()).slice(0, 4);
+        {tabbed && tab === "Activity" && <ScrollView style={layout.flex} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.thread}>
+          {paper}
+        </ScrollView>}
+        {tabbed && tab === "Strategy" && <ScrollView style={layout.flex} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.thread}>
+          <RuleEditor model={model} creating={false} onSave={onSave} />
+          <StrategyPreview model={model} creating={false} onReplay={onReplay} />
+        </ScrollView>}
+        {(!tabbed || tab === "Chat") && <>
+          {beta && creating && <Label muted>Paper trading · {betaMarketLabel}</Label>}
+          {target && <Label muted>{target.title} · {target.ticker}</Label>}
+          <ScrollView ref={thread} style={layout.flex} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.thread}
+            onContentSizeChange={started ? () => thread.current?.scrollToEnd({ animated: false }) : undefined}>
+            {!started && <>
+              <Text accessibilityRole="header" style={styles.heading}>{creating ? "What should this bot do?" : "How should this strategy change?"}</Text>
+              {!tabbed && composer}
+              <View style={styles.examples}>
+                {(beta ? [betaPromptExample] : promptExamples).map(({ label, description, text }) =>
+                  <Pressable key={label} accessibilityRole="button" onPress={() => send(text)} disabled={waiting}
+                    style={({ pressed }) => [styles.example, pressed && styles.examplePressed]}>
+                    <View style={styles.exampleTitle}><Text style={styles.exampleLabel}>{label}</Text>
+                      <Icon name="arrow-forward" size={16} color={colors.dim} /></View>
+                    <Label muted>{description}</Label>
+                  </Pressable>)}
+              </View>
+            </>}
+            {messages.map((message, index) => {
+              if (message.role === "user") return <View key={message.id} style={styles.user}><Label>{message.text}</Label></View>;
+              if (message.kind === "text") return message.tone === "error"
+                ? <InlineMessage key={message.id} error>{message.text}</InlineMessage>
+                : <Label key={message.id}>{message.text}</Label>;
+              if (message.kind === "replay") return beta ? null : <Label key={message.id} muted>Kalshi replay · {message.target.title}</Label>;
+              if (message.kind === "question") {
+                const options = message.options.filter((value) => value.trim()).slice(0, 4);
+                return <View key={message.id} style={layout.stack}>
+                  <Label>{message.question}</Label>
+                  {index === openQuestion && (options.length >= 2
+                    ? <View style={layout.row}>{options.map((option) =>
+                      <Button key={option} disabled={waiting} onPress={() => send(option)}>{option}</Button>)}</View>
+                    : <Composer label="Your answer" waiting={waiting} value={answer} onChange={setAnswer} onSend={() => send(answer)} />)}
+                </View>;
+              }
+              const live = turn?.turnId === message.id && Boolean(turn.proposal);
+              const canApply = message.changes.length > 0 || !sameKalshiTarget(message.target, turn?.proposal?.baseTarget);
               return <View key={message.id} style={layout.stack}>
-                <Label>{message.question}</Label>
-                {index === openQuestion && (options.length >= 2
-                  ? <View style={layout.row}>{options.map((option) =>
-                    <Button key={option} disabled={waiting} onPress={() => send(option)}>{option}</Button>)}</View>
-                  : <Composer label="Your answer" waiting={waiting} value={answer} onChange={setAnswer} onSend={() => send(answer)} />)}
+                <Label>{message.explanation}</Label>
+                {!beta && message.target && <Label muted>{message.target.title} · {message.target.ticker}</Label>}
+                {!beta && message.kalshiIssue && <Label muted>{message.kalshiIssue}</Label>}
+                {message.changes.length > 0 ? <View style={styles.changes}>
+                  {message.changes.map((change) => <View key={change.label} style={styles.change}>
+                    <Label muted>{change.label}</Label>
+                    {!message.full && <Text style={styles.previous}>{change.before || "Empty"}</Text>}
+                    <Label>{change.after || "—"}</Label>
+                  </View>)}
+                </View> : <Label muted>The proposed rules match your draft.</Label>}
+                {live && <>
+                  {stale && <InlineMessage error>The draft changed after this request. Generate a fresh proposal to apply it.</InlineMessage>}
+                  <View style={layout.row}>
+                    <Button onPress={() => review(message.id, "dismissed")}>Dismiss</Button>
+                    <Button icon="checkmark" variant="primary" disabled={stale || !canApply} onPress={() => review(message.id, "applied")}>Apply to draft</Button>
+                  </View>
+                </>}
+                {!live && message.status === "open" && <Label muted>Not applied.</Label>}
+                {message.status === "applied" && <Label muted>Added to the draft.</Label>}
               </View>;
-            }
-            const live = turn?.turnId === message.id && Boolean(turn.proposal);
-            const canApply = message.changes.length > 0 || !sameKalshiTarget(message.target, turn?.proposal?.baseTarget);
-            return <View key={message.id} style={layout.stack}>
-              <Label>{message.explanation}</Label>
-              {!beta && message.target && <Label muted>{message.target.title} · {message.target.ticker}</Label>}
-              {!beta && message.kalshiIssue && <Label muted>{message.kalshiIssue}</Label>}
-              {message.changes.length > 0 ? <View style={styles.changes}>
-                {message.changes.map((change) => <View key={change.label} style={styles.change}>
-                  <Label muted>{change.label}</Label>
-                  {!message.full && <Text style={styles.previous}>{change.before || "Empty"}</Text>}
-                  <Label>{change.after || "—"}</Label>
-                </View>)}
-              </View> : <Label muted>The proposed rules match your draft.</Label>}
-              {live && <>
-                {stale && <InlineMessage error>The draft changed after this request. Generate a fresh proposal to apply it.</InlineMessage>}
-                <View style={layout.row}>
-                  <Button onPress={() => review(message.id, "dismissed")}>Dismiss</Button>
-                  <Button icon="checkmark" variant="primary" disabled={stale || !canApply} onPress={() => review(message.id, "applied")}>Apply to draft</Button>
-                </View>
-              </>}
-              {!live && message.status === "open" && <Label muted>Not applied.</Label>}
-              {message.status === "applied" && <Label muted>Added to the draft.</Label>}
-            </View>;
-          })}
-          {waiting && <Label muted>Drafting the strategy…</Label>}
-          {beta && paper}
-        </ScrollView>
-        {!creating && canSave && <View style={styles.save}><Button variant="primary" onPress={onSave}>Save revision</Button></View>}
-        {started && openQuestion < 0 && composer}
+            })}
+            {waiting && <Label muted>Drafting the strategy…</Label>}
+            {beta && paper}
+          </ScrollView>
+          {!creating && canSave && <View style={styles.save}><Button variant="primary" onPress={onSave}>Save revision</Button></View>}
+          {(tabbed || started) && openQuestion < 0 && composer}
+        </>}
       </View>
     </KeyboardAvoidingView>
     {strategyOpen && <Modal visible animationType="slide" presentationStyle={Platform.OS === "ios" ? "pageSheet" : "fullScreen"}
@@ -160,6 +177,11 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
 const styles = StyleSheet.create({
   screen: { flex: 1, width: "100%", maxWidth: 680, alignSelf: "center", padding: 16, gap: 12 },
   toolbar: { gap: 8, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: colors.line },
+  tabs: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: colors.line },
+  tab: { flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", borderBottomWidth: 2, borderBottomColor: "transparent" },
+  selectedTab: { borderBottomColor: colors.accent },
+  tabLabel: { fontFamily: fonts.medium, color: colors.muted, fontSize: 15 },
+  selectedTabLabel: { color: colors.ink },
   name: { color: colors.ink, fontFamily: fonts.heading, fontSize: 20, lineHeight: 25 },
   heading: { color: colors.ink, fontFamily: fonts.heading, fontSize: 28, lineHeight: 32, marginTop: 8 },
   thread: { paddingBottom: 8, gap: 16 },

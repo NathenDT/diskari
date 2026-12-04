@@ -8,3 +8,4 @@ export * from "./feed";
 export * from "./kalshi-public";
 
 export * from "./beta-market";
+export * from "./paper-return";

@@ -1,3 +1,4 @@
+import { paperReturnSnapshot, type PaperReturnSnapshot } from "@diskari/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useCallback, useEffect, useState } from "react";
 
@@ -8,10 +9,18 @@ export const botHostingLabel = {
   unavailable: "Status unavailable",
 } as const;
 
-export type BotHostingStatus = keyof typeof botHostingLabel;
-type HostingSnapshot = { accountId: string; botIds: Set<string> | null };
+export const botDeploymentLabel = {
+  hosted: "Deployed",
+  inactive: "Not deployed",
+  checking: "Checking deployment",
+  unavailable: "Status unavailable",
+} as const;
 
-const pageSize = 500;
+export type BotHostingStatus = keyof typeof botHostingLabel;
+type BotSummary = { deployed: boolean; runId: string | null; returns: PaperReturnSnapshot | null };
+type HostingSummary = { deployedCount: number; bots: Record<string, BotSummary> };
+type HostingSnapshot = { accountId: string; summary: HostingSummary | null };
+
 const refreshMs = 5000;
 
 export function useBotHosting(getClient: () => SupabaseClient, accountId: string, enabled = true) {
@@ -20,37 +29,17 @@ export function useBotHosting(getClient: () => SupabaseClient, accountId: string
   const refresh = useCallback(() => setRefreshCount((count) => count + 1), []);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !accountId) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
 
-    function publish(botIds: Set<string> | null) {
-      if (!active) return;
-      setSnapshot((current) => {
-        const previous = current?.accountId === accountId ? current.botIds : undefined;
-        if (previous === botIds) return current;
-        if (previous && botIds && previous.size === botIds.size && [...botIds].every((id) => previous.has(id))) return current;
-        return { accountId, botIds };
-      });
-    }
-
     async function load() {
       try {
-        const client = getClient();
-        const botIds = new Set<string>();
-        let after: string | undefined;
-        while (active) {
-          const page = client.from("bot_deployments").select("bot_id")
-            .eq("user_id", accountId).eq("status", "live").order("bot_id").limit(pageSize);
-          const { data, error } = await (after ? page.gt("bot_id", after) : page);
-          if (error) throw error;
-          for (const row of data ?? []) botIds.add(row.bot_id);
-          if (!data || data.length < pageSize) break;
-          after = data.at(-1)?.bot_id;
-        }
-        publish(botIds);
+        const { data, error } = await getClient().rpc("bot_paper_summaries");
+        if (error || !data) throw error ?? new Error("Missing paper summaries");
+        if (active) setSnapshot({ accountId, summary: data as HostingSummary });
       } catch {
-        publish(null);
+        if (active) setSnapshot({ accountId, summary: null });
       } finally {
         if (active) timer = setTimeout(() => void load(), refreshMs);
       }
@@ -60,11 +49,27 @@ export function useBotHosting(getClient: () => SupabaseClient, accountId: string
     return () => { active = false; clearTimeout(timer); };
   }, [accountId, getClient, refreshCount, enabled]);
 
+  const current = enabled && snapshot?.accountId === accountId ? snapshot : undefined;
+
   function status(botId: string): BotHostingStatus {
-    if (snapshot?.accountId !== accountId) return "checking";
-    if (!snapshot.botIds) return "unavailable";
-    return snapshot.botIds.has(botId) ? "hosted" : "inactive";
+    if (!current) return "checking";
+    if (!current.summary) return "unavailable";
+    return Object.hasOwn(current.summary.bots, botId) && current.summary.bots[botId].deployed ? "hosted" : "inactive";
   }
 
-  return { status, refresh };
+  function returns(botId: string) {
+    const bots = current?.summary?.bots;
+    const bot = bots && Object.hasOwn(bots, botId) ? bots[botId] : undefined;
+    if (!bot?.runId || !bot.returns) return null;
+    const parsed = paperReturnSnapshot.safeParse(bot.returns);
+    return parsed.success ? { runId: bot.runId, snapshot: parsed.data } : null;
+  }
+
+  return { status, returns, deployedCount: current?.summary?.deployedCount, refresh };
+}
+
+export function returnsImagePath(botId: string, runId: string, snapshot: PaperReturnSnapshot) {
+  return "/api/paper-returns/image?" + new URLSearchParams({
+    bot: botId, run: runId, through: String(snapshot.points.at(-1)![2]),
+  });
 }

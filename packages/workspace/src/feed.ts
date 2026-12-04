@@ -2,16 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { feedSourceId, type FeedPost, type FeedPostInput } from "@diskari/core";
 import type { Bot } from "./persistence";
-import { createFeedClient, type FeedEntry } from "./supabase";
+import { createFeedClient, type FeedEntry, type FeedReturnSource } from "./supabase";
 
 export function savedBotSnapshots(bots: Bot[]) {
   return bots.flatMap((bot) => {
-    const strategy = bot.revisions.at(-1)?.strategy;
-    if (!strategy) return [];
+    const revision = bot.revisions.at(-1);
+    if (!revision) return [];
+    const { strategy } = revision;
     return [{
       id: bot.id,
       name: strategy.name.trim() || "Untitled strategy",
       marketId: bot.suggestedMarketId,
+      revisionNumber: revision.number,
       strategy,
     }];
   });
@@ -50,12 +52,12 @@ export function useFeed(client: SupabaseClient | null, accountId: string) {
     void reload();
   }, [api, reload]);
 
-  async function publish(input: FeedPostInput) {
+  async function publish(input: FeedPostInput, returns?: FeedReturnSource) {
     if (!api || posting) return false;
     setPosting(true);
     setError("");
     try {
-      const post = await api.create(accountId, input);
+      const post = await api.create(accountId, input, returns);
       setPosts((current) => [blankEntry(post), ...current.filter((item) => item.id !== post.id)]);
       setStatus("ready");
       return true;

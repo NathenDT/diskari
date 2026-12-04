@@ -7,14 +7,22 @@ import {
   usePaperDeployment, type WorkspaceModel,
 } from "@diskari/workspace";
 import { createClient } from "../utils/supabase/client";
+import { BotDialog } from "./bot-dialog";
 import { PaperReturnChart } from "./chart";
 
-export function PaperDeployment({ model, onDeploymentChange }: { model: WorkspaceModel; onDeploymentChange: () => void }) {
+export function PaperDeployment({ model, deployedCount, onDeploymentChange }: {
+  model: WorkspaceModel; deployedCount?: number; onDeploymentChange: () => void;
+}) {
   const client = useMemo(createClient, []);
   const paper = usePaperDeployment(client, model, { url: "/api/kalshi/markets" }, onDeploymentChange);
   const [ticker, setTicker] = useState("");
+  const [stopRun, setStopRun] = useState<string>();
+  const [stopped, setStopped] = useState(false);
   const chart = useMemo(() => paperReturnChart(paper.activity), [paper.activity]);
-  if (!model.latest) return null;
+  if (!model.latest) return <section className="panel paper-deployment" aria-label="Paper trading">
+    <h2>Paper trading</h2>
+    <p className="text-muted">Save a strategy revision to deploy this bot.</p>
+  </section>;
   if (!paper.loaded) return paper.error ? <p role="alert" className="notice error">{paper.error}</p> : null;
 
   const { activeRun, currentRun, savedTarget } = paper;
@@ -25,9 +33,12 @@ export function PaperDeployment({ model, onDeploymentChange }: { model: Workspac
       <span className="feature-icon"><Activity size={18} aria-hidden="true" /></span>
       <div>
         <h2>Paper trading</h2>
-        {currentRun && <p>{paperStatusLabel[currentRun.status]} · Version {currentRun.revision_number} · {currentRun.market_ticker ?? currentRun.target.ticker}</p>}
+        {currentRun
+          ? <p>{activeRun ? paperStatusLabel[currentRun.status] : "Not deployed"} · Version {currentRun.revision_number} · {currentRun.market_ticker ?? currentRun.target.ticker}</p>
+          : <p>Not deployed</p>}
       </div>
     </div>
+    {deployedCount !== undefined && <p className="text-muted">{deployedCount} deployed</p>}
     {quote && <p className="paper-metrics">
       <span>{quote.market_side.toUpperCase()} price <strong>{paperPercent(quote.market_percent)}</strong></span>
       {quote.move_points !== null && <span>Move <strong>{paperSignedPercent(quote.move_points, " pp")}</strong></span>}
@@ -56,14 +67,31 @@ export function PaperDeployment({ model, onDeploymentChange }: { model: Workspac
     </>}
     <div className="button-row">
       {canStart && !paper.confirming && !paper.firstPrompt && <button type="button" className="primary-button"
-        onClick={paper.begin} disabled={paper.busy}>{activeRun ? "Deploy latest revision" : "Deploy for paper trading"}</button>}
-      {activeRun && <button type="button" className="secondary-button" disabled={paper.busy} onClick={() => void paper.change("stop")}>
-        Stop paper trading
+        onClick={paper.begin} disabled={paper.busy}>{activeRun ? "Deploy latest revision" : currentRun ? "Deploy again" : "Deploy for paper trading"}</button>}
+      {activeRun && <button type="button" className="secondary-button" disabled={paper.busy} onClick={() => {
+        setStopped(false);
+        setStopRun(activeRun.id);
+      }}>
+        Undeploy
       </button>}
     </div>
-    {paper.error && <p className="notice error" role="alert">{paper.error}</p>}
+    {stopRun && <BotDialog title="Undeploy this bot?" onClose={() => { if (!paper.busy) setStopRun(undefined); }}>
+      <p>Paper trading will stop. Your strategy and run history will be kept.</p>
+      {paper.error && <p className="notice error" role="alert">{paper.error}</p>}
+      {activeRun && activeRun.id !== stopRun && <p role="alert">The deployed run changed. Cancel and review the current run.</p>}
+      <div className="button-row bot-dialog-actions">
+        <button type="button" className="secondary-button" disabled={paper.busy} onClick={() => setStopRun(undefined)}>Cancel</button>
+        <button type="button" className="undeploy-button" disabled={paper.busy || activeRun?.id !== stopRun}
+          onClick={() => void paper.change("stop", stopRun).then((success) => {
+            if (success) { setStopRun(undefined); setStopped(true); }
+          })}>{paper.busy ? "Undeploying…" : "Undeploy bot"}</button>
+      </div>
+    </BotDialog>}
+    {stopped && !activeRun && <p role="status">Bot undeployed.</p>}
+    {paper.error && !stopRun && <p className="notice error" role="alert">{paper.error}</p>}
     {currentRun && <details className="paper-history">
       <summary>Paper activity</summary>
+      {!activeRun && currentRun.status === "stopped" && <p className="text-muted">Run ended</p>}
       {paper.runs.length > 1 && <label className="field-label">Paper run
         <select value={paper.selectedRun?.id} onChange={(event) => paper.setHistoryId(event.target.value)}>
           {paper.runs.map((run) => <option key={run.id} value={run.id}>
