@@ -1,6 +1,7 @@
 export * from "./strategy";
 export * from "./market";
 export * from "./replay";
+export * from "./replay-chart";
 export * from "./fixtures";
 export * from "./kalshi";
 export * from "./kalshi-target";

@@ -1,11 +1,14 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { useState, type ComponentRef, type ReactNode, type Ref } from "react";
+import { useMemo, useState, type ComponentRef, type ReactNode, type Ref } from "react";
 import {
   KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet,
-  Text, TextInput, View, type ColorValue, type StyleProp, type TextInputProps, type ViewStyle,
+  Text, TextInput, useWindowDimensions, View, type ColorValue, type StyleProp, type TextInputProps, type ViewStyle,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { dollarUnits, formatMoney, sideLabel, type EquityPoint, type PaperReturnSnapshot, type StrategySpec } from "@diskari/core";
+import {
+  dollarUnits, formatMoney, sampleReplayChart, sideLabel, type EquityPoint, type PaperReturnSnapshot,
+  type ReplayChartData, type StrategySpec,
+} from "@diskari/core";
 import { snapshotReturnChart, type PaperReturnChartData } from "@diskari/workspace";
 
 export const colors = {
@@ -35,14 +38,14 @@ export function InlineMessage({ children, error = false }: { children: ReactNode
   </View>;
 }
 
-export function Button({ children, icon, onPress, disabled, variant = "secondary", style }: {
+export function Button({ children, icon, onPress, disabled, expanded, variant = "secondary", style }: {
   children: string; icon?: IconName; onPress: () => void; disabled?: boolean; variant?: "primary" | "secondary" | "text" | "danger";
-  style?: StyleProp<ViewStyle>;
+  style?: StyleProp<ViewStyle>; expanded?: boolean;
 }) {
   const main = variant === "primary";
   const danger = variant === "danger";
   const transparent = variant === "text";
-  return <Pressable accessibilityRole="button" accessibilityLabel={children} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+  return <Pressable accessibilityRole="button" accessibilityLabel={children} accessibilityState={{ disabled, expanded }} disabled={disabled} onPress={onPress}
     style={({ pressed }) => [styles.button, main && styles.primary, danger && styles.danger, transparent && styles.textButton, pressed && styles.faded, disabled && styles.disabled, style]}>
     {icon && <Icon name={icon} size={17} color={disabled ? colors.dim : main ? colors.accentInk : colors.muted} />}
     <Text style={[styles.buttonText, main && styles.primaryText, danger && styles.dangerText, transparent && styles.textButtonText, disabled && styles.disabledText]}>{children}</Text>
@@ -118,11 +121,11 @@ export function Choice<T extends string | number>({ label, value, choices, onCha
 }
 
 export function Card({ title, note, icon, children, right }: {
-  title: string; note?: string; icon: IconName; children: ReactNode; right?: ReactNode;
+  title: string; note?: string; icon?: IconName; children: ReactNode; right?: ReactNode;
 }) {
   return <View style={[layout.panel, styles.card]}>
     <View style={styles.cardHead}>
-      <View style={styles.feature}><Icon name={icon} size={17} color={colors.muted} /></View>
+      {icon && <View style={styles.feature}><Icon name={icon} size={17} color={colors.muted} /></View>}
       <View style={{ flex: 1, gap: 3 }}><Text accessibilityRole="header" style={styles.cardTitle}>{title}</Text>{note ? <Label muted>{note}</Label> : null}</View>
       {right}
     </View>
@@ -234,6 +237,44 @@ export function NativeChart({ points }: { points: EquityPoint[] }) {
   </View>;
 }
 
+export function NativeReplayChart({ chart }: { chart: ReplayChartData }) {
+  const [width, setWidth] = useState(0);
+  const { fontScale } = useWindowDimensions();
+  const points = useMemo(() => sampleReplayChart(chart.points), [chart.points]);
+  const height = 148 * Math.max(1, fontScale);
+  const x = (position: number) => 4 + position / 100 * Math.max(0, width - 8);
+  const y = (position: number) => position * height / 100;
+  const last = points.at(-1);
+  const widest = chart.values.reduce((label, tick) => tick.label.length > label.length ? tick.label : label, "");
+
+  return <View accessibilityRole="image" accessibilityLabel={chart.label} accessible>
+    <View aria-hidden style={styles.replayChartRow}>
+      <View style={styles.replayChartLabels}>
+        <View style={{ height }}>
+          <Text style={[styles.replayChartText, styles.replayChartSizer]}>{widest}</Text>
+          {chart.values.map(({ value, label, position }) => <Text key={value} numberOfLines={1}
+            style={[styles.replayChartText, styles.replayChartTick, { top: y(position) - 8 * fontScale }]}>{label}</Text>)}
+        </View>
+        <Text style={styles.replayChartText}>UTC</Text>
+      </View>
+      <View style={layout.flex}>
+        <View style={[styles.replayChartPlot, { height }]} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+          {chart.values.map(({ value, position }) => <View key={value} style={[
+            value === 0 ? styles.replayChartZero : styles.chartGrid, { top: y(position) },
+          ]} />)}
+          {width > 10 && points.slice(1).map(([left, top], index) => (
+            <ChartSegment key={index} x1={x(points[index][0])} y1={y(points[index][1])} x2={x(left)} y2={y(top)} />
+          ))}
+          {width > 10 && last && <View style={[styles.replayChartEnd, { left: x(last[0]) - 3, top: y(last[1]) - 3 }]} />}
+        </View>
+        <View style={styles.replayChartTimes}>
+          {chart.times.map((time) => <Text key={time} style={styles.replayChartText}>{time}</Text>)}
+        </View>
+      </View>
+    </View>
+  </View>;
+}
+
 export const layout = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.bg },
   content: { paddingHorizontal: 16, paddingTop: 24, paddingBottom: 24, gap: 16, width: "100%", maxWidth: 680, alignSelf: "center" },
@@ -249,6 +290,15 @@ export const layout = StyleSheet.create({
 });
 
 const styles = StyleSheet.create({
+  replayChartRow: { flexDirection: "row", gap: 8, paddingVertical: 4 },
+  replayChartLabels: { gap: 4, alignItems: "flex-end" },
+  replayChartPlot: { position: "relative" },
+  replayChartSizer: { opacity: 0 },
+  replayChartTick: { position: "absolute", right: 0 },
+  replayChartText: { color: colors.dim, fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace", fontSize: 11, lineHeight: 16 },
+  replayChartTimes: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", columnGap: 8, paddingTop: 4 },
+  replayChartZero: { position: "absolute", left: 0, right: 0, borderTopWidth: 1, borderStyle: "dashed", borderColor: colors.dim },
+  replayChartEnd: { position: "absolute", width: 6, height: 6, borderRadius: 3, backgroundColor: colors.accent },
   brandHeader: { borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: 16 },
   brandRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   brand: { fontSize: 22, fontFamily: fonts.heading, color: colors.ink },

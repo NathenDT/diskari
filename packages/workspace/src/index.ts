@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  defaultReplay, marketRange, newStrategy, parseDraft, parseUtcInput, priceUnits, runReplay,
-  sameKalshiTarget, toDraft, type CommunityExample, type KalshiTarget, type Market, type ReplayResult, type StrategyDraft,
+  newStrategy, parseDraft, sameKalshiTarget, toDraft, type CommunityExample, type KalshiTarget, type StrategyDraft,
 } from "@diskari/core";
 import {
   botId, botKalshiTarget, localId, sameDocument, starter, useBotPersistence,
-  type Bot, type ChatMessage, type ReplayHistoryStore, type Revision, type RunSummary, type WorkspaceStore,
+  type Bot, type ChatMessage, type ReplayHistoryStore, type RunSummary, type WorkspaceStore,
 } from "./persistence";
 import { proposalErrorMessage, requestBotProposal, type ProposalState } from "./proposal";
 
@@ -16,12 +15,11 @@ export { savedBotSnapshots, useFeed } from "./feed";
 export { useDemoDiscussion } from "./demo-discussion";
 export { useBotChatSession } from "./bot-chat-session";
 export { proposalErrorMessage, requestBotProposal, type ProposalState } from "./proposal";
+export { defaultReplay, defaultRange, executeRun, replayInput, useReplaySetup, type RunView } from "./replay";
+export { kalshiMarketChoices, requestKalshiMarket } from "./kalshi-history";
 
-export type RunView = { revision: Revision; result: ReplayResult; market: Market; primary: RunSummary };
 type Feedback = { author: string; text: string };
 type ActiveRequest = { botId: string; controller: AbortController };
-
-export { defaultReplay };
 
 export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistoryStore, accountId: string, proposalUrl: string, editingNew = false, beta = false) {
   const {
@@ -311,27 +309,6 @@ function withTarget(bot: Bot, target: KalshiTarget): Bot {
 }
 
 export type WorkspaceModel = ReturnType<typeof useWorkspace>;
-
-export function defaultRange(market: Market) {
-  const { from, to } = marketRange(market);
-  return { from, to, cash: priceUnits(defaultReplay.cash), fee: priceUnits(defaultReplay.fee) };
-}
-
-export function replayInput(from: string, to: string, cash: string, fee: string) {
-  return { from: parseUtcInput(from), to: parseUtcInput(to), cash: priceUnits(cash), fee: priceUnits(fee) };
-}
-
-export function executeRun(botId: string, revision: Revision, market: Market, options: ReturnType<typeof replayInput>): RunView {
-  const result = runReplay(revision.strategy, market, options);
-  return {
-    revision, result, market,
-    primary: {
-      id: localId(), botId, strategyName: revision.strategy.name, revision: revision.number,
-      market: market.label, source: market.source, from: options.from, to: options.to,
-      cash: options.cash, fee: options.fee, netPnl: result.netPnl, drawdown: result.drawdown, fills: result.fillCount,
-    },
-  };
-}
 
 export type { BotWorkspace } from "./persistence";
 export { paperActivityLabel, paperPercent, paperReturnChart, paperReturnPercent, paperStatusLabel, paperSignedPercent, snapshotReturnChart, usePaperDeployment, type PaperReturnChartData } from "./paper";

@@ -1,6 +1,11 @@
-import { dollarUnits, formatMoney, type EquityPoint, type PaperReturnSnapshot, snapshotReturnChart, type PaperReturnChartData } from "@diskari/core";
+import {
+  dollarUnits, formatMoney, type EquityPoint, type PaperReturnSnapshot, snapshotReturnChart,
+  type PaperReturnChartData, type ReplayChartData,
+} from "@diskari/core";
 
-function LinePlot({ points, grid, zero }: { points: (readonly [number, number])[]; grid: number[]; zero: number }) {
+function LinePlot({ points, grid, zero, filled = true }: {
+  points: (readonly [number, number])[]; grid: number[]; zero: number; filled?: boolean;
+}) {
   const [firstX] = points[0];
   const [lastX, lastY] = points[points.length - 1];
   const trace = points.map(([x, y]) => `${x.toFixed(3)},${y.toFixed(3)}`).join(" ");
@@ -9,10 +14,25 @@ function LinePlot({ points, grid, zero }: { points: (readonly [number, number])[
       {grid.map((y) => <line key={y} className="equity-grid-line"
         x1="0" x2="100" y1={y} y2={y} vectorEffect="non-scaling-stroke" />)}
       <line className="equity-zero" x1="0" x2="100" y1={zero} y2={zero} vectorEffect="non-scaling-stroke" />
-      <polygon className="equity-area" points={`${trace} ${lastX},100 ${firstX},100`} />
+      {filled && <polygon className="equity-area" points={`${trace} ${lastX},100 ${firstX},100`} />}
       <polyline className="equity-trace" points={trace} vectorEffect="non-scaling-stroke" />
     </svg>
     <span className="equity-end" style={{ left: `${lastX}%`, top: `${lastY}%` }} />
+  </div>;
+}
+
+export function ReplayChart({ chart }: { chart: ReplayChartData }) {
+  if (!chart.points.length) return null;
+  return <div className="replay-chart" role="img" aria-label={chart.label}>
+    <div className="replay-chart-values" aria-hidden="true">
+      {chart.values.map(({ value, label, position }) => <span key={value} style={{ top: `${position}%` }}>{label}</span>)}
+    </div>
+    <LinePlot points={chart.points} grid={chart.values.filter(({ value }) => value !== 0).map(({ position }) => position)}
+      zero={chart.zero} filled={false} />
+    <div className="replay-chart-times" aria-hidden="true">
+      {chart.times.map((time) => <span key={time}>{time}</span>)}
+    </div>
+    <span className="replay-chart-zone" aria-hidden="true">UTC</span>
   </div>;
 }
 

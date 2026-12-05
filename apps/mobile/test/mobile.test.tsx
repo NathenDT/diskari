@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { native, resetNative } from "./native";
-import { betaRoundMs, betaStartingCash, csvTemplate, starterStrategy } from "@diskari/core";
+import { betaRoundMs, betaStartingCash, csvTemplate, markets, starterStrategy } from "@diskari/core";
 import { AuthApiError, createClient, type AuthChangeEvent, type Session } from "@supabase/supabase-js";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -408,6 +408,7 @@ it("imports native quote history, compares revisions, and saves device history",
   await click("Import quotes");
   expect(await screen.findByText("Mobile import (CSV)")).toBeTruthy();
 
+  await click("Advanced settings");
   change("Starting cash (USD)", "0");
   await click("Run replay");
   expect(screen.getByText(/Enter starting cash/)).toBeTruthy();
@@ -421,10 +422,54 @@ it("imports native quote history, compares revisions, and saves device history",
   await click("Compare revisions");
   expect(screen.getByText("Version 1 result")).toBeTruthy();
   expect(screen.getByText("Version 2 result")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Compare revisions" })).toBeNull();
+  await click("Edit setup");
+  await click("Advanced settings");
+  expect(screen.getByLabelText("Starting cash (USD)")).toHaveProperty("value", "100");
+  change("Starting cash (USD)", "0");
+  await click("Compare revisions");
+  expect(screen.getByText(/Showing the previous replay/)).toBeTruthy();
   expect(screen.getByText("Recent replays")).toBeTruthy();
   await waitFor(() => expect(native.writeStorage).toHaveBeenLastCalledWith(
     "diskari.replay-history.v1:" + accountId, expect.stringContaining("March rate decision"),
   ));
+});
+
+it("loads a Kalshi window into the replay setup with the mobile session", async () => {
+  native.platform = "ios";
+  const { client } = connect(session);
+  vi.spyOn(client.auth, "getSession").mockResolvedValue({ data: { session }, error: null });
+  const market = { ...markets[0], id: "kalshi-rate-preview", label: "Kalshi rate preview", source: "kalshi" };
+  const abandoned = deferred<Response>();
+  const request = vi.fn<typeof fetch>()
+    .mockReturnValueOnce(abandoned.promise)
+    .mockResolvedValueOnce(Response.json({
+      configured: true, series: "KXRATE", current: null,
+      recent: [{ ticker: "KXRATE-MARCH", title: "March contract", closeTime: market.closeTime, result: "yes" }],
+    }))
+    .mockResolvedValueOnce(Response.json({ market }));
+  vi.stubGlobal("fetch", request);
+  await workspace(<Replay />, "/replay");
+  expect(screen.queryByRole("button", { name: "Compare with" })).toBeNull();
+  await click("Kalshi lookup");
+  change("Series ticker", "KXOLD");
+  await click("Load series");
+  await click("Kalshi lookup");
+  expect(request.mock.calls[0][1]?.signal?.aborted).toBe(true);
+  await click("Kalshi lookup");
+  change("Series ticker", "kxrate");
+  await click("Load series");
+  expect(await screen.findByText("March contract")).toBeTruthy();
+  await act(async () => abandoned.resolve(Response.json({ configured: false })));
+  expect(screen.queryByText(/Live Kalshi markets are not configured/)).toBeNull();
+  await click("Load into replay");
+  expect(await screen.findByText("Kalshi rate preview (Kalshi)")).toBeTruthy();
+  expect(screen.queryByText("Recent replays")).toBeNull();
+  expect(request).toHaveBeenLastCalledWith("https://proposal.test/api/kalshi/markets?ticker=KXRATE-MARCH",
+    expect.objectContaining({ headers: { Authorization: `Bearer ${session.access_token}` }, credentials: "omit" }));
+  await click("Run replay");
+  expect(screen.getByRole("heading", { name: "Version 1 result" })).toBeTruthy();
+  expect(screen.getAllByText("Kalshi rate preview · Kalshi")[0]).toBeTruthy();
 });
 
 it("shows the iOS workspace tabs and signs out from Settings", async () => {

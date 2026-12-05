@@ -79,3 +79,16 @@ export function appendQuote(market: Market, quote: Quote): Market {
     .sort((left, right) => left.time - right.time);
   return { ...market, quotes };
 }
+export type KalshiSeriesSnapshot = { configured: false } | {
+  configured: true;
+  series: string | null;
+  current: {
+    ticker: string;
+    title: string;
+    closeTime: number;
+    minutesToClose: number;
+    yesBid: number | null;
+    yesAsk: number | null;
+  } | null;
+  recent: { ticker: string; title: string; closeTime: number; result: "yes" | "no" | "" }[];
+};
