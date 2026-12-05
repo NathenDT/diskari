@@ -4,7 +4,7 @@ import { z } from "zod";
 import { zodTextFormat } from "openai/helpers/zod";
 import { proposalOutput, proposalRequest, strategySpec, type ProposalRequest } from "@diskari/core";
 import { resolveTarget, type TargetIntent } from "../../../utils/kalshi/targets";
-import { readWorkspaceAccount } from "../../../utils/supabase/session";
+import { allowsApiOrigin, apiBearer, bearerCors, readApiAccount } from "../../../utils/supabase/api-access";
 import { tradingProfileMatchesDatabase, webTradingProfile } from "../../../utils/trading-profile";
 
 export const runtime = "nodejs";
@@ -61,13 +61,7 @@ Default new strategies to holding until settlement unless the user requests an e
 
 const targetIntent = z.strictObject({ kind: z.enum(["ticker", "name"]), query: z.string() });
 const kalshiProposalOutput = proposalOutput.extend({ target: targetIntent.nullable(), chatTitle: z.string().nullable() });
-const headers = { "Cache-Control": "no-store" };
-const betaHeaders = {
-  ...headers,
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Diskari-Trading-Profile",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
+const headers = bearerCors("POST, OPTIONS", "Authorization, Content-Type, X-Diskari-Trading-Profile");
 
 async function resolveKalshiProposal(intent: TargetIntent, current: NonNullable<ProposalRequest["kalshi"]>) {
   try {
@@ -92,23 +86,17 @@ async function resolveKalshiProposal(intent: TargetIntent, current: NonNullable<
 }
 
 export function OPTIONS() {
-  return new Response(null, { status: 204, headers: webTradingProfile() === "beta" ? betaHeaders : headers });
+  return new Response(null, { status: 204, headers });
 }
 
 export async function POST(request: Request) {
   const beta = webTradingProfile() === "beta";
-  const responseHeaders = beta ? betaHeaders : headers;
-  const reply = (body: unknown) => NextResponse.json(body, { headers: responseHeaders });
-  const error = (message: string, status: number) => NextResponse.json({ error: message }, { status, headers: responseHeaders });
+  const reply = (body: unknown) => NextResponse.json(body, { headers });
+  const error = (message: string, status: number) => NextResponse.json({ error: message }, { status, headers });
   const requestedProfile = request.headers.get("x-diskari-trading-profile");
   if (requestedProfile && requestedProfile !== webTradingProfile()) return error("This API uses a different trading profile.", 403);
-  const authorization = request.headers.get("authorization");
-  const bearer = authorization?.match(/^Bearer (\S+)$/i)?.[1];
-  // Browsers from other origins cannot spend the development server's model budget.
-  const origin = request.headers.get("origin");
-  if (origin && (!URL.canParse(origin) || new URL(origin).host !== request.headers.get("host")) && !(beta && bearer)) {
-    return error("Open Diskari at the same API origin.", 403);
-  }
+  const bearer = apiBearer(request);
+  if (!allowsApiOrigin(request, bearer)) return error("Open Diskari at the same API origin.", 403);
   if (!request.headers.get("content-type")?.startsWith("application/json")) return error("Send a JSON request.", 415);
   if (Number(request.headers.get("content-length")) > 16_384) return error("The request is too large.", 413);
   const body = await request.text();
@@ -123,10 +111,10 @@ export async function POST(request: Request) {
   if (!parsed.success) return error(parsed.error.issues[0]?.message ?? "Check the strategy and prompt.", 400);
   if (beta && parsed.data.kalshi) return error("Paper trading uses the shared Synthetic event market.", 400);
   if (!await tradingProfileMatchesDatabase()) return error("The API and database trading profiles must match.", 503);
-  if (beta && !(authorization ? bearer && await readWorkspaceAccount(bearer) : await readWorkspaceAccount())) {
-    return error("Sign in to create a paper strategy.", 401);
+  if ((beta || parsed.data.kalshi || bearer !== undefined) && !await readApiAccount(bearer)) {
+    return error(beta ? "Sign in to create a paper strategy." : parsed.data.kalshi
+      ? "Sign in to create a Kalshi strategy." : "Sign in to draft a strategy.", 401);
   }
-  if (parsed.data.kalshi && !await readWorkspaceAccount()) return error("Sign in to create a Kalshi strategy.", 401);
   if (!process.env.OPENAI_API_KEY) return error("OpenAI is not configured. You can edit the rules directly.", 503);
 
   try {

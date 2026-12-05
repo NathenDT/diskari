@@ -1,4 +1,37 @@
-import type { KalshiSeriesSnapshot, Market } from "@diskari/core";
+import { dollarUnits, favoriteSide, kalshiTarget, type KalshiSeriesSnapshot, type Market } from "@diskari/core";
+
+function cents(units: number) {
+  return `${(units / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}¢`;
+}
+
+export function kalshiQuotePreview(current: Extract<KalshiSeriesSnapshot, { configured: true }>["current"], showSignal = false) {
+  if (!current) return null;
+  const { title, minutesToClose, yesBid, yesAsk } = current;
+  const seconds = Math.max(0, Math.round(minutesToClose * 60));
+  const timeToClose = minutesToClose <= 0 ? "Closed"
+    : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s to close`;
+  const hasQuote = yesBid !== null && yesAsk !== null;
+  const signal = showSignal && hasQuote ? favoriteSide(yesBid, yesAsk, minutesToClose) : null;
+  return {
+    title, timeToClose, signal,
+    yes: hasQuote ? `${cents(yesBid)} / ${cents(yesAsk)}` : "—",
+    no: hasQuote ? `${cents(dollarUnits - yesAsk)} / ${cents(dollarUnits - yesBid)}` : "—",
+    signalText: !showSignal ? null : signal ? `This strategy would buy ${signal.toUpperCase()}.`
+      : !hasQuote ? "Waiting for a quote." : "Neither side is above 95¢ in the last 2.5 minutes.",
+  };
+}
+
+export async function requestKalshiTarget(url: string, ticker: string, signal: AbortSignal, bearer?: string) {
+  const response = await fetch(`${url}?target=${encodeURIComponent(ticker.trim())}`, {
+    signal,
+    ...(bearer ? { headers: { Authorization: `Bearer ${bearer}` }, credentials: "omit" as const } : {}),
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(typeof body?.error === "string" ? body.error : "Kalshi could not verify that ticker.");
+  const verified = kalshiTarget.safeParse(body?.target);
+  if (!verified.success) throw new Error("Diskari could not read the Kalshi target.");
+  return verified.data;
+}
 
 export function kalshiMarketChoices(snapshot: KalshiSeriesSnapshot | null) {
   if (!snapshot?.configured) return [];

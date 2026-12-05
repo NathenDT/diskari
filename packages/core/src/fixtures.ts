@@ -167,3 +167,11 @@ export const promptExamples = [
     text: "Add an entry condition that requires at least 150 contracts of volume in the preceding five minutes. Keep the other rules the same.",
   },
 ];
+
+export function kalshiChatExamples(hasTarget: boolean) {
+  return hasTarget ? promptExamples : [{
+    label: "Bitcoin 15-minute favorites",
+    description: "Buy the higher-priced side just before close.",
+    text: "In Bitcoin 15-minute markets, buy five contracts on the higher side at a midpoint of 95¢ or more in the last 2.5 minutes. Hold to settlement.",
+  }, ...promptExamples];
+}

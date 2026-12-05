@@ -63,6 +63,19 @@ it("uses fixed synthetic context for an authenticated Expo beta request", async 
   expect(resolve).not.toHaveBeenCalled();
 });
 
+it("allows an authenticated Expo browser to request a Kalshi proposal", async () => {
+  const body = JSON.stringify({ ...validInput, kalshi: { currentTarget: null } });
+  const expo = { origin: "https://expo.test", authorization: "Bearer expo-token" };
+  account.mockResolvedValueOnce(null);
+  await expectError(request(body, expo), 401, /Sign in to create a Kalshi strategy/);
+  expect(parse).not.toHaveBeenCalled();
+  parse.mockResolvedValue({ output_parsed: { result: { type: "proposal", strategy: newStrategy, explanation: "Buy at your threshold." }, target: null } });
+  const response = await POST(request(body, expo));
+  expect(response.status).toBe(200);
+  expect(response.headers.get("access-control-allow-origin")).toBe("*");
+  expect(account).toHaveBeenLastCalledWith("expo-token");
+});
+
 describe("strategy proposal route", () => {
   it.each([
     ["malformed origin", request(undefined, { origin: "invalid" }), 403, /same API origin/],

@@ -1,11 +1,14 @@
-import { betaMarketLabel, betaPromptExample, promptExamples, sameKalshiTarget } from "@diskari/core";
+import { betaMarketLabel, betaPromptExample, kalshiChatExamples, sameKalshiTarget } from "@diskari/core";
+import { useBotChatReplay } from "@diskari/workspace";
 import { useRouter } from "expo-router";
 import { useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useMobileWorkspace } from "./context";
+import { BotReplay } from "./bot-replay";
+import { mobileAccessToken, paperTargetUrl, useMobileWorkspace } from "./context";
+import { ChatKalshiQuote } from "./kalshi-quotes";
 import { RuleEditor, StrategyPreview } from "./strategy-editor";
-import { Button, colors, fonts, Icon, IconButton, InlineMessage, Label, layout, Page } from "./ui";
+import { Button, colors, Field, fonts, Icon, IconButton, InlineMessage, Label, layout, Page } from "./ui";
 import { appendTranscript, useVoiceInput } from "./voice-input";
 import { WorkspaceSync } from "./workspace-sync";
 
@@ -45,13 +48,16 @@ function Composer({ label, placeholder, value, waiting, compact, onChange, onSen
 export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, hosting }: {
   creating?: boolean; onSave: () => void; onReplay: () => void; toolbar?: ReactNode; paper?: ReactNode; hosting?: ReactNode;
 }) {
-  const { model, chat, beta } = useMobileWorkspace();
+  const { model, chat, chatReplays, beta } = useMobileWorkspace();
   const router = useRouter();
   const { subject, target } = model;
   const botId = subject?.id;
   const messages = subject?.messages ?? [];
   const turn = botId ? chat.turns[botId] : undefined;
-  const waiting = Boolean(turn && !turn.proposal);
+  const { canRun, targetPicker, ticker, setTicker, targetError, checkingTarget, runCurrent, closePicker, connectAndReplay, review } =
+    useBotChatReplay(model, chat, chatReplays, { beta, marketUrl: paperTargetUrl, accessToken: mobileAccessToken });
+  const pending = Boolean(turn && !turn.proposal);
+  const waiting = pending || checkingTarget;
   const stale = turn?.proposal ? model.isProposalStale(turn.proposal) : false;
   const [draft, setDraft] = useState("");
   const [answer, setAnswer] = useState("");
@@ -72,16 +78,9 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
     void chat.send(text, creating);
   }
 
-  function review(id: string, status: "applied" | "dismissed") {
-    if (!botId || !turn?.proposal) return;
-    if (status === "applied" && !model.applyProposal(turn.proposal)) return;
-    chat.clearTurn(botId);
-    model.setChat((current) => current.map((message) => message.id === id && message.role === "assistant" && message.kind === "proposal"
-      ? { ...message, status } : message), botId);
-  }
-
   const composer = <Composer label="Describe your strategy" waiting={waiting} value={draft} onChange={setDraft}
-    placeholder={creating ? "Describe when the bot should buy and sell." : "Ask for a change to the strategy rules."}
+    placeholder={beta ? "Describe when to buy and sell in the synthetic market." : creating
+      ? "Describe when to buy and which Kalshi market to use." : "Ask for a rule change or choose a Kalshi market."}
     onSend={() => send(draft)} compact={started} />;
 
   return <SafeAreaView edges={["top", "left", "right"]} style={layout.page}>
@@ -95,6 +94,8 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
             {toolbar}
           </View>
           <View style={layout.row}>
+            {!beta && tab === "Chat" && <Button icon="play-outline" disabled={!canRun || (targetPicker && !target)}
+              expanded={target ? undefined : targetPicker} onPress={runCurrent}>Run replay</Button>}
             {!beta && !creating && <Button icon="play-outline" disabled={!canOpenReplay} onPress={onReplay}>
               {model.dirty ? "Save and open replay" : "Open in replay"}
             </Button>}
@@ -118,14 +119,15 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
         </ScrollView>}
         {(!tabbed || tab === "Chat") && <>
           {beta && creating && <Label muted>Paper trading · {betaMarketLabel}</Label>}
-          {target && <Label muted>{target.title} · {target.ticker}</Label>}
           <ScrollView ref={thread} style={layout.flex} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.thread}
-            onContentSizeChange={started ? () => thread.current?.scrollToEnd({ animated: false }) : undefined}>
+            onContentSizeChange={started || targetPicker ? () => thread.current?.scrollToEnd({ animated: false }) : undefined}>
+            {!beta && target?.kind === "series" && !strategyOpen && <ChatKalshiQuote key={target.ticker} series={target.ticker} />}
+            {!beta && target?.kind === "market" && <Label muted>{target.title} · {target.ticker}</Label>}
             {!started && <>
               <Text accessibilityRole="header" style={styles.heading}>{creating ? "What should this bot do?" : "How should this strategy change?"}</Text>
               {!tabbed && composer}
               <View style={styles.examples}>
-                {(beta ? [betaPromptExample] : promptExamples).map(({ label, description, text }) =>
+                {(beta ? [betaPromptExample] : kalshiChatExamples(Boolean(target))).map(({ label, description, text }) =>
                   <Pressable key={label} accessibilityRole="button" onPress={() => send(text)} disabled={waiting}
                     style={({ pressed }) => [styles.example, pressed && styles.examplePressed]}>
                     <View style={styles.exampleTitle}><Text style={styles.exampleLabel}>{label}</Text>
@@ -139,7 +141,9 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
               if (message.kind === "text") return message.tone === "error"
                 ? <InlineMessage key={message.id} error>{message.text}</InlineMessage>
                 : <Label key={message.id}>{message.text}</Label>;
-              if (message.kind === "replay") return beta ? null : <Label key={message.id} muted>Kalshi replay · {message.target.title}</Label>;
+              const replay = !beta && botId && (message.kind === "replay" || (message.kind === "proposal" && message.replay)) && <BotReplay
+                state={chatReplays.result(botId, message.id)} retry={(input) => { void chatReplays.run(botId, message.id, input); }} />;
+              if (message.kind === "replay") return replay && <View key={message.id}>{replay}</View>;
               if (message.kind === "question") {
                 const options = message.options.filter((value) => value.trim()).slice(0, 4);
                 return <View key={message.id} style={layout.stack}>
@@ -166,15 +170,27 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
                 {live && <>
                   {stale && <InlineMessage error>The draft changed after this request. Generate a fresh proposal to apply it.</InlineMessage>}
                   <View style={layout.row}>
-                    <Button onPress={() => review(message.id, "dismissed")}>Dismiss</Button>
-                    <Button icon="checkmark" variant="primary" disabled={stale || !canApply} onPress={() => review(message.id, "applied")}>Apply to draft</Button>
+                    <Button disabled={checkingTarget} onPress={() => review(message.id, "dismissed")}>Dismiss</Button>
+                    <Button icon="checkmark" variant="primary" disabled={stale || !canApply || checkingTarget} onPress={() => review(message.id, "applied")}>Apply to draft</Button>
                   </View>
                 </>}
                 {!live && message.status === "open" && <Label muted>Not applied.</Label>}
                 {message.status === "applied" && <Label muted>Added to the draft.</Label>}
+                {replay}
               </View>;
             })}
-            {waiting && <Label muted>Drafting the strategy…</Label>}
+            {targetPicker && !target && <View style={layout.inset}>
+              <Field label="Kalshi market or series ticker" value={ticker} onChangeText={setTicker}
+                placeholder="e.g. KXBTC15M" maxLength={80} autoCapitalize="characters" editable={!checkingTarget} />
+              {targetError !== "" && <InlineMessage error>{targetError}</InlineMessage>}
+              <View style={layout.row}>
+                <Button disabled={checkingTarget} onPress={closePicker}>Cancel</Button>
+                <Button variant="primary" disabled={!ticker.trim() || !canRun} onPress={() => void connectAndReplay()}>
+                  {checkingTarget ? "Verifying ticker…" : "Link and replay"}
+                </Button>
+              </View>
+            </View>}
+            {pending && <Label muted>Drafting the strategy…</Label>}
             {beta && paper}
           </ScrollView>
           {!creating && canSave && <View style={styles.save}><Button variant="primary" onPress={onSave}>Save revision</Button></View>}

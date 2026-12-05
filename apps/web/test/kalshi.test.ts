@@ -1,9 +1,9 @@
 import { newStrategy, type KalshiReplaySummary, type KalshiTarget, type StrategySpec } from "@diskari/core";
 import { constants, generateKeyPairSync, verify } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { POST as replayPost } from "../app/api/kalshi/replay/route";
+import { OPTIONS as replayOptions, POST as replayPost } from "../app/api/kalshi/replay/route";
 import { GET as marketsGet, OPTIONS as marketsOptions } from "../app/api/kalshi/markets/route";
-import { DELETE, GET, POST } from "../app/api/kalshi/credentials/route";
+import { DELETE, GET, OPTIONS as credentialsOptions, POST } from "../app/api/kalshi/credentials/route";
 import { assertPrivateKey, signKalshiRequest } from "../utils/kalshi/crypto";
 import { resolveTarget } from "../utils/kalshi/targets";
 import { bookPrices, listedMarkets } from "../utils/kalshi/market";
@@ -42,10 +42,10 @@ function memory() {
   };
 }
 
-function request(path: string, method = "GET", body?: unknown) {
+function request(path: string, method = "GET", body?: unknown, headers?: Record<string, string>) {
   return new Request(`http://diskari.test${path}`, {
     method,
-    headers: { "content-type": "application/json", host: "diskari.test" },
+    headers: { "content-type": "application/json", host: "diskari.test", ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
@@ -60,12 +60,14 @@ it("blocks every exchange endpoint in the beta before calling the account or exc
   vi.stubGlobal("fetch", vi.fn());
   mocks.account.mockClear();
   expect((await POST()).status).toBe(410);
-  expect((await GET()).status).toBe(410);
+  expect((await GET(request("/api/kalshi/credentials"))).status).toBe(410);
   expect((await DELETE(request("/api/kalshi/credentials", "DELETE", {}))).status).toBe(410);
   expect((await replayPost(request("/api/kalshi/replay", "POST", {}))).status).toBe(410);
   expect((await marketsGet(request("/api/kalshi/markets?target=KXBTC15M"))).status).toBe(410);
   expect((await marketsGet(request("/api/kalshi/markets?ticker=KXBTC15M-OLD"))).status).toBe(410);
   expect(marketsOptions().status).toBe(410);
+  expect(replayOptions().status).toBe(410);
+  expect(credentialsOptions().status).toBe(410);
   expect(mocks.account).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
 });
@@ -85,16 +87,53 @@ describe("Kalshi key storage", () => {
 
   it("rejects new personal keys and keeps deletion available for existing accounts", async () => {
     mocks.account.mockResolvedValueOnce(null);
-    expect((await GET()).status).toBe(401);
+    expect((await GET(request("/api/kalshi/credentials"))).status).toBe(401);
     expect((await POST()).status).toBe(410);
     const client = memory();
     client.users.set(userId, { user_id: userId, key_id: keyId, private_key: "encrypted legacy key" });
     mocks.service.mockReturnValue(client);
-    expect((await (await GET()).json()).user).toEqual({ configured: true });
+    expect((await (await GET(request("/api/kalshi/credentials"))).json()).user).toEqual({ configured: true });
     const cleared = await DELETE(request("/api/kalshi/credentials", "DELETE", {}));
     expect((await cleared.json()).user).toEqual({ configured: false });
     expect(client.users.has(userId)).toBe(false);
   });
+
+  it("lets an authenticated Expo client read and clear only its own saved key", async () => {
+    const path = "/api/kalshi/credentials";
+    const origin = { origin: "https://expo.test" };
+    const auth = { ...origin, authorization: "Bearer expo-token" };
+    const client = memory();
+    const row = { key_id: keyId, private_key: "encrypted test key" };
+    client.users.set(userId, row);
+    client.users.set("other-user", row);
+    mocks.service.mockReturnValue(client);
+    expect(credentialsOptions().headers.get("access-control-allow-methods")).toContain("DELETE");
+    expect((await GET(request(path, "GET", undefined, origin))).status).toBe(403);
+    mocks.account.mockResolvedValueOnce(null);
+    expect((await DELETE(request(path, "DELETE", {}, { ...origin, authorization: "Bearer invalid-token" }))).status).toBe(401);
+    expect(client.users.size).toBe(2);
+    const status = await GET(request(path, "GET", undefined, auth));
+    expect(status.headers.get("access-control-allow-origin")).toBe("*");
+    expect(status.headers.get("access-control-allow-credentials")).toBeNull();
+    expect(await status.json()).toEqual({ user: { configured: true } });
+    expect(await (await DELETE(request(path, "DELETE", {}, auth))).json()).toEqual({ user: { configured: false } });
+    expect(mocks.account).toHaveBeenLastCalledWith("expo-token");
+    expect([...client.users.keys()]).toEqual(["other-user"]);
+  });
+});
+
+it("validates the Expo bearer before processing replay input", async () => {
+  const path = "/api/kalshi/replay";
+  const origin = { origin: "https://expo.test" };
+  const auth = { ...origin, authorization: "Bearer expo-token" };
+  expect(replayOptions().headers.get("access-control-allow-headers")).toContain("Authorization");
+  expect((await replayPost(request(path, "POST", {}, origin))).status).toBe(403);
+  mocks.account.mockResolvedValueOnce(null);
+  expect((await replayPost(request(path, "POST", {}, auth))).status).toBe(401);
+  const invalidInput = await replayPost(request(path, "POST", {}, auth));
+  expect(invalidInput.status).toBe(400);
+  expect(invalidInput.headers.get("access-control-allow-origin")).toBe("*");
+  expect(mocks.account).toHaveBeenLastCalledWith("expo-token");
 });
 
 describe("Kalshi market route", () => {

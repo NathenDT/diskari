@@ -2,8 +2,7 @@ import { RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, 
 import { File as RecordingFile } from "expo-file-system";
 import { useEffect, useRef, useState } from "react";
 import { Platform } from "react-native";
-import { apiOrigin } from "./context";
-import { supabase } from "./supabase";
+import { apiOrigin, mobileAccessToken } from "./context";
 import { mobileTradingProfile } from "./trading-profile";
 
 const recordingLimitMs = 60_000;
@@ -105,7 +104,7 @@ export function useVoiceInput(onText: (text: string) => void, paused: boolean) {
     const active = new AbortController();
     controller.current = active;
     try {
-      const token = (await supabase?.auth.getSession())?.data.session?.access_token;
+      const token = await mobileAccessToken();
       if (active.signal.aborted || !mounted.current) return;
       const body = new FormData();
       body.append("audio", await recordingFile(uri));
@@ -114,8 +113,9 @@ export function useVoiceInput(onText: (text: string) => void, paused: boolean) {
         method: "POST",
         body,
         signal: active.signal,
+        credentials: "omit",
         headers: {
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          Authorization: `Bearer ${token}`,
           ...(beta ? { "X-Diskari-Trading-Profile": "beta" } : {}),
         },
       });

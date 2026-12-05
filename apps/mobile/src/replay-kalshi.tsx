@@ -1,82 +1,76 @@
 import { useEffect, useRef, useState } from "react";
 import { kalshiMarketChoices, requestKalshiMarket } from "@diskari/workspace";
-import type { KalshiSeriesSnapshot, Market } from "@diskari/core";
+import type { Market } from "@diskari/core";
 import { View } from "react-native";
-import { paperTargetUrl } from "./context";
-import { supabase } from "./supabase";
+import { mobileAccessToken, paperTargetUrl } from "./context";
+import { KalshiQuotes, useKalshiSnapshot } from "./kalshi-quotes";
 import { Button, Choice, Field, InlineMessage, Label, layout } from "./ui";
 
-export function ReplayKalshi({ preset, onLoad }: { preset: string; onLoad: (market: Market) => void }) {
+export function ReplayKalshi({ preset, showSignal, onLoad }: { preset: string; showSignal: boolean; onLoad: (market: Market) => void }) {
   const [series, setSeries] = useState(preset);
-  const [snapshot, setSnapshot] = useState<KalshiSeriesSnapshot | null>(null);
-  const [ticker, setTicker] = useState("");
-  const [busy, setBusy] = useState<"series" | "ticker" | null>(null);
+  const [draft, setDraft] = useState(preset);
+  const [reload, setReload] = useState(0);
+  const [selected, select] = useState("");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
+  const { snapshot, error: quoteError } = useKalshiSnapshot(series, { reload });
+  const choices = kalshiMarketChoices(snapshot);
+  const ticker = choices.some((choice) => choice.value === selected) ? selected : choices[0]?.value ?? "";
 
-  function cancel() {
+  function cancelHistory() {
     pending.current?.abort();
     pending.current = null;
-    setBusy(null);
+    setBusy(false);
     setError("");
   }
 
-  async function load(kind: "series" | "ticker") {
-    cancel();
-    const controller = new AbortController();
-    pending.current = controller;
-    setBusy(kind);
-    if (kind === "series") {
-      setSnapshot(null);
-      setTicker("");
-    }
+  function loadSeries() {
+    cancelHistory();
+    select("");
+    setSeries(draft.trim().toUpperCase());
+    setReload((value) => value + 1);
+  }
+
+  async function loadHistory() {
+    if (!ticker || pending.current) return;
+    const request = new AbortController();
+    pending.current = request;
+    setBusy(true);
+    setError("");
     try {
-      const session = await supabase?.auth.getSession();
-      const bearer = session?.data.session?.access_token;
-      if (!bearer) throw new Error("Sign in to load Kalshi markets.");
-      if (controller.signal.aborted) return;
-      const body = await requestKalshiMarket(paperTargetUrl, kind === "series" ? { series: series.trim().toUpperCase() } : { ticker },
-        controller.signal, bearer);
-      if (controller.signal.aborted) return;
-      if ("configured" in body && (kind === "series" || !body.configured)) {
-        setSnapshot(body);
-        setTicker(kalshiMarketChoices(body)[0]?.value ?? "");
-      } else if (kind === "ticker" && "market" in body && body.market) {
-        onLoad(body.market);
-      } else {
-        throw new Error("The Kalshi market could not be loaded.");
-      }
+      const token = await mobileAccessToken();
+      if (request.signal.aborted) return;
+      const body = await requestKalshiMarket(paperTargetUrl, { ticker }, request.signal, token);
+      if (request.signal.aborted) return;
+      if (!("market" in body) || !body.market) throw new Error("That market history could not be loaded.");
+      onLoad(body.market);
     } catch (cause) {
-      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "The Kalshi market could not be loaded.");
+      if (!request.signal.aborted) setError(cause instanceof Error ? cause.message : "That market history could not be loaded.");
     } finally {
-      if (pending.current === controller) {
+      if (pending.current === request && !request.signal.aborted) {
         pending.current = null;
-        setBusy(null);
+        setBusy(false);
       }
     }
   }
 
-  const choices = kalshiMarketChoices(snapshot);
   if (!paperTargetUrl) return <InlineMessage>Kalshi lookup is unavailable. The app server is not configured.</InlineMessage>;
   return <View style={layout.inset}>
     <Label muted>Load recent or open contracts from a Kalshi series</Label>
-    <Field label="Series ticker" autoCapitalize="characters" placeholder="e.g. KXBTC15M" value={series} onChangeText={(next) => {
-      cancel();
-      setSnapshot(null);
-      setTicker("");
-      setSeries(next);
+    <Field label="Series ticker" autoCapitalize="characters" placeholder="e.g. KXBTC15M" value={draft} onChangeText={(next) => {
+      cancelHistory();
+      setSeries("");
+      setDraft(next);
     }} />
-    <Button disabled={!series.trim() || busy !== null} onPress={() => void load("series")}>
-      {busy === "series" ? "Loading series…" : "Load series"}
-    </Button>
+    <Button disabled={!draft.trim()} onPress={loadSeries}>Load series</Button>
+    <KalshiQuotes series={series} snapshot={snapshot} error={quoteError} showSignal={showSignal} />
     {error !== "" && <InlineMessage error>{error}</InlineMessage>}
-    {snapshot?.configured === false && <InlineMessage>Live Kalshi markets are not configured for this app.</InlineMessage>}
-    {snapshot?.configured && choices.length === 0 && <Label muted>No available contracts in {snapshot.series}</Label>}
     {choices.length > 0 && <>
-      <Choice label="Market window" value={ticker} choices={choices} onChange={(next) => { cancel(); setTicker(next); }} />
-      <Button disabled={!ticker || busy !== null} onPress={() => void load("ticker")}>
-        {busy === "ticker" ? "Loading history…" : "Load into replay"}
+      <Choice label="Market window" value={ticker} choices={choices} onChange={(next) => { cancelHistory(); select(next); }} />
+      <Button disabled={!ticker || busy} onPress={() => void loadHistory()}>
+        {busy ? "Loading history…" : "Load into replay"}
       </Button>
     </>}
   </View>;

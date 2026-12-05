@@ -1,34 +1,36 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { readWorkspaceAccount } from "../../../../utils/supabase/session";
+import { allowsApiOrigin, apiBearer, bearerCors, readApiAccount } from "../../../../utils/supabase/api-access";
 import { clearCredential, credentialStatus } from "../../../../utils/kalshi/store";
-import { publicTradingAvailable } from "../../../../utils/trading-profile";
+import { publicTradingAvailable, webTradingProfile } from "../../../../utils/trading-profile";
 
 export const runtime = "nodejs";
 
 const clearBody = z.strictObject({});
+const headers = bearerCors("GET, DELETE, OPTIONS");
 
 function error(message: string, status: number) {
-  return NextResponse.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
-}
-
-function sameOrigin(request: Request) {
-  const origin = request.headers.get("origin");
-  return !origin || (URL.canParse(origin) && new URL(origin).host === request.headers.get("host"));
+  return NextResponse.json({ error: message }, { status, headers });
 }
 
 async function accountOrError(request: Request) {
-  if (!sameOrigin(request)) return error("Open Diskari at the same API origin.", 403);
-  const account = await readWorkspaceAccount();
+  const bearer = apiBearer(request);
+  if (!allowsApiOrigin(request, bearer)) return error("Open Diskari at the same API origin.", 403);
+  const account = await readApiAccount(bearer);
   return account ?? error("Sign in to manage your saved Kalshi key.", 401);
 }
 
-export async function GET() {
+export function OPTIONS() {
+  if (webTradingProfile() === "beta") return error("Kalshi connections are unavailable.", 410);
+  return new Response(null, { status: 204, headers });
+}
+
+export async function GET(request: Request) {
   if (!await publicTradingAvailable()) return error("Kalshi connections are unavailable.", 410);
-  const account = await readWorkspaceAccount();
-  if (!account) return error("Sign in to manage your saved Kalshi key.", 401);
+  const account = await accountOrError(request);
+  if (account instanceof Response) return account;
   try {
-    return NextResponse.json(await credentialStatus(account.id), { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json(await credentialStatus(account.id), { headers });
   } catch (cause) {
     return error(cause instanceof Error ? cause.message : "Kalshi credentials could not be read.", 503);
   }
@@ -53,7 +55,7 @@ export async function DELETE(request: Request) {
   if (!parsed.success) return error("The request is not valid.", 400);
   try {
     await clearCredential(account.id);
-    return NextResponse.json(await credentialStatus(account.id), { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json(await credentialStatus(account.id), { headers });
   } catch (cause) {
     return error(cause instanceof Error ? cause.message : "Kalshi credentials could not be removed.", 503);
   }

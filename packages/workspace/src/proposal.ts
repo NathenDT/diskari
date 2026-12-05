@@ -24,6 +24,7 @@ export async function requestBotProposal(url: string, bot: Bot, { prompt, feedba
       ...(beta ? { "X-Diskari-Trading-Profile": "beta" } : {}),
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
     },
+    ...(accessToken ? { credentials: "omit" as const } : {}),
     body: JSON.stringify({
       prompt,
       currentStrategy: starting ? null : parsed.data,

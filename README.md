@@ -17,7 +17,7 @@ For account access, set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUB
 
 Copy `apps/mobile/.env.example` to `apps/mobile/.env.local` and set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to the same project URL and publishable key as the web app. In Supabase Auth URL Configuration, add `diskari://auth/callback` to Redirect URLs. Open the confirmation email on the device that started sign-up. A development or installed build registers the `diskari` scheme. On a local simulator, run `pnpm --filter @diskari/mobile exec expo run:ios` or `pnpm --filter @diskari/mobile exec expo run:android` to build and open the app.
 
-Run `pnpm dev:mobile` to start Expo. If testing the Expo app in a browser, add that Expo origin’s `/auth/callback` to Supabase Redirect URLs. To enable the native AI assistant, point `EXPO_PUBLIC_API_URL` at the Next.js origin.
+Run `pnpm dev:mobile` to start Expo. If testing the Expo app in a browser, add that Expo origin’s `/auth/callback` to Supabase Redirect URLs. Point `EXPO_PUBLIC_API_URL` at the Next.js origin for AI chat, voice input, and Kalshi features. Deploy the Next.js API before releasing an updated Expo build that uses these endpoints.
 
 For the floating Liquid Glass workspace tab bar, press `Shift+i` in the Expo terminal and choose a simulator running iOS 26 or later. Expo opens the existing simulator when you press `i`, and earlier iOS versions render their standard native tab bar.
 
@@ -31,9 +31,9 @@ Restart Expo after changing the environment. The Next.js dev command binds to al
 
 ## Build and replay
 
-1. On web, open a bot or create one in **My Bots**. Describe the rules and name a Kalshi series or market in chat. Sending the first message creates a named draft in **My Bots**. Use **Strategy** to edit rules directly. **Use as feedback** on a Feed comment opens a private fork with the comment attached.
+1. On web or mobile, open a bot or create one in **My Bots**. Describe the rules and name a Kalshi series or market in chat. Sending the first message creates a named draft in **My Bots**. Use **Strategy** to edit rules directly.
 2. Review the proposed rules and market, then select **Apply to draft**. Chat replays the rules on one settled market or up to five recent markets in a series and shows the simulated results. Select **Save revision** to save the rules and target. Use **Run replay** to replay the current draft again.
-3. In the standalone **Replay** view, choose a synthetic market or import a quote CSV using the template in **Import CSV**. The CSV uses one market per file, with oldest-first, unique timestamps, YES bid and ask in dollars, and incremental traded volume per row. Provide a market close time in UTC. Add the settlement time and side together when available.
+3. In the standalone **Replay** view, choose a synthetic market, use **Kalshi lookup** to preview quotes and load a contract, or import a quote CSV using the template in **Import CSV**. The CSV uses one market per file, with oldest-first, unique timestamps, YES bid and ask in dollars, and incremental traded volume per row. Provide a market close time in UTC. Add the settlement time and side together when available.
 4. Run a revision or compare two revisions on identical replay settings. Quotes and fills are simulated with a flat fee per contract and next-quote bid or ask prices. The simulator assumes sufficient depth at the quoted price. A position without a recorded settlement remains open and is marked at the final available bid.
 
 Bots, drafts, and saved revisions sync to your Supabase account. Recent replay summaries are stored on the device, and imported quotes last for the current session. The gallery uses fictional creators and synthetic data. Account sharing and live order execution are outside this prototype.
