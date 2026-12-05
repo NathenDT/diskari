@@ -1,6 +1,8 @@
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
-import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { useMemo, useRef, useState, type ComponentRef } from "react";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView as TabSafeAreaView } from "react-native-screens/experimental";
 import {
   authorNameFromEmail, centUnits, conditionLabel, exampleFromPost, feedBodyMax, feedCommentBodyMax, feedSourceId,
   formatFeedTime, formatMoney,
@@ -14,9 +16,9 @@ import { Button, Choice, Field, InlineMessage, Icon, Label, colors, fonts, layou
 
 export default function Feed() {
   const { beta } = useMobileWorkspace();
-  const { bot } = useLocalSearchParams<{ bot?: string }>();
+  const { bot, compose } = useLocalSearchParams<{ bot?: string; compose?: string }>();
   const preselected = typeof bot === "string" ? bot : undefined;
-  return beta ? <Redirect href="/replay" /> : <CommunityFeed key={preselected} preselected={preselected} />;
+  return beta ? <Redirect href="/replay" /> : <CommunityFeed key={preselected ? `${preselected}:${compose ?? ""}` : undefined} preselected={preselected} />;
 }
 
 function CommunityFeed({ preselected }: { preselected?: string }) {
@@ -30,9 +32,11 @@ function CommunityFeed({ preselected }: { preselected?: string }) {
   const demo = useDemoDiscussion(accountId, author);
   const saved = useMemo(() => savedBotSnapshots(model.state.bots), [model.state.bots]);
   const [body, setBody] = useState("");
+  const [composing, setComposing] = useState(Boolean(preselected));
   const [botId, setBotId] = useState(preselected ?? "");
   const [includeReturns, setIncludeReturns] = useState(false);
   const [openPostId, setOpenPostId] = useState<string | null>(null);
+  const feedScroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const selected = saved.find((bot) => bot.id === botId) ?? saved[0];
   const paper = selected && hosting.returns(selected.id);
   const attachment = paper && paper.snapshot.revisionNumber === selected?.revisionNumber ? paper : null;
@@ -48,7 +52,16 @@ function CommunityFeed({ preselected }: { preselected?: string }) {
       botId: selected.id, revisionNumber: selected.revisionNumber, runId: attachment.runId,
       throughSequence: attachment.snapshot.points.at(-1)![2],
     } : undefined);
-    if (posted) { setBody(""); setIncludeReturns(false); }
+    if (posted) {
+      setBody("");
+      setIncludeReturns(false);
+      setComposing(false);
+      feedScroll.current?.scrollTo({ y: 0, animated: false });
+    }
+  }
+
+  function closeComposer() {
+    if (!feed.posting) setComposing(false);
   }
 
   const openedPost = openPostId === demo.post?.id ? demo.post : feed.posts.find((post) => post.id === openPostId);
@@ -69,52 +82,70 @@ function CommunityFeed({ preselected }: { preselected?: string }) {
       onDeleteComment={isDemo ? demo.removeComment : (id) => void feed.removeComment(sourceId, id)} />;
   }
 
-  return <Page title="Community feed" subtitle="Share a strategy and compare replay notes">
-    <WorkspaceSync />
-    {feed.error && <View style={layout.stack}>
-      <InlineMessage error>{feed.error}</InlineMessage>
-      {feed.status === "error" && <Button onPress={() => void feed.reload()}>Retry</Button>}
-    </View>}
-    {openedPost ? <>
-      <Button icon="arrow-back" variant="text" style={styles.back} onPress={() => setOpenPostId(null)}>Back to discussions</Button>
-      {renderPost(openedPost, true)}
-    </> : <>
-      <View style={[layout.panel, styles.content]}>
-        <View style={styles.composerRow}>
-          <Avatar name={author} />
-          <View style={layout.flex}>
-            <Text style={styles.author}>Share a bot</Text>
-            <TextInput accessibilityLabel="Post text" multiline maxLength={feedBodyMax} value={body}
-              onChangeText={setBody} placeholder="What are you testing?" placeholderTextColor={colors.dim} style={styles.caption} />
-          </View>
-        </View>
-        <View style={[layout.between, styles.botFooter]}>
-          <View style={layout.flex}>
-            {selected
-              ? <Choice label="Bot to show" value={selected.id} choices={saved.map((bot) => ({ value: bot.id, label: bot.name }))} onChange={(value) => { setBotId(value); setIncludeReturns(false); }} />
-              : <Label muted>Save a bot to share it here</Label>}
-          </View>
-          <Button style={styles.postButton} variant="primary" icon="paper-plane-outline"
-            disabled={!model.ready || !selected || !body.trim() || feed.posting || (includeReturns && !attachment)} onPress={() => void publish()}>
-            {feed.posting ? "Posting…" : "Post"}
-          </Button>
-        </View>
-        {(attachment || includeReturns) && <View style={layout.stack}>
-          <View style={layout.between}>
-            <Label>Include paper returns</Label>
-            <Switch accessibilityLabel="Include paper returns" value={includeReturns} onValueChange={setIncludeReturns} />
-          </View>
-          {includeReturns && (attachment ? <PaperReturnMini snapshot={attachment.snapshot} />
-            : <Label muted>Paper returns are unavailable.</Label>)}
+  const feedPage = <View style={layout.page}>
+    <Page brand scrollRef={feedScroll} contentStyle={!openedPost && styles.feedContent}>
+      <WorkspaceSync />
+      {feed.error !== "" && <View style={layout.stack}>
+        <InlineMessage error>{feed.error}</InlineMessage>
+        {feed.status === "error" && <Button onPress={() => void feed.reload()}>Retry</Button>}
+      </View>}
+      {openedPost ? <>
+        <Button icon="arrow-back" variant="text" style={styles.back} onPress={() => setOpenPostId(null)}>Back to discussions</Button>
+        {renderPost(openedPost, true)}
+      </> : <>
+        {feed.status === "loading" && <Label muted>Loading discussions…</Label>}
+        {feed.status === "ready" && feed.posts.length === 0 && <Label muted>No community posts yet</Label>}
+        {(feed.posts.length > 0 || demo.post) && <View style={[layout.panel, styles.timeline]}>
+          {feed.posts.map((post) => renderPost(post))}
+          {demo.post && renderPost(demo.post)}
         </View>}
-      </View>
-      <Text accessibilityRole="header" style={styles.heading}>Discussions</Text>
-      {feed.status === "loading" && <Label muted>Loading discussions…</Label>}
-      {feed.status === "ready" && feed.posts.length === 0 && <Label muted>No community posts yet</Label>}
-      {feed.posts.map((post) => renderPost(post))}
-      {demo.post && renderPost(demo.post)}
-    </>}
-  </Page>;
+      </>}
+    </Page>
+    {!openedPost && <View pointerEvents="box-none" style={styles.composeDock}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Share a bot" onPress={() => setComposing(true)}
+        style={({ pressed }) => [styles.composeButton, pressed && styles.composePressed]}>
+        <Icon name="add" size={24} color={colors.accentInk} />
+      </Pressable>
+    </View>}
+  </View>;
+
+  return <>
+    {Platform.OS === "ios" ? <TabSafeAreaView edges={{ bottom: true }} style={layout.page}>{feedPage}</TabSafeAreaView> : feedPage}
+    {composing && <Modal visible presentationStyle="fullScreen" animationType="slide" onRequestClose={closeComposer}>
+      <SafeAreaProvider>
+        <SafeAreaView style={layout.page} accessibilityViewIsModal>
+          <KeyboardAvoidingView style={layout.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+            <View style={styles.composeHeader}>
+              <Button variant="text" disabled={feed.posting} onPress={closeComposer}>Cancel</Button>
+              <Button variant="primary" disabled={!model.ready || !selected || !body.trim() || feed.posting || (includeReturns && !attachment)}
+                onPress={() => void publish()}>{feed.posting ? "Posting…" : "Post"}</Button>
+            </View>
+            <ScrollView contentContainerStyle={layout.content} keyboardShouldPersistTaps="handled">
+              <Text style={styles.composeTitle} accessibilityRole="header">Share a bot</Text>
+              <TextInput accessibilityLabel="Post text" multiline maxLength={feedBodyMax} value={body}
+                onChangeText={setBody} editable={!feed.posting} placeholder="What are you testing?"
+                placeholderTextColor={colors.dim} style={styles.caption} />
+              {selected ? <Choice label="Bot to show" value={selected.id} choices={saved.map((bot) => ({ value: bot.id, label: bot.name }))}
+                onChange={(value) => { setBotId(value); setIncludeReturns(false); }} />
+                : <Label muted>{model.ready ? "Save a bot to share it here" : "Loading saved bots…"}</Label>}
+              {(attachment || includeReturns) && <View style={layout.stack}>
+                <View style={layout.between}>
+                  <Label>Include paper returns</Label>
+                  <Switch accessibilityLabel="Include paper returns" value={includeReturns} onValueChange={setIncludeReturns}
+                    trackColor={{ false: colors.control, true: colors.accent }} disabled={feed.posting} />
+                </View>
+                {includeReturns && (attachment ? <View style={layout.inset}>
+                  <Text style={styles.author}>{selected?.name}</Text>
+                  <PaperReturnMini snapshot={attachment.snapshot} wide />
+                </View> : <Label muted>Paper returns are unavailable.</Label>)}
+              </View>}
+              {feed.error !== "" && <InlineMessage error>{feed.error}</InlineMessage>}
+            </ScrollView>
+          </KeyboardAvoidingView>
+        </SafeAreaView>
+      </SafeAreaProvider>
+    </Modal>}
+  </>;
 }
 
 function FeedPostCard({ post, accountId, ready, demo, open, onOpen, onUse, onDelete, onLike, onRepost, onComment, onDeleteComment }: {
@@ -144,12 +175,11 @@ function FeedPostCard({ post, accountId, ready, demo, open, onOpen, onUse, onDel
     if (saved) setDraft("");
   }
 
-  const comments = open ? post.comments : post.comments.slice(0, 2);
   const count = post.comments.length;
   const replies = `${count} ${count === 1 ? "reply" : "replies"}`;
   const likeLabel = post.likeCount ? `${post.likeCount} ${post.likeCount === 1 ? "like" : "likes"}` : "Like";
 
-  return <View style={layout.panel}>
+  return <View style={open ? layout.panel : styles.timelinePost}>
     <View style={styles.content}>
       {demo && <Label muted>Demo discussion · Fictional conversation</Label>}
       {post.repostOf && <Label muted>{post.authorName} reposted</Label>}
@@ -168,16 +198,14 @@ function FeedPostCard({ post, accountId, ready, demo, open, onOpen, onUse, onDel
           <SideTag side={strategy.side} />
         </View>
         {Boolean(strategy.description) && <Label muted>{strategy.description}</Label>}
+        <Text style={styles.author}>Entry rules</Text>
         {strategy.entry.conditions.map((condition, index) => <Label muted key={index}>{conditionLabel(condition)}</Label>)}
-        <View style={[layout.between, styles.botFooter]}>
-          <Label muted>{strategy.contracts} contracts · {formatMoney(strategy.maxEntryCostCents * centUnits)} cap</Label>
-          {onUse && <Button icon="git-branch-outline" disabled={!ready} variant="text" onPress={onUse}>Use this bot</Button>}
+        <View style={layout.stack}>
+          <Label muted>{strategy.contracts} {strategy.contracts === 1 ? "contract" : "contracts"} · {formatMoney(strategy.maxEntryCostCents * centUnits)} cap</Label>
+          {onUse && <Button disabled={!ready} onPress={onUse}>Use this bot</Button>}
         </View>
+        {post.paperReturn && <View style={layout.divider}><PaperReturnMini snapshot={post.paperReturn} wide /></View>}
       </View>
-      {post.paperReturn && <View style={layout.between}>
-        <Label muted>Simulated paper return · Version {post.paperReturn.revisionNumber}</Label>
-        <PaperReturnMini snapshot={post.paperReturn} />
-      </View>}
       <View style={styles.actions}>
         {!open && <Button icon="chatbubble-outline" variant="text" onPress={onOpen}>{count ? replies : "Reply"}</Button>}
         <Pressable accessibilityRole="togglebutton" accessibilityState={{ checked: post.liked }} onPress={onLike}
@@ -190,9 +218,9 @@ function FeedPostCard({ post, accountId, ready, demo, open, onOpen, onUse, onDel
         </Button>}
       </View>
     </View>
-    {(open || comments.length > 0) && <View style={styles.thread}>
-      {open && <Text accessibilityRole="header" style={styles.heading}>{count ? replies : "Replies"}</Text>}
-      {comments.map((comment) => <View key={comment.id} style={styles.replyRow}>
+    {open && <View style={styles.thread}>
+      <Text accessibilityRole="header" style={styles.heading}>{count ? replies : "Replies"}</Text>
+      {post.comments.map((comment) => <View key={comment.id} style={styles.replyRow}>
         <Avatar name={comment.authorName} small />
         <View style={layout.flex}>
           <View style={layout.row}>
@@ -200,16 +228,12 @@ function FeedPostCard({ post, accountId, ready, demo, open, onOpen, onUse, onDel
             <Label muted>{formatFeedTime(comment.createdAt)}</Label>
           </View>
           <Label>{comment.body}</Label>
-          {open && comment.userId === accountId && <Button variant="text" onPress={() => onDeleteComment(comment.id)}>Delete reply</Button>}
+          {comment.userId === accountId && <Button variant="text" onPress={() => onDeleteComment(comment.id)}>Delete reply</Button>}
         </View>
       </View>)}
-      {open ? <>
-        <Field label={demo ? "Write a practice reply" : "Write a reply"} multiline maxLength={feedCommentBodyMax}
-          value={draft} onChangeText={setDraft} />
-        <Button variant="primary" disabled={!draft.trim() || sending} onPress={() => void sendComment()}>{sending ? "Sending…" : "Reply"}</Button>
-      </> : <Button variant="text" icon="arrow-forward-outline" onPress={onOpen}>
-        {count > comments.length ? `View all ${count} replies` : "Open discussion"}
-      </Button>}
+      <Field label={demo ? "Write a practice reply" : "Write a reply"} multiline maxLength={feedCommentBodyMax}
+        value={draft} onChangeText={setDraft} />
+      <Button variant="primary" disabled={!draft.trim() || sending} onPress={() => void sendComment()}>{sending ? "Sending…" : "Reply"}</Button>
     </View>}
   </View>;
 }
@@ -222,17 +246,24 @@ function Avatar({ name, small = false }: { name: string; small?: boolean }) {
 }
 
 const styles = StyleSheet.create({
+  feedContent: { paddingBottom: 88 },
+  timeline: { overflow: "hidden" },
+  timelinePost: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+  composeDock: { position: "absolute", bottom: 16, width: "100%", maxWidth: 680, alignSelf: "center", alignItems: "flex-end", paddingHorizontal: 16 },
+  composeButton: { width: 52, height: 52, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: colors.accent },
+  composePressed: { opacity: 0.76 },
+  composeHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingVertical: 8,
+    width: "100%", maxWidth: 680, alignSelf: "center", borderBottomWidth: 1, borderBottomColor: colors.line },
+  composeTitle: { color: colors.ink, fontFamily: fonts.heading, fontSize: 28, lineHeight: 32 },
   heading: { color: colors.ink, fontFamily: fonts.heading, fontSize: 20, marginTop: 4 },
   back: { alignSelf: "flex-start" },
-  composerRow: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  caption: { paddingVertical: 8, minHeight: 60, color: colors.ink, fontFamily: fonts.body, fontSize: 16, lineHeight: 24, textAlignVertical: "top" },
-  postButton: { alignSelf: "flex-end" },
+  caption: { padding: 12, minHeight: 104, color: colors.ink, backgroundColor: colors.inset, borderWidth: 1, borderColor: colors.control,
+    borderRadius: 8, fontFamily: fonts.body, fontSize: 16, lineHeight: 24, textAlignVertical: "top" },
   content: { padding: 16, gap: 12 },
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
   replyRow: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
   author: { color: colors.ink, fontSize: 14, fontFamily: fonts.strong },
   body: { color: colors.ink, fontSize: 16, lineHeight: 24, fontFamily: fonts.body },
-  botFooter: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 8 },
   liked: { color: colors.accent },
   actions: { flexDirection: "row", alignItems: "center", gap: 4, flexWrap: "wrap" },
   like: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 40, paddingHorizontal: 8 },

@@ -1,16 +1,16 @@
 "use client";
 
-import { ArrowLeft, ArrowUpRight, GitFork, Heart, MessageCircle, Repeat2, Send, SlidersHorizontal, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, GitFork, Heart, MessageCircle, Repeat2, SquarePen, Trash2 } from "lucide-react";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import {
   authorNameFromEmail, centUnits, conditionLabel, exampleFromPost, feedBodyMax, feedCommentBodyMax, feedSourceId,
-  formatFeedTime, formatMoney, sideLabel, type CommunityExample, type FeedComment, type StrategySpec,
+  formatFeedTime, formatMoney, sideLabel, type CommunityExample, type FeedComment, type PaperReturnSnapshot, type StrategySpec,
 } from "@diskari/core";
 import { savedBotSnapshots, useDemoDiscussion, useFeed, type Bot, type FeedEntry, type useBotHosting } from "@diskari/workspace";
 import { PaperReturnMini } from "./chart";
 import { createClient } from "../utils/supabase/client";
 
-export function Discover({ onFork, ready, bots, accountId, email, shareBot, paperFor }: {
+export function Feed({ onFork, ready, bots, accountId, email, shareBot, paperFor }: {
   onFork: (example: CommunityExample) => void;
   ready: boolean;
   bots: Bot[];
@@ -23,6 +23,8 @@ export function Discover({ onFork, ready, bots, accountId, email, shareBot, pape
   const feed = useFeed(client, accountId);
   const saved = useMemo(() => savedBotSnapshots(bots), [bots]);
   const [body, setBody] = useState("");
+  const [composing, setComposing] = useState(Boolean(shareBot));
+  const composeButton = useRef<HTMLButtonElement>(null);
   const [botId, setBotId] = useState(shareBot ?? "");
   const [includeReturns, setIncludeReturns] = useState(false);
   const [openPostId, setOpenPostId] = useState<string | null>(null);
@@ -45,6 +47,11 @@ export function Discover({ onFork, ready, bots, accountId, email, shareBot, pape
     requestAnimationFrame(() => window.scrollTo(0, feedScroll.current));
   }
 
+  function closeComposer() {
+    setComposing(false);
+    requestAnimationFrame(() => composeButton.current?.focus());
+  }
+
   async function publish(event: FormEvent) {
     event.preventDefault();
     if (!ready || !selected || !body.trim() || feed.posting || (includeReturns && !attachment)) return;
@@ -57,7 +64,11 @@ export function Discover({ onFork, ready, bots, accountId, email, shareBot, pape
       botId: selected.id, revisionNumber: selected.revisionNumber, runId: attachment.runId,
       throughSequence: attachment.snapshot.points.at(-1)![2],
     } : undefined);
-    if (posted) { setBody(""); setIncludeReturns(false); }
+    if (posted) {
+      setBody("");
+      setIncludeReturns(false);
+      closeComposer();
+    }
   }
 
   function renderPost(post: FeedEntry, open = false) {
@@ -79,36 +90,44 @@ export function Discover({ onFork, ready, bots, accountId, email, shareBot, pape
       {feed.status === "error" && <button className="secondary-button" type="button" onClick={() => void feed.reload()}>Retry</button>}
     </div>}
     {openedPost ? renderPost(openedPost, true) : <>
-      <form className="feed-composer" onSubmit={publish}>
+      {composing ? <form className="feed-composer" onSubmit={publish}>
         <div className="feed-composer-row">
           <Avatar name={author} />
           <div className="feed-caption">
             <label htmlFor="feed-caption">Share a bot</label>
-            <textarea id="feed-caption" value={body} maxLength={feedBodyMax} placeholder="What are you testing?"
+            <textarea id="feed-caption" value={body} maxLength={feedBodyMax} placeholder="What are you testing?" autoFocus
               onChange={(event) => setBody(event.target.value)} />
           </div>
         </div>
         <div className="feed-composer-actions">
           {saved.length > 0 ? <label className="feed-bot-picker">
-            <SlidersHorizontal size={16} aria-hidden="true" />
             <span>Bot</span>
             <select value={selected?.id ?? ""} onChange={(event) => { setBotId(event.target.value); setIncludeReturns(false); }} disabled={!ready}>
               {saved.map((bot) => <option key={bot.id} value={bot.id}>{bot.name}</option>)}
             </select>
           </label> : <p>Save a bot to share it here</p>}
-          <button className="primary-button" type="submit" disabled={!ready || !selected || !body.trim() || feed.posting || (includeReturns && !attachment)}>
-            <Send size={16} aria-hidden="true" /> {feed.posting ? "Posting…" : "Post"}
-          </button>
+          <div className="button-row">
+            <button className="secondary-button" type="button" disabled={feed.posting} onClick={closeComposer}>Cancel</button>
+            <button className="primary-button" type="submit" disabled={!ready || !selected || !body.trim() || feed.posting || (includeReturns && !attachment)}>
+              {feed.posting ? "Posting…" : "Post"}
+            </button>
+          </div>
         </div>
         {(attachment || includeReturns) && <div className="feed-returns">
           <label><input type="checkbox" checked={includeReturns} onChange={(event) => setIncludeReturns(event.target.checked)} /> Include paper returns</label>
           {includeReturns && (attachment ? <PaperReturnMini snapshot={attachment.snapshot} />
             : <span className="text-muted">Paper returns are unavailable.</span>)}
         </div>}
-      </form>
+      </form> : <button className="feed-composer feed-composer-trigger" type="button" aria-label="Share a bot"
+        ref={composeButton} onClick={() => setComposing(true)}>
+        <SquarePen size={18} aria-hidden="true" />
+        <strong>Share a bot</strong>
+        <span className="compose-hint">What are you testing?</span>
+        <span className="compose-arrow"><ArrowRight size={18} aria-hidden="true" /></span>
+      </button>}
 
       <section className="feed-timeline" aria-labelledby="feed-timeline-heading">
-        <h2 id="feed-timeline-heading">Discussions</h2>
+        <h2 id="feed-timeline-heading" className="sr-only">Discussions</h2>
         {feed.status === "loading" && <p className="feed-status" role="status">Loading discussions…</p>}
         {feed.status === "ready" && feed.posts.length === 0 && <p className="feed-status">No community posts yet</p>}
         {feed.posts.map((post) => renderPost(post))}
@@ -143,7 +162,6 @@ function PostCard({ post, accountId, authorName, open, demo, ready, onOpen, onBa
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const author = post.originalAuthorName ?? post.authorName;
-  const comments = open ? post.comments : post.comments.slice(0, 2);
   const commentCount = post.comments.length;
   const commentsLabel = `${commentCount} ${commentCount === 1 ? "reply" : "replies"}`;
 
@@ -172,11 +190,7 @@ function PostCard({ post, accountId, authorName, open, demo, ready, onOpen, onBa
         </button>}
       </header>
       <p className="feed-body">{post.body}</p>
-      <BotCard strategy={post.strategy} ready={ready} onFork={onFork} />
-      {post.paperReturn && <div className="feed-returns">
-        <span className="text-muted">Simulated paper return · Version {post.paperReturn.revisionNumber}</span>
-        <PaperReturnMini snapshot={post.paperReturn} />
-      </div>}
+      <BotCard strategy={post.strategy} paperReturn={post.paperReturn} ready={ready} onFork={onFork} />
       <div className="feed-actions">
         <button className="feed-action" type="button" onClick={open ? () => reply.current?.focus() : onOpen}>
           <MessageCircle size={16} aria-hidden="true" /> {commentCount ? commentsLabel : "Reply"}
@@ -190,11 +204,11 @@ function PostCard({ post, accountId, authorName, open, demo, ready, onOpen, onBa
         </button>}
       </div>
     </div>
-    {(open || comments.length > 0) && <div className="feed-thread">
-      {open && <h2 className="feed-thread-heading">{commentCount ? commentsLabel : "Replies"}</h2>}
-      {comments.map((comment) => <Reply key={comment.id} comment={comment}
-        onDelete={open && comment.userId === accountId ? () => onDeleteComment(comment.id) : undefined} />)}
-      {open ? <form className="feed-reply" onSubmit={sendComment}>
+    {open && <div className="feed-thread">
+      <h2 className="feed-thread-heading">{commentCount ? commentsLabel : "Replies"}</h2>
+      {post.comments.map((comment) => <Reply key={comment.id} comment={comment}
+        onDelete={comment.userId === accountId ? () => onDeleteComment(comment.id) : undefined} />)}
+      <form className="feed-reply" onSubmit={sendComment}>
         <Avatar name={authorName} />
         <label>
           <span className="sr-only">Write a reply</span>
@@ -202,9 +216,7 @@ function PostCard({ post, accountId, authorName, open, demo, ready, onOpen, onBa
             placeholder={demo ? "Write a practice reply" : "Write a reply"} onChange={(event) => setDraft(event.target.value)} />
         </label>
         <button className="primary-button" type="submit" disabled={!draft.trim() || sending}>{sending ? "Sending…" : "Reply"}</button>
-      </form> : <button className="feed-open-thread" type="button" onClick={onOpen}>
-        {commentCount > comments.length ? `View all ${commentCount} replies` : "Open discussion"} <ArrowUpRight size={16} aria-hidden="true" />
-      </button>}
+      </form>
     </div>}
   </article>;
 }
@@ -225,22 +237,29 @@ function Reply({ comment, onDelete }: { comment: FeedComment; onDelete?: () => v
   </div>;
 }
 
-function BotCard({ strategy, ready, onFork }: { strategy: StrategySpec; ready: boolean; onFork?: () => void }) {
-  return <div className="feed-bot">
-    <div className="feed-bot-title">
-      <span className="feed-bot-icon"><SlidersHorizontal size={16} aria-hidden="true" /></span>
-      <strong>{strategy.name}</strong>
-      <span className={`side-tag ${strategy.side}`}><span aria-hidden="true" />{sideLabel(strategy.side)}</span>
+function BotCard({ strategy, paperReturn, ready, onFork }: {
+  strategy: StrategySpec; paperReturn?: PaperReturnSnapshot | null; ready: boolean; onFork?: () => void;
+}) {
+  return <div className={`feed-bot${paperReturn ? " has-paper-return" : ""}`}>
+    <div className="feed-bot-rules">
+      <div className="feed-bot-title">
+        <strong>{strategy.name}</strong>
+        <span className={`side-tag ${strategy.side}`}><span aria-hidden="true" />{sideLabel(strategy.side)}</span>
+      </div>
+      {strategy.description && <p>{strategy.description}</p>}
+      <span className="feed-entry-label">Entry rules</span>
+      <ul aria-label="Entry conditions">
+        {strategy.entry.conditions.map((condition, index) => <li key={index}>{conditionLabel(condition)}</li>)}
+      </ul>
+      <div className="feed-bot-footer">
+        <p>{strategy.contracts} {strategy.contracts === 1 ? "contract" : "contracts"} · {formatMoney(strategy.maxEntryCostCents * centUnits)} cap</p>
+        {onFork && <button className="secondary-button" type="button" disabled={!ready} onClick={onFork}>
+          <GitFork size={16} aria-hidden="true" /> Use this bot
+        </button>}
+      </div>
     </div>
-    {strategy.description && <p>{strategy.description}</p>}
-    <ul aria-label="Entry conditions">
-      {strategy.entry.conditions.map((condition, index) => <li key={index}>{conditionLabel(condition)}</li>)}
-    </ul>
-    <div className="feed-bot-footer">
-      <p>{strategy.contracts} contracts · {formatMoney(strategy.maxEntryCostCents * centUnits)} cap</p>
-      {onFork && <button className="secondary-button" type="button" disabled={!ready} onClick={onFork}>
-        <GitFork size={16} aria-hidden="true" /> Use this bot
-      </button>}
-    </div>
+    {paperReturn && <div className="feed-paper-return">
+      <PaperReturnMini snapshot={paperReturn} wide />
+    </div>}
   </div>;
 }

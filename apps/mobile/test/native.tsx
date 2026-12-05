@@ -39,6 +39,11 @@ vi.mock("react-native", async (importOriginal) => {
 vi.mock("react-native-safe-area-context", async () => {
   const { View } = await import("react-native");
   return { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }), SafeAreaView: ({ children, style }: PropsWithChildren<{ style?: React.ComponentProps<typeof View>["style"] }>) =>
+    <View style={style}>{children}</View>, SafeAreaProvider: ({ children }: PropsWithChildren) => <>{children}</> };
+});
+vi.mock("react-native-screens/experimental", async () => {
+  const { View } = await import("react-native");
+  return { SafeAreaView: ({ children, style }: PropsWithChildren<{ style?: React.ComponentProps<typeof View>["style"] }>) =>
     <View style={style}>{children}</View> };
 });
 vi.mock("@expo/vector-icons/Ionicons", () => ({ default: () => null }));

@@ -133,13 +133,13 @@ export function Card({ title, note, icon, children, right }: {
   </View>;
 }
 
-export function Page({ title, subtitle, children, brand = false, standalone = false, scrollRef }: {
+export function Page({ title, subtitle, children, brand = false, standalone = false, scrollRef, contentStyle }: {
   title?: string; subtitle?: string; children: ReactNode; brand?: boolean; standalone?: boolean;
-  scrollRef?: Ref<ComponentRef<typeof ScrollView>>;
+  scrollRef?: Ref<ComponentRef<typeof ScrollView>>; contentStyle?: StyleProp<ViewStyle>;
 }) {
   return <SafeAreaView edges={standalone ? ["top", "left", "right", "bottom"] : ["top", "left", "right"]} style={layout.page}>
     <KeyboardAvoidingView collapsable={false} style={layout.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={layout.content}>
+      <ScrollView ref={scrollRef} keyboardShouldPersistTaps="handled" contentContainerStyle={[layout.content, contentStyle]}>
         {brand && <View style={styles.brandHeader}><Brand /></View>}
         {title && <Heading title={title} subtitle={subtitle} />}
         {children}
@@ -189,24 +189,34 @@ export function NativePaperReturnChart({ chart }: { chart: PaperReturnChartData 
   </View>;
 }
 
-export function PaperReturnMini({ snapshot, inactive = false }: { snapshot: PaperReturnSnapshot; inactive?: boolean }) {
+export function PaperReturnMini({ snapshot, inactive = false, wide = false }: {
+  snapshot: PaperReturnSnapshot; inactive?: boolean; wide?: boolean;
+}) {
+  const [width, setWidth] = useState(0);
   const chart = snapshotReturnChart(snapshot);
   if (!chart) return null;
   const ink = snapshot.points.at(-1)![1] < 0 ? colors.error : colors.accent;
   const line = inactive ? colors.dim : ink;
-  const x = (value: number) => 2 + value * 0.7;
-  const y = (value: number) => 2 + value * 0.2;
+  const plotWidth = wide ? width : 74;
+  const height = wide ? 60 : 24;
+  const x = (value: number) => 2 + value / 100 * Math.max(0, plotWidth - 4);
+  const y = (value: number) => 2 + value / 100 * (height - 4);
   const [lastX, lastY] = chart.points.at(-1)!;
+  const value = <Text style={{ color: ink, fontFamily: fonts.strong, fontSize: wide ? 20 : 15, fontVariant: ["tabular-nums"] }}>{chart.latest}</Text>;
   return <View accessible accessibilityRole="image" accessibilityLabel={`Simulated paper return ${chart.latest}, version ${snapshot.revisionNumber}`}
-    style={{ alignItems: "flex-end", gap: 2 }}>
-    <Text style={{ color: ink, fontFamily: fonts.strong, fontSize: 15, fontVariant: ["tabular-nums"] }}>{chart.latest}</Text>
-    <View style={{ width: 74, height: 24 }}>
-      <View style={[styles.chartZero, { position: "absolute", top: 12, width: "100%" }]} />
-      {chart.points.slice(1).map(([right, bottom], index) => {
+    style={[wide ? layout.stack : styles.returnMini, { gap: wide ? 8 : 2 }]}>
+    {wide ? <View style={layout.between}>
+      <View style={layout.flex}><Label>Simulated paper return</Label><Label muted>Version {snapshot.revisionNumber}</Label></View>
+      {value}
+    </View> : value}
+    <View style={{ width: wide ? "100%" : plotWidth, height }}
+      onLayout={wide ? (event) => setWidth(event.nativeEvent.layout.width) : undefined}>
+      <View style={[styles.chartZero, { position: "absolute", top: height / 2, width: "100%" }]} />
+      {plotWidth > 4 && chart.points.slice(1).map(([right, bottom], index) => {
         const [left, top] = chart.points[index];
         return <ChartSegment key={index} x1={x(left)} y1={y(top)} x2={x(right)} y2={y(bottom)} color={line} />;
       })}
-      {chart.points.length === 1 && <View style={[styles.chartEnd, { backgroundColor: line, left: x(lastX) - 3, top: y(lastY) - 3 }]} />}
+      {plotWidth > 4 && chart.points.length === 1 && <View style={[styles.chartEnd, { backgroundColor: line, left: x(lastX) - 3, top: y(lastY) - 3 }]} />}
     </View>
   </View>;
 }
@@ -290,6 +300,7 @@ export const layout = StyleSheet.create({
 });
 
 const styles = StyleSheet.create({
+  returnMini: { alignItems: "flex-end" },
   replayChartRow: { flexDirection: "row", gap: 8, paddingVertical: 4 },
   replayChartLabels: { gap: 4, alignItems: "flex-end" },
   replayChartPlot: { position: "relative" },

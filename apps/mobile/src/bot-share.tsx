@@ -117,7 +117,7 @@ export function BotShare({ bot }: { bot: Bot }) {
       {bot.revisions.length > 0
         ? <Button icon="paper-plane-outline" onPress={() => {
           setOpen(false);
-          router.navigate({ pathname: "/feed", params: { bot: bot.id } });
+          router.navigate({ pathname: "/feed", params: { bot: bot.id, compose: localId() } });
         }}>Post to Feed</Button>
         : <Label muted>Save a revision to post to the Feed.</Label>}
       <Button icon="image-outline" disabled={!returns} onPress={() => {

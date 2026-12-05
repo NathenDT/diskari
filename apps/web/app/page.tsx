@@ -14,7 +14,7 @@ import styles from "./landing.module.css";
 export const metadata: Metadata = { title: "diskari" };
 
 const features = [
-  { title: "Discover bots", text: "Browse strategies in the feed and use a shared bot as your starting point" },
+  { title: "Browse the feed", text: "Use a shared bot as your starting point" },
   { title: "Build your own", text: "Set entry and exit rules, then save revisions as your strategy changes" },
   { title: "Replay a strategy", text: "Run two revisions on the same quote history and compare their results" },
 ];
