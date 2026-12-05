@@ -4,6 +4,7 @@ import { vi } from "vitest";
 
 export const native = {
   platform: "web",
+  focused: true,
   pathname: "/feed",
   params: {} as Record<string, string | string[] | undefined>,
   routeBody: null as ReactNode,
@@ -50,6 +51,7 @@ vi.mock("expo-router", () => ({
   useRouter: () => native,
   useLocalSearchParams: () => native.params,
   usePathname: () => native.pathname,
+  useIsFocused: () => native.focused,
   Redirect: ({ href }: { href: string }) => { native.redirect(href); return <a href={href}>Continue</a>; },
   Stack: Object.assign(({ children }: PropsWithChildren) => <>{children}</>, {
     Protected: ({ guard, children }: PropsWithChildren<{ guard: boolean }>) => guard ? children : null,
@@ -106,6 +108,7 @@ vi.mock("../src/supabase", () => ({
 export function resetNative() {
   vi.resetAllMocks();
   native.platform = "web";
+  native.focused = true;
   native.pathname = "/feed";
   native.params = {};
   native.routeBody = null;

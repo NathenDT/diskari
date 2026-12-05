@@ -1,7 +1,7 @@
 "use client";
 
-import { betaMarketLabel, betaPromptExample, kalshiTarget, promptExamples, sameKalshiTarget, type KalshiTarget, type StrategySpec } from "@diskari/core";
-import { localId, type ChatMessage } from "@diskari/workspace";
+import { betaMarketLabel, betaPromptExample, kalshiChatExamples, sameKalshiTarget } from "@diskari/core";
+import { useBotChatReplay, type ChatMessage } from "@diskari/workspace";
 import { ArrowLeft, ArrowRight, ArrowUp, Check, Mic, Play, SlidersHorizontal, Square, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -81,22 +81,17 @@ export function BotChat({ intent, toolbar, paper, hosting }: { intent: "create" 
   const [draft, setDraft] = useState("");
   const [answer, setAnswer] = useState("");
   const [strategyOpen, setStrategyOpen] = useState(false);
-  const [targetPicker, setTargetPicker] = useState(false);
-  const [ticker, setTicker] = useState("");
-  const [targetError, setTargetError] = useState("");
-  const [checkingTarget, setCheckingTarget] = useState(false);
   const threadRef = useRef<HTMLDivElement>(null);
   const strategyTrigger = useRef<HTMLButtonElement>(null);
   const strategyBack = useRef<HTMLButtonElement>(null);
-  const targetLookup = useRef<AbortController | null>(null);
-  useEffect(() => () => targetLookup.current?.abort(), []);
+  const { canRun, targetPicker, ticker, setTicker, targetError, checkingTarget, runCurrent, closePicker, connectAndReplay, review } =
+    useBotChatReplay(model, chatSession, chatReplays, { beta, marketUrl: "/api/kalshi/markets" });
   const waiting = checkingTarget || pending;
   const started = messages.length > 0;
   const openQuestion = messages.findIndex((message, index) => message.role === "assistant" && message.kind === "question"
     && !messages.slice(index + 1).some((later) => later.role === "user"));
   const lastTurn = messages.at(-1);
   const lastReplayStatus = botId && lastTurn ? chatReplays.result(botId, lastTurn.id)?.status : undefined;
-  const canRun = Boolean(botId && model.validation.success && !waiting);
   const canSave = intent === "save" && !waiting && model.dirty && model.validation.success;
 
   useEffect(() => {
@@ -114,67 +109,10 @@ export function BotChat({ intent, toolbar, paper, hosting }: { intent: "create" 
   }
 
   function send(text: string) {
-    if (!text.trim() || waiting || targetLookup.current) return;
+    if (!text.trim() || waiting) return;
     setDraft("");
     setAnswer("");
     void chatSession.send(text, intent === "create");
-  }
-
-  function replayDraft(id: string, market: KalshiTarget, strategy: StrategySpec) {
-    const turnId = localId();
-    model.setChat((current) => [...current, { id: turnId, role: "assistant", kind: "replay", target: market }], id);
-    void chatReplays.run(id, turnId, { target: market, strategy });
-  }
-
-  function runCurrent() {
-    if (!botId || !model.validation.success || waiting) return;
-    if (target) replayDraft(botId, target, model.validation.data);
-    else setTargetPicker(true);
-  }
-
-  async function connectAndReplay() {
-    if (!botId || !model.validation.success || !ticker.trim() || waiting || targetLookup.current) return;
-    const strategy = model.validation.data;
-    const controller = new AbortController();
-    targetLookup.current = controller;
-    setCheckingTarget(true);
-    setTargetError("");
-    try {
-      const response = await fetch(`/api/kalshi/markets?target=${encodeURIComponent(ticker.trim())}`, { signal: controller.signal });
-      const body = await response.json();
-      if (controller.signal.aborted) return;
-      if (!response.ok) throw new Error(body.error || "Kalshi could not verify that ticker.");
-      const verified = kalshiTarget.safeParse(body.target);
-      if (!verified.success) throw new Error("Diskari could not read the Kalshi target.");
-      model.setKalshiTarget(verified.data);
-      setTargetPicker(false);
-      replayDraft(botId, verified.data, strategy);
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      setTargetError(error instanceof TypeError ? "Diskari could not reach the Kalshi market service."
-        : error instanceof Error ? error.message : "Kalshi could not verify that ticker.");
-    } finally {
-      targetLookup.current = null;
-      if (!controller.signal.aborted) setCheckingTarget(false);
-    }
-  }
-
-  function apply(id: string) {
-    if (targetLookup.current || !proposal || !botId) return;
-    const applied = model.applyProposal(proposal);
-    if (!applied) return;
-    chatSession.clearTurn(botId);
-    model.setChat((current) => current.map((message) => message.id === id && message.role === "assistant" && message.kind === "proposal"
-      ? { ...message, status: "applied", replay: !beta && !!applied.target }
-      : message));
-    if (!beta && applied.target) void chatReplays.run(applied.botId, id, { target: applied.target, strategy: applied.strategy });
-  }
-
-  function dismiss(id: string) {
-    if (botId) chatSession.clearTurn(botId);
-    model.setChat((current) => current.map((message) => message.id === id && message.role === "assistant" && message.kind === "proposal"
-      ? { ...message, status: "dismissed" }
-      : message));
   }
 
   const paperWorkspace = intent === "save" && !beta && paper;
@@ -206,7 +144,7 @@ export function BotChat({ intent, toolbar, paper, hosting }: { intent: "create" 
         </label>
         {targetError && <p className="notice error" role="alert">{targetError}</p>}
         <div className="button-row">
-          <button type="button" className="secondary-button" disabled={checkingTarget} onClick={() => { setTargetPicker(false); setTargetError(""); }}>Cancel</button>
+          <button type="button" className="secondary-button" disabled={checkingTarget} onClick={closePicker}>Cancel</button>
           <button type="submit" className="primary-button" disabled={!ticker.trim() || !canRun}>{checkingTarget ? "Verifying ticker…" : "Link and replay"}</button>
         </div>
       </form>}
@@ -253,8 +191,8 @@ export function BotChat({ intent, toolbar, paper, hosting }: { intent: "create" 
             {liveProposal && <>
               {stale && <p className="notice error">The draft changed after this request. Generate a fresh proposal to apply it.</p>}
               <div className="button-row">
-                <button type="button" className="secondary-button" onClick={() => dismiss(message.id)}>Dismiss</button>
-                <button type="button" className="primary-button" disabled={stale || !canApply || checkingTarget} onClick={() => apply(message.id)}>
+                <button type="button" className="secondary-button" onClick={() => review(message.id, "dismissed")}>Dismiss</button>
+                <button type="button" className="primary-button" disabled={stale || !canApply || checkingTarget} onClick={() => review(message.id, "applied")}>
                   <Check size={16} /> Apply to draft
                 </button>
               </div>
@@ -270,11 +208,7 @@ export function BotChat({ intent, toolbar, paper, hosting }: { intent: "create" 
         <button type="button" className="primary-button" onClick={() => { save(); }}>Save revision</button>
       </div>}
       {!started && <div className="bot-chat-examples" aria-label="Strategy examples">
-        {(beta ? [betaPromptExample] : target ? promptExamples : [{
-          label: "Bitcoin 15-minute favorites",
-          description: "Buy the higher-priced side just before close.",
-          text: "In Bitcoin 15-minute markets, buy five contracts on the higher side at a midpoint of 95¢ or more in the last 2.5 minutes. Hold to settlement.",
-        }, ...promptExamples]).map((example) => <button key={example.label} type="button" className="bot-chat-example" onClick={() => send(example.text)} disabled={waiting}>
+        {(beta ? [betaPromptExample] : kalshiChatExamples(Boolean(target))).map((example) => <button key={example.label} type="button" className="bot-chat-example" onClick={() => send(example.text)} disabled={waiting}>
           <span>{example.label}<ArrowRight size={16} aria-hidden="true" /></span>
           {example.description}
         </button>)}

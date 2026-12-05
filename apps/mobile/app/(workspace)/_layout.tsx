@@ -4,8 +4,8 @@ import { NativeTabs } from "expo-router/native-tabs";
 import { AppState, Platform, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Market } from "@diskari/core";
-import { createSupabaseWorkspaceStore, useBetaPaper, useBotChatSession, useBotHosting, useWorkspace } from "@diskari/workspace";
-import { proposalUrl, replayStorage, WorkspaceContext } from "../../src/context";
+import { createSupabaseWorkspaceStore, useBetaPaper, useBotChatSession, useBotHosting, useChatReplays, useWorkspace } from "@diskari/workspace";
+import { apiOrigin, mobileAccessToken, proposalUrl, replayStorage, WorkspaceContext } from "../../src/context";
 import { SessionLoading, useSession } from "../../src/session";
 import { supabase } from "../../src/supabase";
 import { mobileTradingProfile } from "../../src/trading-profile";
@@ -70,16 +70,12 @@ function WorkspaceTabs({ accountId, client, beta }: WorkspaceProps & { beta: boo
   const router = useRouter();
   const model = useWorkspace(store, replayStorage, accountId, proposalUrl, pathname === "/bots/new", beta);
   const chat = useBotChatSession(model, proposalUrl, (id) => router.replace({ pathname: "/bots/[id]", params: { id } }), {
-    beta,
-    accessToken: beta ? async () => {
-      const { data, error } = await client.auth.getSession();
-      if (error || !data.session?.access_token) throw new Error("Sign in again to draft a paper strategy.");
-      return data.session.access_token;
-    } : undefined,
+    kalshi: !beta, beta, accessToken: mobileAccessToken,
   });
+  const chatReplays = useChatReplays(accountId, replayStorage, apiOrigin ? `${apiOrigin}/api/kalshi/replay` : "", mobileAccessToken);
   const [imports, setImports] = useState<Market[]>([]);
   return <WorkspaceContext.Provider value={{
-    model, chat, hosting, beta, betaPaper, imports, addImport: (market) => setImports((current) => [...current.filter((item) => item.id !== market.id), market]),
+    model, chat, chatReplays, hosting, beta, betaPaper, imports, addImport: (market) => setImports((current) => [...current.filter((item) => item.id !== market.id), market]),
   }}>
     {Platform.OS === "ios" ? <IosTabs beta={beta} /> : <WorkspaceTabBar beta={beta} />}
   </WorkspaceContext.Provider>;

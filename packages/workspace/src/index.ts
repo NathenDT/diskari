@@ -14,9 +14,11 @@ export { createSupabaseWorkspaceStore, type FeedEntry } from "./supabase";
 export { savedBotSnapshots, useFeed } from "./feed";
 export { useDemoDiscussion } from "./demo-discussion";
 export { useBotChatSession } from "./bot-chat-session";
+export { useBotChatReplay } from "./bot-chat-replay";
+export { useChatReplays, type ChatReplayState, type ReplayInput } from "./chat-replay";
 export { proposalErrorMessage, requestBotProposal, type ProposalState } from "./proposal";
 export { defaultReplay, defaultRange, executeRun, replayInput, useReplaySetup, type RunView } from "./replay";
-export { kalshiMarketChoices, requestKalshiMarket } from "./kalshi-history";
+export { kalshiMarketChoices, kalshiQuotePreview, requestKalshiMarket } from "./kalshi-history";
 
 type Feedback = { author: string; text: string };
 type ActiveRequest = { botId: string; controller: AbortController };

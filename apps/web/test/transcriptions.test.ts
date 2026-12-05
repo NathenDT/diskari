@@ -97,12 +97,15 @@ describe("strategy transcription route", () => {
     }), { signal: input.signal });
   });
 
-  it("uses the configured transcription model for a signed-in bearer", async () => {
+  it("uses the configured transcription model for a signed-in bearer across origins", async () => {
     vi.stubEnv("OPENAI_TRANSCRIBE_MODEL", "test-transcribe");
     create.mockResolvedValue({ text: "Hold to settlement." });
-    const response = await POST(request(audioFile("voice", "audio/mp4"), { authorization: "Bearer native-token" }));
+    const response = await POST(request(audioFile("voice", "audio/mp4"), {
+      authorization: "Bearer native-token", origin: "https://expo.test",
+    }));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ text: "Hold to settlement." });
+    expect(response.headers.get("access-control-allow-origin")).toBe("*");
     expect(account).toHaveBeenCalledWith("native-token");
     expect(create).toHaveBeenCalledWith(expect.objectContaining({
       model: "test-transcribe", file: expect.objectContaining({ name: "strategy.m4a" }),

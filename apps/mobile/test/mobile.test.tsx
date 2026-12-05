@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { native, resetNative } from "./native";
-import { betaRoundMs, betaStartingCash, csvTemplate, markets, starterStrategy } from "@diskari/core";
+import { betaRoundMs, betaStartingCash, csvTemplate, markets, starterStrategy, type KalshiReplaySummary, type KalshiTarget } from "@diskari/core";
 import { AuthApiError, createClient, type AuthChangeEvent, type Session } from "@supabase/supabase-js";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -19,6 +19,7 @@ import Landing from "../app/index";
 import SignIn from "../app/sign-in";
 import SignUp from "../app/sign-up";
 import { useMobileWorkspace } from "../src/context";
+import { ChatKalshiQuote } from "../src/kalshi-quotes";
 import { SessionProvider } from "../src/session";
 import { deferred } from "../../../test/support/deferred";
 
@@ -50,8 +51,14 @@ function connect(initialSession: Session | null, server = workspaceServer()) {
   });
   const startRefresh = vi.spyOn(client.auth, "startAutoRefresh").mockResolvedValue();
   const stopRefresh = vi.spyOn(client.auth, "stopAutoRefresh").mockResolvedValue();
+  const getSession = vi.spyOn(client.auth, "getSession");
+  if (initialSession) getSession.mockResolvedValue({ data: { session: initialSession }, error: null });
+  else getSession.mockResolvedValue({ data: { session: null }, error: null });
   native.client = client;
-  return { client, server, unsubscribe, startRefresh, stopRefresh, authenticate: () => act(() => setSession("SIGNED_IN", session)) };
+  return { client, server, unsubscribe, startRefresh, stopRefresh, authenticate: () => act(() => {
+    getSession.mockResolvedValue({ data: { session }, error: null });
+    setSession("SIGNED_IN", session);
+  }) };
 }
 
 function TestWorkspace() {
@@ -274,30 +281,61 @@ it("opens the bot list, creates a bot with the rule editor, and hands it off to 
   await waitFor(() => expect(server.writes.at(-1)?.bots.map(({ id }) => id)).not.toContain(starterId));
 }, 20_000);
 
-it("creates a bot from its first chat turn and applies a proposal after clarification", async () => {
+const chatSeries: KalshiTarget = { kind: "series", ticker: "KXBTC15M", title: "Bitcoin 15-minute" };
+const chatMarket: KalshiTarget = { kind: "market", ticker: "KXBTC15M-SETTLED", title: "Bitcoin settled contract" };
+const chatSummary: KalshiReplaySummary = {
+  target: chatSeries, cash: 100_000, fee: 1_000,
+  markets: [{
+    ticker: chatMarket.ticker, title: chatMarket.title, from: 1_740_000_000_000, to: 1_740_000_900_000,
+    outcome: "yes", netPnl: 12_000, drawdown: 500, fills: 1,
+  }],
+  skipped: [{ ticker: "KXBTC15M-GAP", reason: "No usable candles." }],
+};
+
+it("creates a bot, resolves a market choice, and reopens its locally saved chat replay", async () => {
   const { server } = connect(session);
   const pending = deferred<Response>();
-  const fetch = vi.fn<typeof globalThis.fetch>().mockReturnValueOnce(pending.promise).mockResolvedValueOnce(Response.json({
-    type: "proposal", strategy: { ...starterStrategy, name: "Mobile proposal" }, explanation: "Use the YES contract.",
+  const strategy = { ...starterStrategy, name: "Mobile proposal" };
+  const proposals = vi.fn<typeof globalThis.fetch>().mockReturnValueOnce(pending.promise).mockResolvedValueOnce(Response.json({
+    type: "proposal", strategy, explanation: "Use the YES contract.", kalshiTarget: chatSeries,
   }));
-  vi.stubGlobal("fetch", fetch);
+  const run = vi.fn().mockResolvedValueOnce(Response.json(chatSummary));
+  const request = vi.fn<typeof globalThis.fetch>((path, options) => {
+    if (String(path).endsWith("/api/strategy-proposals")) return proposals(path, options);
+    if (String(path).endsWith("/api/kalshi/replay")) return run(JSON.parse(String(options?.body)));
+    return Promise.resolve(Response.json({
+      configured: true, series: chatSeries.ticker, recent: [],
+      current: { ticker: "KXBTC15M-OPEN", title: "Bitcoin now", minutesToClose: 1.5, yesBid: 5800, yesAsk: 6000 },
+    }));
+  });
+  vi.stubGlobal("fetch", request);
   const route = await workspace(<NewBot />, "/bots/new");
-  change("Describe your strategy", "Buy when the price reaches 60¢.");
+  change("Describe your strategy", "Buy when the price reaches 60¢ in a Bitcoin market.");
   await click("Send");
-  expect(fetch).toHaveBeenCalledOnce();
-  expect(JSON.parse(String(fetch.mock.calls[0][1]?.body)).currentStrategy).toBeNull();
+  await waitFor(() => expect(proposals).toHaveBeenCalledOnce());
+  expect(proposals.mock.calls[0][1]?.headers).toMatchObject({ Authorization: `Bearer ${session.access_token}` });
+  expect(JSON.parse(String(proposals.mock.calls[0][1]?.body))).toMatchObject({
+    currentStrategy: null, kalshi: { currentTarget: null, nameChat: true },
+  });
   const { params: { id } } = native.replace.mock.calls[0][0];
   route(`/bots/${id}`, <BotDetail />, { id });
   expect(screen.getByText("Drafting the strategy…")).toBeTruthy();
   await act(async () => pending.resolve(Response.json({
-    type: "clarification", question: "Which side should the bot buy?", options: ["YES", "NO"],
+    type: "clarification", question: "Which Kalshi series?", options: ["Bitcoin 15-minute (KXBTC15M)", "Bitcoin hourly (KXBTC)"],
   })));
-  expect(await screen.findByText("Which side should the bot buy?")).toBeTruthy();
-  await click("YES");
-  expect(JSON.parse(String(fetch.mock.calls[1][1]?.body)).prompt).toContain("Assistant: Which side should the bot buy?");
+  expect(await screen.findByText("Which Kalshi series?")).toBeTruthy();
+  await click("Bitcoin 15-minute (KXBTC15M)");
   expect(await screen.findByText("Use the YES contract.")).toBeTruthy();
+  expect(JSON.parse(String(proposals.mock.calls[1][1]?.body)).prompt).toContain("Assistant: Which Kalshi series?");
+  expect(run).not.toHaveBeenCalled();
   await click("Apply to draft");
   expect(screen.getByText("Added to the draft.")).toBeTruthy();
+  expect(await screen.findByText(/1 market replayed/)).toBeTruthy();
+  expect(run).toHaveBeenCalledExactlyOnceWith({ target: chatSeries, strategy });
+  expect(screen.getByRole("button", { name: "1 market skipped" })).toBeTruthy();
+  expect(await screen.findByText(/Bitcoin now · 1m 30s to close/)).toBeTruthy();
+  expect(screen.getByText("58¢ / 60¢")).toBeTruthy();
+  expect(screen.getByText("40¢ / 42¢")).toBeTruthy();
   await click(screen.getByRole("tab", { name: "Strategy" }));
   expect(screen.getByLabelText("Strategy name")).toHaveProperty("value", "Mobile proposal");
   await click(screen.getByRole("tab", { name: "Chat" }));
@@ -306,7 +344,42 @@ it("creates a bot from its first chat turn and applies a proposal after clarific
     messages: expect.arrayContaining([expect.objectContaining({ kind: "proposal", status: "applied" })]),
   }));
   await click("Save revision");
-  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.revisions[0]?.strategy.name).toBe("Mobile proposal"));
+  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.revisions[0]).toMatchObject({ strategy, kalshiTarget: chatSeries }));
+  const cacheKey = "diskari.chat-replays.v1:" + accountId;
+  const stored = native.writeStorage.mock.calls.find(([key]) => key === cacheKey)?.[1];
+  expect(stored).toContain("netPnl");
+  expect(JSON.stringify(server.writes.at(-1))).not.toContain("netPnl");
+  cleanup();
+  native.readStorage.mockImplementation(async (key) => key === cacheKey ? stored : null);
+  await workspace(<BotDetail />, `/bots/${id}`);
+  expect(await screen.findByText(/1 market replayed/)).toBeTruthy();
+  expect(run).toHaveBeenCalledOnce();
+});
+
+it("verifies a manual ticker and retries the original replay after editing the draft", async () => {
+  connect(session);
+  native.params = { id: starterId };
+  const inputs: unknown[] = [];
+  const request = vi.fn<typeof globalThis.fetch>(async (path, options) => {
+    if (String(path).includes("target=")) return Response.json({ target: chatMarket });
+    inputs.push(JSON.parse(String(options?.body)));
+    return inputs.length === 1 ? Response.json({ error: "History temporarily unavailable." }, { status: 502 })
+      : Response.json({ ...chatSummary, target: chatMarket, skipped: [] });
+  });
+  vi.stubGlobal("fetch", request);
+  await workspace(<BotDetail />, `/bots/${starterId}`);
+  await click("Run replay");
+  change("Kalshi market or series ticker", chatMarket.ticker);
+  await click("Link and replay");
+  expect(await screen.findByText("History temporarily unavailable.")).toBeTruthy();
+  expect(request).toHaveBeenCalledWith(expect.stringContaining(`?target=${chatMarket.ticker}`),
+    expect.objectContaining({ headers: { Authorization: `Bearer ${session.access_token}` } }));
+  await click(screen.getByRole("tab", { name: "Strategy" }));
+  change("Contracts per entry", "7");
+  await click(screen.getByRole("tab", { name: "Chat" }));
+  await click("Retry replay");
+  expect(await screen.findByText(/1 market replayed/)).toBeTruthy();
+  expect(inputs).toEqual(Array.from({ length: 2 }, () => ({ target: chatMarket, strategy: starterStrategy })));
 });
 
 it("puts a spoken strategy in the chat box without sending it", async () => {
@@ -444,7 +517,8 @@ it("loads a Kalshi window into the replay setup with the mobile session", async 
   const request = vi.fn<typeof fetch>()
     .mockReturnValueOnce(abandoned.promise)
     .mockResolvedValueOnce(Response.json({
-      configured: true, series: "KXRATE", current: null,
+      configured: true, series: "KXRATE",
+      current: { ticker: "KXRATE-LIVE", title: "Rate decision now", minutesToClose: 2, yesBid: 6500, yesAsk: 6700 },
       recent: [{ ticker: "KXRATE-MARCH", title: "March contract", closeTime: market.closeTime, result: "yes" }],
     }))
     .mockResolvedValueOnce(Response.json({ market }));
@@ -459,9 +533,11 @@ it("loads a Kalshi window into the replay setup with the mobile session", async 
   await click("Kalshi lookup");
   change("Series ticker", "kxrate");
   await click("Load series");
-  expect(await screen.findByText("March contract")).toBeTruthy();
+  expect(await screen.findByText(/Rate decision now · 2m 00s to close/)).toBeTruthy();
+  expect(screen.getByText("65¢ / 67¢")).toBeTruthy();
   await act(async () => abandoned.resolve(Response.json({ configured: false })));
   expect(screen.queryByText(/Live Kalshi markets are not configured/)).toBeNull();
+  await choose("Market window", "March contract");
   await click("Load into replay");
   expect(await screen.findByText("Kalshi rate preview (Kalshi)")).toBeTruthy();
   expect(screen.queryByText("Recent replays")).toBeNull();
@@ -472,9 +548,39 @@ it("loads a Kalshi window into the replay setup with the mobile session", async 
   expect(screen.getAllByText("Kalshi rate preview · Kalshi")[0]).toBeTruthy();
 });
 
+it("refreshes the compact quote only while the bot screen is focused and foregrounded", async () => {
+  native.platform = "ios";
+  connect(session);
+  const request = vi.fn<typeof fetch>(async () => Response.json({
+    configured: true, series: chatSeries.ticker, current: null, recent: [],
+  }));
+  vi.stubGlobal("fetch", request);
+  vi.useFakeTimers();
+  const view = render(<ChatKalshiQuote series={chatSeries.ticker} />);
+  try {
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenLastCalledWith(expect.stringContaining("snapshot=quote"), expect.anything());
+    const appStateChange = native.onAppStateChange.mock.calls[0][1];
+    act(() => appStateChange("background"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(request).toHaveBeenCalledTimes(2);
+    await act(async () => appStateChange("active"));
+    expect(request).toHaveBeenCalledTimes(3);
+    native.focused = false;
+    view.rerender(<ChatKalshiQuote series={chatSeries.ticker} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(request).toHaveBeenCalledTimes(3);
+  } finally {
+    view.unmount();
+    vi.useRealTimers();
+  }
+});
+
 it("shows the iOS workspace tabs and signs out from Settings", async () => {
   native.platform = "ios";
   const { client } = connect(session);
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ user: { configured: false } })));
   const signOut = vi.spyOn(client.auth, "signOut").mockRejectedValueOnce(new Error("Unavailable"))
     .mockResolvedValueOnce({ error: null });
   await workspace(<Settings />, "/settings");
@@ -485,6 +591,25 @@ it("shows the iOS workspace tabs and signs out from Settings", async () => {
   await click("Sign out");
   await waitFor(() => expect(screen.queryByText(/Couldn’t sign out/)).toBeNull());
   expect(signOut).toHaveBeenLastCalledWith({ scope: "local" });
+});
+
+it("shows legacy key removal only when configured and handles a retry on Android", async () => {
+  native.platform = "android";
+  connect(session);
+  const request = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ user: { configured: true } }))
+    .mockResolvedValueOnce(Response.json({ error: "Could not remove saved key." }, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ user: { configured: false } }));
+  vi.stubGlobal("fetch", request);
+  await workspace(<Settings />, "/settings");
+  await click(await screen.findByRole("button", { name: "Remove saved key" }));
+  expect(await screen.findByText("Could not remove saved key.")).toBeTruthy();
+  await click("Remove saved key");
+  await waitFor(() => expect(screen.queryByText("Saved Kalshi key")).toBeNull());
+  expect(request).toHaveBeenLastCalledWith("https://proposal.test/api/kalshi/credentials", expect.objectContaining({
+    method: "DELETE", body: "{}", credentials: "omit",
+    headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
+  }));
 });
 
 it("publishes, replies, and opens a private fork from the mobile feed", async () => {

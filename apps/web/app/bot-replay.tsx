@@ -1,89 +1,9 @@
 "use client";
 
-import { formatMoney, formatUtcInput, kalshiReplaySummary, type KalshiReplaySummary, type KalshiTarget, type StrategySpec } from "@diskari/core";
-import { useEffect, useRef, useState } from "react";
+import { formatMoney, formatUtcInput } from "@diskari/core";
+import type { ChatReplayState, ReplayInput } from "@diskari/workspace";
 
-type ReplayInput = { target: KalshiTarget; strategy: StrategySpec };
-type SavedReplay = { key: string; summary: KalshiReplaySummary };
-type ReplayState = { status: "loading" } | { status: "error"; message: string; input: ReplayInput }
-  | { status: "finished"; summary: KalshiReplaySummary; input?: ReplayInput };
-
-function readReplays(storageKey: string): SavedReplay[] {
-  try {
-    const value: unknown = JSON.parse(window.localStorage.getItem(storageKey) ?? "[]");
-    if (!Array.isArray(value)) return [];
-    return value.flatMap((item) => {
-      if (typeof item?.key !== "string") return [];
-      const parsed = kalshiReplaySummary.safeParse(item.summary);
-      return parsed.success ? [{ key: item.key, summary: parsed.data }] : [];
-    });
-  } catch {
-    return [];
-  }
-}
-
-export function useChatReplays(accountId: string) {
-  const storageKey = `diskari.chat-replays.v1:${accountId}`;
-  const [saved, setSaved] = useState<SavedReplay[]>([]);
-  const [entries, setEntries] = useState<Record<string, ReplayState>>({});
-  const active = useRef(new Map<string, AbortController>());
-
-  useEffect(() => {
-    const requests = active.current;
-    setSaved(readReplays(storageKey));
-    return () => {
-      requests.forEach((controller) => controller.abort());
-      requests.clear();
-    };
-  }, [storageKey]);
-
-  async function run(botId: string, turnId: string, input: ReplayInput) {
-    const key = `${botId}:${turnId}`;
-    if (active.current.has(key)) return;
-    const controller = new AbortController();
-    active.current.set(key, controller);
-    setEntries((current) => ({ ...current, [key]: { status: "loading" } }));
-    const timeout = window.setTimeout(() => controller.abort(), 30_000);
-    try {
-      const response = await fetch("/api/kalshi/replay", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
-        signal: controller.signal,
-      });
-      const value = await response.json();
-      if (!response.ok) throw new Error(typeof value?.error === "string" ? value.error : "Kalshi replay failed.");
-      const summary = kalshiReplaySummary.parse(value);
-      if (active.current.get(key) !== controller) return;
-      setEntries((current) => ({ ...current, [key]: { status: "finished", summary, input } }));
-      try {
-        const next = [{ key, summary }, ...readReplays(storageKey).filter((item) => item.key !== key)].slice(0, 30);
-        window.localStorage.setItem(storageKey, JSON.stringify(next));
-        setSaved(next);
-      } catch {
-        // The result is still visible for this session if storage is unavailable.
-      }
-    } catch (error) {
-      if (active.current.get(key) !== controller) return;
-      const message = controller.signal.aborted ? "Kalshi replay timed out. Try again."
-        : error instanceof Error && error.name === "Error" ? error.message : "Kalshi replay couldn’t load. Try again.";
-      setEntries((current) => ({ ...current, [key]: { status: "error", message, input } }));
-    } finally {
-      window.clearTimeout(timeout);
-      if (active.current.get(key) === controller) active.current.delete(key);
-    }
-  }
-
-  function result(botId: string, turnId: string): ReplayState | undefined {
-    const key = `${botId}:${turnId}`;
-    const previous = saved.find((item) => item.key === key);
-    return entries[key] ?? (previous ? { status: "finished", summary: previous.summary } : undefined);
-  }
-
-  return { run, result };
-}
-
-export function BotReplay({ state, retry }: { state?: ReplayState; retry: (input: ReplayInput) => void }) {
+export function BotReplay({ state, retry }: { state?: ChatReplayState; retry: (input: ReplayInput) => void }) {
   if (!state) return <p className="text-muted">Replay details are unavailable on this device.</p>;
   if (state.status === "loading") return <p role="status" className="text-muted">Replaying settled Kalshi markets…</p>;
   if (state.status === "error") return <div className="chat-replay">
