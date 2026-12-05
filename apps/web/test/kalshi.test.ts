@@ -64,6 +64,7 @@ it("blocks every exchange endpoint in the beta before calling the account or exc
   expect((await DELETE(request("/api/kalshi/credentials", "DELETE", {}))).status).toBe(410);
   expect((await replayPost(request("/api/kalshi/replay", "POST", {}))).status).toBe(410);
   expect((await marketsGet(request("/api/kalshi/markets?target=KXBTC15M"))).status).toBe(410);
+  expect((await marketsGet(request("/api/kalshi/markets?ticker=KXBTC15M-OLD"))).status).toBe(410);
   expect(marketsOptions().status).toBe(410);
   expect(mocks.account).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
@@ -176,6 +177,39 @@ describe("Kalshi market route", () => {
     expect(listedMarkets({ markets: [{ ticker: 1 }] })).toEqual([]);
     expect(() => listedMarkets({})).toThrow(/unexpected market list/);
     expect(bookPrices({ orderbook_fp: { yes_dollars: [], no_dollars: [] } })).toBeNull();
+  });
+
+  it("accepts bearer tokens for series and history, and returns CORS headers on errors", async () => {
+    const get = (query: string, authorization: string) => {
+      const input = request(`/api/kalshi/markets?${query}`);
+      input.headers.set("Authorization", authorization);
+      return marketsGet(input);
+    };
+    const unconfigured = await get("series=KXBTC15M", "Bearer diskari-session");
+    expect(await unconfigured.json()).toEqual({ configured: false });
+    expect(unconfigured.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(mocks.account).toHaveBeenLastCalledWith("diskari-session");
+
+    vi.stubEnv("KALSHI_ACCESS_KEY_ID", keyId);
+    vi.stubEnv("KALSHI_PRIVATE_KEY", pem);
+    const authorized = await get("ticker=KXBTC15M-OLD", "Bearer diskari-session");
+    expect(await authorized.json()).toMatchObject({ market: { source: "kalshi" } });
+    expect(authorized.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(mocks.account).toHaveBeenLastCalledWith("diskari-session");
+    expect(await (await get("series=KXBTC15M", "Bearer diskari-session")).json()).toMatchObject({ series: "KXBTC15M" });
+
+    mocks.account.mockResolvedValueOnce(null);
+    const invalid = await get("ticker=KXBTC15M-OLD", "Bearer invalid");
+    expect(invalid.status).toBe(401);
+    expect(invalid.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    mocks.account.mockClear();
+    const malformed = await get("series=KXBTC15M", "Basic invalid");
+    expect(malformed.status).toBe(401);
+    expect(mocks.account).not.toHaveBeenCalled();
+
+    const unavailable = await get("ticker=MISSING", "Bearer diskari-session");
+    expect(unavailable.status).toBe(502);
+    expect(unavailable.headers.get("Access-Control-Allow-Origin")).toBe("*");
   });
 });
 

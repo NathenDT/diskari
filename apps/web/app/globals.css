@@ -381,8 +381,32 @@ input::file-selector-button { background: var(--raised); color: var(--ink); bord
 .replay-market .editor-footer > label { flex: 1 1 200px; }
 .replay-market > .text-muted { margin-top: 12px; }
 .replay-settings { container-type: inline-size; }
+.replay-settings .replay-market { margin-top: 16px; background: var(--inset); }
+.replay-primary-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr)); gap: 12px; }
+.replay-primary-fields .field-label { min-width: 0; }
+.replay-advanced { margin-top: 16px; }
+.replay-advanced[hidden] { display: none; }
+.replay-run { align-self: end; }
+.replay-tools { display: flex; gap: 4px 16px; flex-wrap: wrap; margin-top: 8px; }
+.replay-tools button, .replay-setup-summary button { min-height: 36px; }
+.replay-tools button { color: var(--muted); }
+.replay-tools button[aria-expanded="true"] { color: var(--accent); }
+.replay-setup-summary { display: none; }
+.replay-results { display: grid; gap: 12px; }
+.replay-results > .notice { margin: 0; }
+.replay-results h2 { scroll-margin-top: 20px; }
+.replay-chart {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
+  gap: 8px 12px; height: 280px; margin-block: 12px; padding-block: 4px;
+  color: var(--dim); font: 11px/16px var(--mono);
+}
+.replay-chart-values { display: grid; justify-items: end; }
+.replay-chart-values span { position: relative; grid-area: 1 / 1; height: max-content; transform: translateY(-50%); }
+.replay-chart-times { grid-column: 2; grid-row: 2; display: flex; justify-content: space-between; }
+.replay-chart-zone { grid-column: 1; grid-row: 2; text-align: end; }
 @container (max-width: 500px) {
   .replay-settings .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .replay-primary-fields { grid-template-columns: minmax(0, 1fr); }
 }
 
 .results-grid { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -390,6 +414,7 @@ input::file-selector-button { background: var(--raised); color: var(--ink); bord
 .result-metrics > div { min-width: 0; display: grid; gap: 4px; padding-block: 8px; overflow-wrap: anywhere; }
 .result-metrics span, .result-foot, .result-panel h3 span { color: var(--muted); font-size: 12px; }
 .result-metrics strong { font: 500 clamp(16px, 2vw, 25px)/1.15 var(--heading); }
+.result-metrics .replay-net strong { font-size: clamp(25px, 3vw, 36px); }
 .result-foot { padding-block: 8px; display: flex; flex-wrap: wrap; gap: 20px; }
 .result-foot strong { color: var(--ink); }
 .result-panel h3 { margin: 12px 0; }
@@ -409,10 +434,6 @@ input::file-selector-button { background: var(--raised); color: var(--ink); bord
 .feed-main { max-width: 864px; }
 .replay-main { max-width: 1160px; }
 .settings-main { max-width: 1000px; }
-@media (min-width: 1140px) {
-  .replay-workspace { grid-template-columns: minmax(0, .75fr) minmax(0, 1.25fr); align-items: start; }
-  .replay-workspace > :not(.replay-market, .replay-settings) { grid-column: 1 / -1; }
-}
 .feed { display: grid; gap: 28px; }
 .feed-error { display: grid; gap: 8px; justify-items: start; }
 .feed-composer, .feed-post {
@@ -537,6 +558,16 @@ input::file-selector-button { background: var(--raised); color: var(--ink); bord
   .assistant-footer .primary-button, .editor-footer .secondary-button { min-height: 44px; }
   .position-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .results-grid { grid-template-columns: minmax(0, 1fr); }
+  .replay-settings-collapsed .replay-editor { display: none; }
+  .replay-settings-collapsed .replay-setup-summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .replay-setup-summary p { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .replay-setup-summary strong { color: var(--ink); font-weight: 500; }
+  .replay-setup-summary button { flex-shrink: 0; }
+  .replay-tools button { min-height: 44px; }
+  .replay-run { min-height: 44px; }
+  .replay-chart { height: 196px; }
+  .result-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .replay-net { grid-column: 1 / -1; }
 }
 @media (max-width: 520px) {
   .bot-index-row:has(.bot-delete-confirm) { grid-template-columns: minmax(0, 1fr); padding-bottom: 8px; }

@@ -7,43 +7,36 @@ import { publicTradingAvailable, webTradingProfile } from "../../../../utils/tra
 
 export const runtime = "nodejs";
 
-const headers = { "Cache-Control": "no-store" };
-
-function error(message: string, status: number) {
-  return NextResponse.json({ error: message }, { status, headers });
-}
-
-const targetHeaders = {
-  ...headers,
+const headers = {
+  "Cache-Control": "no-store",
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "Authorization",
   "Access-Control-Allow-Methods": "GET, OPTIONS",
 };
 
-export function OPTIONS() {
-  if (webTradingProfile() === "beta") return error("Kalshi markets are unavailable.", 410);
-  return new Response(null, { status: 204, headers: targetHeaders });
+function error(message: string, status: number) {
+  return NextResponse.json({ error: message }, { status, headers });
 }
 
-async function findTarget(request: Request, target: string) {
-  const authorization = request.headers.get("authorization");
-  const bearer = authorization?.match(/^Bearer (\S+)$/i)?.[1];
-  const targetError = (message: string, status: number) => NextResponse.json({ error: message }, { status, headers: targetHeaders });
-  const account = authorization ? bearer && await readWorkspaceAccount(bearer) : await readWorkspaceAccount();
-  if (!account) return targetError("Sign in to look up a Kalshi market.", 401);
+export function OPTIONS() {
+  if (webTradingProfile() === "beta") return error("Kalshi markets are unavailable.", 410);
+  return new Response(null, { status: 204, headers });
+}
+
+async function findTarget(target: string) {
   let ticker: string;
   try {
     ticker = normalizeKalshiTicker(target, "market or series ticker");
   } catch {
-    return targetError("Enter a Kalshi market or series ticker.", 400);
+    return error("Enter a Kalshi market or series ticker.", 400);
   }
   try {
     const [market] = await resolveTarget({ kind: "ticker", query: ticker }, undefined);
     return market
-      ? NextResponse.json({ target: market }, { headers: targetHeaders })
-      : targetError("Kalshi could not find that market or series ticker.", 404);
+      ? NextResponse.json({ target: market }, { headers })
+      : error("Kalshi could not find that market or series ticker.", 404);
   } catch {
-    return targetError("Kalshi market lookup is temporarily unavailable. Try again.", 502);
+    return error("Kalshi market lookup is temporarily unavailable. Try again.", 502);
   }
 }
 
@@ -51,8 +44,11 @@ export async function GET(request: Request) {
   if (!await publicTradingAvailable()) return error("Kalshi markets are unavailable.", 410);
   const url = new URL(request.url);
   const targetQuery = url.searchParams.get("target");
-  if (targetQuery !== null) return findTarget(request, targetQuery);
-  if (!await readWorkspaceAccount()) return error("Sign in to load Kalshi markets.", 401);
+  const authorization = request.headers.get("authorization");
+  const bearer = authorization?.match(/^Bearer (\S+)$/i)?.[1];
+  const account = authorization === null ? await readWorkspaceAccount() : bearer && await readWorkspaceAccount(bearer);
+  if (!account) return error(targetQuery === null ? "Sign in to load Kalshi markets." : "Sign in to look up a Kalshi market.", 401);
+  if (targetQuery !== null) return findTarget(targetQuery);
   try {
     const credential = readAppKey();
     if (!credential) return NextResponse.json({ configured: false }, { headers });

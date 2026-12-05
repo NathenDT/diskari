@@ -349,6 +349,7 @@ it("imports quote history, reports invalid replay input, and compares two saved 
   click("Import quotes");
   expect(await screen.findByRole("option", { name: "Imported rate decision (CSV)" })).toBeTruthy();
 
+  click("Advanced settings");
   change("Starting cash (USD)", "bad");
   click("Run replay");
   expect(screen.getByRole("alert").textContent).toMatch(/starting cash/);
@@ -360,8 +361,15 @@ it("imports quote history, reports invalid replay input, and compares two saved 
   change("Strategy revision", "1");
   change("Compare with", "2");
   click("Compare revisions");
-  expect(screen.getByRole("heading", { name: "Version 1 result" })).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Version 1 result" }));
   expect(screen.getByRole("heading", { name: "Version 2 result" })).toBeTruthy();
+  expect(screen.getAllByRole("img", { name: /Simulated P&L over time/ })).toHaveLength(2);
+  expect(screen.queryByText(/Showing the previous replay/)).toBeNull();
+  click("Advanced settings");
+  change("Starting cash (USD)", "bad");
+  click("Compare revisions");
+  expect(screen.getByText(/Showing the previous replay/)).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Version 1 result" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Recent replays" })).toBeTruthy();
   await waitFor(() => expect(JSON.parse(localStorage.getItem("diskari.replay-history.v1:" + accountId) ?? "[]")).toHaveLength(2));
 });
@@ -453,6 +461,8 @@ it("can remove a legacy personal key and load a market window into replay", asyn
   await waitFor(() => expect(screen.queryByRole("heading", { name: "Saved Kalshi key" })).toBeNull());
   view.unmount();
   await openPage("/replay", await ReplayPage());
+  await screen.findByRole("heading", { name: "Configure replay" });
+  click("Kalshi lookup");
   expect(await screen.findByLabelText("Series ticker")).toBeTruthy();
   change("Series ticker", "KXHIGHNY");
   click("Load series");

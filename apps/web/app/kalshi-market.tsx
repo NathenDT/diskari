@@ -1,19 +1,11 @@
 "use client";
 
 import { Activity, ChevronDown } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
-import { dollarUnits, favoriteSide, type Market } from "@diskari/core";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { dollarUnits, favoriteSide, type KalshiSeriesSnapshot, type Market } from "@diskari/core";
+import { kalshiMarketChoices, requestKalshiMarket } from "@diskari/workspace";
 
-type Current = {
-  ticker: string;
-  title: string;
-  closeTime: number;
-  minutesToClose: number;
-  yesBid: number | null;
-  yesAsk: number | null;
-};
-type Recent = { ticker: string; title: string; closeTime: number; result: "yes" | "no" | "" };
-type Snapshot = { configured: false } | { configured: true; series: string | null; current: Current | null; recent: Recent[] };
+const marketsUrl = "/api/kalshi/markets";
 
 function cents(units: number) {
   return `${(units / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}¢`;
@@ -30,11 +22,15 @@ export function KalshiMarket({ series: preset = "", showSignal = false, compact 
 }) {
   const [draft, setDraft] = useState(preset);
   const [series, setSeries] = useState(preset);
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [snapshot, setSnapshot] = useState<KalshiSeriesSnapshot | null>(null);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [ticker, setTicker] = useState("");
   const [busy, setBusy] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const historyRequest = useRef<AbortController | null>(null);
+
+  useEffect(() => () => historyRequest.current?.abort(), []);
 
   useEffect(() => {
     setDraft(preset);
@@ -44,32 +40,41 @@ export function KalshiMarket({ series: preset = "", showSignal = false, compact 
   }, [preset]);
 
   useEffect(() => {
-    let running = true;
+    const controller = new AbortController();
     async function load() {
       try {
-        const params = new URLSearchParams();
-        if (series) params.set("series", series);
-        if (compact) params.set("snapshot", "quote");
-        const response = await fetch(`/api/kalshi/markets${params.size ? `?${params}` : ""}`);
-        const body = await response.json() as Snapshot & { error?: string };
-        if (!response.ok) throw new Error(body.error || "The Kalshi market could not be loaded.");
-        if (!running) return;
+        const body = await requestKalshiMarket(marketsUrl, {
+          series, ...(compact ? { snapshot: "quote" } : {}),
+        }, controller.signal);
+        if (controller.signal.aborted) return;
+        if (!("configured" in body)) throw new Error("The Kalshi market could not be loaded.");
         setSnapshot(body);
         setError("");
-        if (body.configured && body.current) setTicker((selected) => selected || body.current?.ticker || "");
+        const choices = kalshiMarketChoices(body);
+        setTicker((selected) => choices.some(({ value }) => value === selected) ? selected : choices[0]?.value ?? "");
       } catch (cause) {
-        if (running) setError(cause instanceof Error ? cause.message : "The Kalshi market could not be loaded.");
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "The Kalshi market could not be loaded.");
       }
     }
     void load();
-    if (!series) return () => { running = false; };
+    if (!series) return () => controller.abort();
     const timer = window.setInterval(() => void load(), compact ? 15_000 : 5000);
-    return () => { running = false; window.clearInterval(timer); };
-  }, [series, compact]);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [series, compact, refresh]);
+
+  function cancelHistory() {
+    historyRequest.current?.abort();
+    historyRequest.current = null;
+    setBusy(false);
+    setActionError("");
+  }
 
   function applySeries(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSeries(draft.trim().toUpperCase());
+    const next = draft.trim().toUpperCase();
+    cancelHistory();
+    setSeries(next);
+    setRefresh((value) => value + 1);
     setTicker("");
     setSnapshot(null);
     setError("");
@@ -77,26 +82,28 @@ export function KalshiMarket({ series: preset = "", showSignal = false, compact 
 
   async function loadHistory() {
     if (!ticker || !onLoad) return;
+    cancelHistory();
+    const controller = new AbortController();
+    historyRequest.current = controller;
     setBusy(true);
-    setActionError("");
     try {
-      const response = await fetch(`/api/kalshi/markets?ticker=${encodeURIComponent(ticker)}`);
-      const body = await response.json() as { market?: Market; error?: string };
-      if (!response.ok || !body.market) throw new Error(body.error || "That market history could not be loaded.");
+      const body = await requestKalshiMarket(marketsUrl, { ticker }, controller.signal);
+      if (controller.signal.aborted) return;
+      if (!("market" in body)) throw new Error("That market history could not be loaded.");
       onLoad(body.market);
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : "That market history could not be loaded.");
+      if (!controller.signal.aborted) setActionError(cause instanceof Error ? cause.message : "That market history could not be loaded.");
     } finally {
-      setBusy(false);
+      if (historyRequest.current === controller) {
+        historyRequest.current = null;
+        setBusy(false);
+      }
     }
   }
 
   const current = snapshot?.configured ? snapshot.current : null;
-  const recent = snapshot?.configured ? snapshot.recent : [];
-  const choices = [
-    ...(current ? [{ ticker: current.ticker, title: current.title }] : []),
-    ...recent.filter((item) => item.ticker !== current?.ticker),
-  ];
+  const choices = kalshiMarketChoices(snapshot);
+  const draftMatches = draft.trim().toUpperCase() === series;
   const signal = showSignal && current && typeof current.yesBid === "number" && typeof current.yesAsk === "number"
     ? favoriteSide(current.yesBid, current.yesAsk, current.minutesToClose) : null;
 
@@ -111,7 +118,7 @@ export function KalshiMarket({ series: preset = "", showSignal = false, compact 
     {!compact && <form className="key-form" onSubmit={applySeries}>
       <label className="field-label">Series ticker
         <input value={draft} autoCapitalize="characters" spellCheck={false} placeholder="e.g. KXBTC15M"
-          onChange={(event) => setDraft(event.target.value)} />
+          onChange={(event) => { cancelHistory(); setDraft(event.target.value); }} />
       </label>
       <div className="button-row">
         <button className="secondary-button" type="submit" disabled={!draft.trim()}>Load series</button>
@@ -129,9 +136,10 @@ export function KalshiMarket({ series: preset = "", showSignal = false, compact 
         <strong>{current.yesBid === null || current.yesAsk === null ? "—" : `${cents(dollarUnits - current.yesAsk)} / ${cents(dollarUnits - current.yesBid)}`}</strong></div>
     </div>}
     {showSignal && current && <p className="key-status">{signal ? `This strategy would buy ${signal.toUpperCase()}.` : current.yesBid === null ? "Waiting for a quote." : "Neither side is above 95¢ in the last 2.5 minutes."}</p>}
-    {onLoad && snapshot?.configured && choices.length > 0 && <div className="editor-footer">
-      <label className="field-label">Market window<span className="select-wrap"><select value={ticker} onChange={(event) => setTicker(event.target.value)}>
-        {choices.map((item) => <option key={item.ticker} value={item.ticker}>{item.title}</option>)}
+    {onLoad && draftMatches && choices.length > 0 && <div className="editor-footer">
+      <label className="field-label">Market window<span className="select-wrap"><select value={ticker}
+        onChange={(event) => { cancelHistory(); setTicker(event.target.value); }}>
+        {choices.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
       </select><ChevronDown size={14} /></span></label>
       <button className="secondary-button" type="button" disabled={busy || !ticker} onClick={() => void loadHistory()}>
         {busy ? "Loading…" : "Load into replay"}

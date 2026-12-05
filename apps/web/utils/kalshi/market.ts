@@ -1,5 +1,6 @@
 import {
-  appendQuote, dollarUnits, dollarUnitsFromText, fetchPublicKalshi, KalshiHttpError, kalshiPublicBase, kalshiTicker, marketFromCandles, minuteMs, type Market,
+  appendQuote, dollarUnits, dollarUnitsFromText, fetchPublicKalshi, KalshiHttpError, kalshiPublicBase, kalshiTicker, marketFromCandles, minuteMs,
+  type KalshiSeriesSnapshot, type Market,
 } from "@diskari/core";
 import { signKalshiRequest } from "./crypto";
 
@@ -17,19 +18,7 @@ export type ListedMarket = {
   yesAsk: number | null;
 };
 export type BookQuote = { yesBid: number; yesAsk: number };
-export type SeriesSnapshot = {
-  configured: true;
-  series: string | null;
-  current: {
-    ticker: string;
-    title: string;
-    closeTime: number;
-    minutesToClose: number;
-    yesBid: number | null;
-    yesAsk: number | null;
-  } | null;
-  recent: { ticker: string; title: string; closeTime: number; result: "yes" | "no" | "" }[];
-};
+export type SeriesSnapshot = Extract<KalshiSeriesSnapshot, { configured: true }>;
 
 export type Credential = { keyId: string; privateKey: string };
 
