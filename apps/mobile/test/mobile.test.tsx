@@ -612,7 +612,7 @@ it("shows legacy key removal only when configured and handles a retry on Android
   }));
 });
 
-it("publishes, replies, and opens a private fork from the mobile feed", async () => {
+it("replies and opens a private fork from the mobile feed", async () => {
   const { server } = connect(session);
   server.fail.feed = true;
   await workspace(<Feed />);
@@ -631,16 +631,27 @@ it("publishes, replies, and opens a private fork from the mobile feed", async ()
   await click("Delete reply");
   await waitFor(() => expect(screen.queryByText("I used this on the demo quotes.")).toBeNull());
   await click("Back to discussions");
-
-  await choose("Bot to show", "Closing Bell");
-  change("Post text", "My saved strategy.");
-  await click("Post");
-  expect(await screen.findByText("My saved strategy.", { selector: "div" })).toBeTruthy();
-  await click("Delete");
-  await waitFor(() => expect(screen.queryByText("My saved strategy.")).toBeNull());
   await click(screen.getAllByRole("button", { name: "Use this bot" }).at(-1)!);
   await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.source?.creator).toBe("fellow.reader"));
   expect(native.push).toHaveBeenCalledWith({ pathname: "/bots/[id]", params: { id: server.writes.at(-1)!.bots.at(-1)!.id } });
+});
+
+it("keeps a mobile post draft on cancel and returns to the feed after posting", async () => {
+  connect(session);
+  await workspace(<Feed />);
+  expect(screen.queryByRole("textbox", { name: "Post text" })).toBeNull();
+  await click("Share a bot");
+  await choose("Bot to show", "Closing Bell");
+  change("Post text", "My saved strategy.");
+  await click("Cancel");
+  expect(screen.queryByRole("textbox", { name: "Post text" })).toBeNull();
+  await click("Share a bot");
+  expect(screen.getByRole("textbox", { name: "Post text" })).toHaveProperty("value", "My saved strategy.");
+  await click("Post");
+  expect(await screen.findByText("My saved strategy.", { selector: "div" })).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await click("Delete");
+  await waitFor(() => expect(screen.queryByText("My saved strategy.")).toBeNull());
 });
 
 it("requires the mobile workspace provider", () => {

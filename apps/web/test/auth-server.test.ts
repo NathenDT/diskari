@@ -2,7 +2,6 @@ import { NextRequest } from "next/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import { GET } from "../app/auth/callback/route";
 import { signIn, signOut, signUp } from "../app/auth/actions";
-import config from "../next.config";
 import { proxy } from "../proxy";
 import { createClient as createBrowserClient } from "../utils/supabase/client";
 import { isSignedIn, requireWorkspaceAccount, requireWorkspaceSession } from "../utils/supabase/session";
@@ -165,5 +164,4 @@ it("uses the browser client and tolerates a read-only server cookie store", asyn
     return { data: null };
   });
   expect(await isSignedIn()).toBe(false);
-  expect(await config.redirects?.()).toContainEqual({ source: "/discover", destination: "/feed", permanent: false });
 });

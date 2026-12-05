@@ -47,13 +47,16 @@ export function PaperReturnChart({ chart }: { chart: PaperReturnChartData }) {
   </div>;
 }
 
-export function PaperReturnMini({ snapshot, inactive = false }: { snapshot: PaperReturnSnapshot; inactive?: boolean }) {
+export function PaperReturnMini({ snapshot, inactive = false, wide = false }: {
+  snapshot: PaperReturnSnapshot; inactive?: boolean; wide?: boolean;
+}) {
   const chart = snapshotReturnChart(snapshot);
   if (!chart) return null;
   const value = snapshot.points.at(-1)![1];
   const [x, y] = chart.points.at(-1)!;
   return <span className={`paper-mini${value < 0 ? " negative" : ""}${inactive ? " inactive" : ""}`}
     role="img" aria-label={`Simulated paper return ${chart.latest}, version ${snapshot.revisionNumber}`}>
+    {wide && <span className="paper-mini-label">Simulated paper return <span>Version {snapshot.revisionNumber}</span></span>}
     <strong>{chart.latest}</strong>
     <svg viewBox="-3 -4 106 108" preserveAspectRatio="none" aria-hidden="true" focusable="false">
       <line x1="0" x2="100" y1="50" y2="50" vectorEffect="non-scaling-stroke" />

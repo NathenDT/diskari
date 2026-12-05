@@ -398,11 +398,16 @@ it("publishes a saved bot and uses discussion, like, repost, and fork actions", 
   await waitFor(() => expect(screen.queryByText("I tried a spread limit.")).toBeNull());
   click("Back to discussions");
 
+  expect(screen.queryByRole("heading", { name: "Community feed" })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "Share a bot" })).toBeNull();
+  click("Share a bot");
+  expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Share a bot" }));
   change("Bot", starterId);
   change("Share a bot", "Comparing the latest revision.");
   click("Post");
   const mine = (await within(screen.getByRole("region", { name: "Discussions" }))
     .findByText("Comparing the latest revision.")).closest("article")!;
+  expect(screen.queryByRole("textbox", { name: "Share a bot" })).toBeNull();
   fireEvent.click(within(mine).getByRole("button", { name: "Delete post" }));
   await waitFor(() => expect(screen.queryByText("Comparing the latest revision.")).toBeNull());
   const originalAfterReply = screen.getAllByText("Try a smaller position in the final hour.").at(-1)!.closest("article")!;

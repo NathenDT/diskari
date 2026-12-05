@@ -84,7 +84,7 @@ function WorkspaceTabs({ accountId, client, beta }: WorkspaceProps & { beta: boo
 function IosTabs({ beta }: { beta: boolean }) {
   return <NativeTabs backBehavior="initialRoute" tintColor={colors.accent} backgroundColor={colors.sidebar} disableTransparentOnScrollEdge>
     {tabs.map(({ name, label, symbol, selected }) => <NativeTabs.Trigger key={name} name={name} hidden={beta && name === "feed"}
-      disableAutomaticContentInsets={name === "bots"}>
+      disableAutomaticContentInsets={name === "bots" || name === "feed"}>
       <NativeTabs.Trigger.Icon sf={{ default: symbol, selected }} />
       <NativeTabs.Trigger.Label>{beta && name === "replay" ? "Paper trading" : label}</NativeTabs.Trigger.Label>
     </NativeTabs.Trigger>)}

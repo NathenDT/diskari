@@ -12,7 +12,7 @@ import { createClient } from "../utils/supabase/client";
 import { Brand } from "./brand";
 import { BotHosting } from "./bot-hosting";
 import { ReplayScreen } from "./replay-screen";
-import { Discover } from "./discover";
+import { Feed } from "./feed";
 import { KalshiKeys } from "./kalshi-keys";
 import { PaperBetaScreen } from "./paper-beta";
 import { SignOutButton } from "./sign-out-button";
@@ -28,7 +28,7 @@ const syncLabels = {
 };
 
 const pages = {
-  feed: { nav: "Feed", title: "Community feed", text: "Share a strategy and compare replay notes", icon: Newspaper },
+  feed: { nav: "Feed", title: "Feed", text: "Share a strategy and compare replay notes", icon: Newspaper },
   bots: { nav: "My bots", title: "My bots", text: "Open a strategy to edit its rules or run a replay", icon: LayoutGrid },
   replay: { nav: "Replay", title: "Historical replay", text: "Test a saved strategy or compare two revisions on the same quote history", icon: FlaskConical },
   settings: { nav: "Settings", title: "Settings", text: "Manage your account and Kalshi connection", icon: Settings },
@@ -201,9 +201,9 @@ export function Diskari({ accountId, email, beta = false, children }: { accountI
         <ul>{model.ready && model.state.bots.map((bot) => <li key={bot.id}><Link className={`bot-link ${pathname === `/bots/${bot.id}` ? "selected" : ""}`}
           href={`/bots/${bot.id}`} aria-labelledby={`sidebar-bot-name-${bot.id}`} aria-describedby={beta ? undefined : `sidebar-bot-hosting-${bot.id}`}
           aria-current={pathname === `/bots/${bot.id}` ? "page" : undefined} onNavigate={() => setStatus(null)}>
-          <SlidersHorizontal size={16} aria-hidden="true" />
+          {beta ? <SlidersHorizontal size={16} aria-hidden="true" />
+            : <BotHosting id={`sidebar-bot-hosting-${bot.id}`} status={hosting.status(bot.id)} dotOnly />}
           <span id={`sidebar-bot-name-${bot.id}`} className="sidebar-bot-name">{bot.draft.name.trim() || "Untitled strategy"}</span>
-          {!beta && <BotHosting id={`sidebar-bot-hosting-${bot.id}`} status={hosting.status(bot.id)} />}
         </Link></li>)}</ul>
       </div>
       <AccountMenu email={email} disabled={model.syncStatus === "saving"} current={page === "settings"} />
@@ -211,7 +211,8 @@ export function Diskari({ accountId, email, beta = false, children }: { accountI
 
     <div className="app-main">
       <main className={`main-content ${chatting ? "bot-chat" : page}-main`} id="main" tabIndex={-1}>
-        {!detailId && <header className="screen-heading"><h1>{current.title}</h1><p>{current.text}</p></header>}
+        {page === "feed" ? <h1 className="sr-only">{current.title}</h1>
+          : !detailId && <header className="screen-heading"><h1>{current.title}</h1><p>{current.text}</p></header>}
         <div className="sr-only" role="status">{status?.page === page ? status.message : ""}</div>
         {model.storageError ? <div className="workspace-notice notice error">
           <p role="alert">{model.storageError}</p>
@@ -249,7 +250,7 @@ export function WorkspaceScreen({ page, shareBot }: { page: Exclude<Page, "bots"
     {!beta && <KalshiKeys />}
   </div>;
   if (beta) return <PaperBetaScreen paper={betaPaper} client={betaClient} />;
-  if (page === "feed") return <Discover onFork={fork} ready={model.ready} bots={model.state.bots} accountId={accountId} email={email} shareBot={shareBot} paperFor={hosting.returns} />;
+  if (page === "feed") return <Feed onFork={fork} ready={model.ready} bots={model.state.bots} accountId={accountId} email={email} shareBot={shareBot} paperFor={hosting.returns} />;
   if (!model.ready) return null;
   if (!model.bot) return <section className="panel missing-bot">
     <h2>No bot to replay</h2>
