@@ -89,14 +89,13 @@ On a quiet worker the extra wait after a bot becomes due is at most one poll int
 ```mermaid
 sequenceDiagram
   participant Bot as Due bot
-  participant Loop as Poll loop
+  participant Poller as Poll loop
   participant Db as Supabase
-
   Note over Bot: next_poll_at reached
-  Loop->>Loop: still sleeping out the last short batch
-  Loop->>Db: claim up to 12
-  Db-->>Loop: this bot, if it is among the oldest due
-  Loop->>Db: record step, next_poll_at = now + delay
+  Poller->>Poller: still sleeping out the last short batch
+  Poller->>Db: claim up to 12
+  Db-->>Poller: this bot, if it is among the oldest due
+  Poller->>Db: record step, next_poll_at = now plus delay
   Note over Bot: not due again until that timestamp
 ```
 
