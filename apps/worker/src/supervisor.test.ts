@@ -1,4 +1,4 @@
-import { newStrategy, type StrategySpec } from "@diskari/core";
+import { agentIntervalMs, newStrategy, type StrategySpec } from "@diskari/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
 import { publicQuoteSource, readMarket } from "./quotes";
@@ -108,4 +108,47 @@ it("shares quotes across claims and commits each simulation independently with i
   expect(source.market).toHaveBeenCalledTimes(1);
   expect(rpc).toHaveBeenCalledWith("record_paper_step", expect.objectContaining({ p_run_id: "first", p_sequence: 2 }));
   expect(rpc).toHaveBeenCalledWith("record_paper_step", expect.objectContaining({ p_run_id: "second", p_sequence: 0 }));
+});
+
+it("asks an agent about the contract and fills from that read instead of the price rule", async () => {
+  const ask = vi.fn().mockResolvedValue({ probabilityYes: 70, conviction: 8, rationale: "The release points to yes." });
+  const book = upstream({
+    title: "CPI above 3%", yes_sub_title: "March", rules_primary: "Resolves yes if the print is above 3 percent.",
+    yes_bid_dollars: "0.3900", yes_ask_dollars: "0.4100",
+    close_time: new Date(time + agentIntervalMs + 60_000).toISOString(),
+  });
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(() => Promise.resolve(Response.json({ market: book })));
+  const source = publicQuoteSource(fetcher);
+  const run = claim();
+  run.strategy = {
+    ...strategy, agent: { brief: "Weigh the inflation print.", minEdgeCents: 8 },
+    exit: { match: "all", conditions: [{ signal: "midpoint", operator: "gte", value: 99 }] },
+  };
+  const first = await stepRun(run, source, () => time, ask);
+  expect(first.state.trade.pending).toMatchObject({ kind: "entry", side: "yes" });
+  expect(ask).toHaveBeenCalledOnce();
+  expect(ask.mock.calls[0][0]).toMatchObject({
+    title: "CPI above 3% — March", rules: "Resolves yes if the print is above 3 percent.",
+    brief: "Weigh the inflation print.", yesBidCents: 39, yesAskCents: 41,
+  });
+  const second = await stepRun(restore(run, first), source, () => time + 10_000, ask);
+  expect(ask).toHaveBeenCalledOnce();
+  expect(second.activity?.trade).toMatchObject({
+    type: "entry", trigger: { rationale: "The release points to yes.", conditions: [] },
+  });
+  await stepRun(restore(run, second), source, () => time + agentIntervalMs, ask);
+  expect(ask).toHaveBeenCalledTimes(2);
+
+  const matchingBook = upstream({ yes_bid_dollars: "0.5400", yes_ask_dollars: "0.5600" });
+  const matching = publicQuoteSource(vi.fn<typeof fetch>().mockImplementation(() => Promise.resolve(Response.json({ market: matchingBook }))));
+  const ruled = await stepRun(claim(), matching, () => time);
+  expect(ruled.state.trade.pending?.kind).toBe("entry");
+  const hold = vi.fn().mockResolvedValue({ probabilityYes: 58, conviction: 8, rationale: "Too close to the quote." });
+  const priced = await stepRun({ ...claim(), strategy: run.strategy }, matching, () => time, hold);
+  expect(priced.state.trade.pending).toBeNull();
+
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const unconfigured = await stepRun({ ...claim(), strategy: run.strategy }, matching, () => time, null);
+  expect(unconfigured.state.trade.pending).toBeNull();
+  expect(console.error).toHaveBeenCalledWith(expect.stringContaining("OPENAI_API_KEY"));
 });

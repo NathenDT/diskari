@@ -18,11 +18,14 @@ export function readMarket(value: unknown) {
   const twoSided = (Number.isNaN(bidSize) ? yesBid > 0 : bidSize > 0)
     && (Number.isNaN(askSize) ? yesAsk < dollarUnits : askSize > 0);
   const quote = twoSided && yesBid >= 0 && yesBid <= yesAsk && yesAsk <= dollarUnits ? { yesBid, yesAsk } : null;
+  const text = (field: unknown, max: number) => typeof field === "string" ? field.trim().slice(0, max) : "";
+  const title = [text(row.title, 180), text(row.yes_sub_title, 80)].filter(Boolean).join(" — ").slice(0, 240);
+  const rules = text(row.rules_primary, 1500);
   const outcome: ContractSide | null = row.result === "yes" || row.result === "no" ? row.result : null;
   const settlementTime = Date.parse(String(row.settlement_ts ?? ""));
   const finalized = row.status === "finalized" || row.status === "settled";
   return {
-    ticker: ticker.data, openTime, closeTime, quote, volume: Number.isFinite(volume) && volume >= 0 ? volume : null,
+    ticker: ticker.data, title, rules, openTime, closeTime, quote, volume: Number.isFinite(volume) && volume >= 0 ? volume : null,
     active: row.status === "active" || row.status === "open",
     settlement: finalized && outcome ? { outcome, time: Number.isFinite(settlementTime) ? settlementTime : closeTime } : null,
   };

@@ -114,7 +114,7 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
           {paper}
         </ScrollView>}
         {tabbed && tab === "Strategy" && <ScrollView style={layout.flex} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.thread}>
-          <RuleEditor model={model} creating={false} onSave={onSave} />
+          <RuleEditor model={model} creating={false} beta={beta} onSave={onSave} />
           <StrategyPreview model={model} creating={false} onReplay={onReplay} />
         </ScrollView>}
         {(!tabbed || tab === "Chat") && <>
@@ -202,7 +202,7 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
       allowSwipeDismissal onRequestClose={() => setStrategyOpen(false)}>
       <Page standalone>
         <Button icon="arrow-back" variant="text" style={styles.back} onPress={() => setStrategyOpen(false)}>Back to chat</Button>
-        <RuleEditor model={model} creating={creating} onSave={() => { onSave(); if (creating) setStrategyOpen(false); }} />
+        <RuleEditor model={model} creating={creating} beta={beta} onSave={() => { onSave(); if (creating) setStrategyOpen(false); }} />
         {!beta && <StrategyPreview model={model} creating={creating} onReplay={() => { setStrategyOpen(false); onReplay(); }} />}
       </Page>
     </Modal>}

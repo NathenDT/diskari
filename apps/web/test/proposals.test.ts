@@ -47,9 +47,10 @@ beforeEach(() => {
 it("uses fixed synthetic context for an authenticated Expo beta request", async () => {
   vi.stubEnv("DISKARI_TRADING_PROFILE", "beta");
   const betaRequest = { authorization: "Bearer native-token", origin: "https://expo.test", "x-diskari-trading-profile": "beta" };
-  parse.mockResolvedValue({ output_parsed: { result: { type: "proposal", strategy: newStrategy, explanation: "Buy YES and hold." } } });
+  parse.mockResolvedValue({ output_parsed: { result: { type: "proposal", strategy: { ...newStrategy, agent: { brief: "Weigh the print.", minEdgeCents: 8 } }, explanation: "Buy YES and hold." } } });
   const response = await POST(request(undefined, betaRequest));
   expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ strategy: { agent: null } });
   expect(response.headers.get("access-control-allow-origin")).toBe("*");
   expect(account).toHaveBeenCalledWith("native-token");
   expect(parse).toHaveBeenCalledWith(expect.objectContaining({ instructions: expect.stringContaining("shared Synthetic event market") }), expect.anything());
@@ -97,7 +98,7 @@ describe("strategy proposal route", () => {
   });
 
   it("returns supported rules and passes the request signal to the SDK", async () => {
-    const result = { type: "proposal", strategy: { ...newStrategy, side: "no" }, explanation: "Changed the side." };
+    const result = { type: "proposal", strategy: { ...newStrategy, side: "no", agent: { brief: "Weigh the print.", minEdgeCents: 8 } }, explanation: "Changed the side." };
     parse.mockResolvedValue({ output_parsed: { result } });
     const input = request(undefined, { origin: "http://diskari.test" });
     const response = await POST(input);

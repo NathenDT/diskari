@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { createClient } from "@supabase/supabase-js";
+import { agentAskerFromEnv } from "./agent";
 import { loadEnvFile, readConfig } from "./env";
 import { publicQuoteSource } from "./quotes";
 import { release, runPaperBatch } from "./supervisor";
@@ -17,6 +18,7 @@ if (profileError || databaseProfile !== config.profile) {
   throw new Error("The worker trading profile must match the Supabase project.", { cause: profileError });
 }
 const quotes = config.profile === "public" ? publicQuoteSource() : null;
+const askAgent = agentAskerFromEnv();
 
 let timer: NodeJS.Timeout | undefined;
 let current: Promise<void> | undefined;
@@ -42,7 +44,7 @@ const server = createServer((request, response) => {
 });
 
 function poll() {
-  current = (quotes ? runPaperBatch(supabase, quotes, config) : runBetaBatch(supabase, config)).then((count) => {
+  current = (quotes ? runPaperBatch(supabase, quotes, config, askAgent) : runBetaBatch(supabase, config)).then((count) => {
     claimed = count;
     lastPoll = new Date().toISOString();
     lastSuccessMs = Date.now();

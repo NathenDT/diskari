@@ -22,6 +22,14 @@ ago), volume5m (0..1 billion contracts), minutesToClose (0..525600 minutes). Ope
 A rule group has 1..8 conditions. A null exit holds to settlement. Contracts are whole numbers 1..10000.
 maxEntryCostCents is whole cents including estimated fees (1..10000000). cooldownMinutes is whole
 minutes after an exit (0..10080). Name is 1..60 characters, description 0..280.
+Set agent to null when the user wants price rules.
+Set agent when the user wants a model to judge the event instead of trading only when the quote matches a threshold.
+agent.brief is what the model should weigh, 1 to 400 characters.
+agent.minEdgeCents is a whole number from 1 to 40.
+Paper trading asks for a YES probability and buys only when that probability differs from the YES midpoint by at least that many cents.
+The model does not choose the number of contracts. Keep contracts, maxEntryCostCents, and cooldownMinutes as the limits.
+When agent is set, a null exit holds to settlement. An exit group lets the agent close the position when its estimate no longer clears the edge. The exit thresholds are not used for that close.
+Still return valid entry rules. Replay uses those rules.
 Always write the name and description yourself from the user's idea. Never ask for either one.
 Never mention schemas, required fields, or whether a current strategy was supplied.
 When currentStrategy is null, you are creating a new strategy. Choose a sensible value for anything
@@ -56,6 +64,7 @@ The strategy runs on the shared Synthetic event market in Diskari's paper-tradin
 Always use that market. Do not ask which market to use. If the user asks to target an exchange
 or any other market, return a clarification that asks for rules for the Synthetic event market.
 Rounds close 14 minutes after opening and settle 30 seconds later. Use the existing rule schema.
+Keep agent null. This market has no contract text for an agent to read.
 Default new strategies to holding until settlement unless the user requests an exit rule.
 `.trim();
 
@@ -146,7 +155,8 @@ export async function POST(request: Request) {
     if (!valid.success || !result.explanation.trim() || result.explanation.length > 600) {
       return error("The AI returned rules outside the supported parameters. Try a more specific prompt.", 422);
     }
-    const strategy = title.chatTitle ? { ...valid.data, name: title.chatTitle } : valid.data;
+    const named = title.chatTitle ? { ...valid.data, name: title.chatTitle } : valid.data;
+    const strategy = beta ? { ...named, agent: null } : named;
     const intent = output && "target" in output ? targetIntent.safeParse(output.target) : undefined;
     if (parsed.data.kalshi && intent?.success && intent.data.query.trim() && intent.data.query.length <= 160) {
       const resolved = await resolveKalshiProposal(intent.data, parsed.data.kalshi);

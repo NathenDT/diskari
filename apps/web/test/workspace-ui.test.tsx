@@ -142,6 +142,10 @@ it("creates an account bot after checking rules and editing entry and exit group
   expect(screen.getByText(/Enter a name of 1 to 60 characters/)).toBeTruthy();
   change(/Strategy name/, "Afternoon strategy");
   change("Description", "Test a narrow spread.");
+  click("Use agent");
+  change("What the agent should weigh", "Weigh the event, not the quote.");
+  change(/Minimum edge/, "8");
+  expect(screen.getByText("Paper trading follows the agent. This snapshot replays the price rules.")).toBeTruthy();
   click("NO");
   change("Contracts / entry", "5");
   change(/Max entry cost/, "250");
@@ -160,6 +164,7 @@ it("creates an account bot after checking rules and editing entry and exit group
   await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.revisions[0].strategy).toMatchObject({
     name: "Afternoon strategy", side: "no", contracts: 5, maxEntryCostCents: 250, cooldownMinutes: 3,
     entry: { match: "any", conditions: [{ signal: "spread", operator: "lte", value: 2 }] }, exit: null,
+    agent: { brief: "Weigh the event, not the quote.", minEdgeCents: 8 },
   }));
   expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/bots\/[a-z0-9]+$/));
 });

@@ -47,7 +47,7 @@ function Rules({ model, field, group }: { model: WorkspaceModel; field: RuleFiel
   </View>;
 }
 
-export function RuleEditor({ model, creating, onSave }: { model: WorkspaceModel; creating: boolean; onSave: () => void }) {
+export function RuleEditor({ model, creating, onSave, beta = false }: { model: WorkspaceModel; creating: boolean; onSave: () => void; beta?: boolean }) {
   if (!model.subject) return null;
   const { draft, source } = model.subject;
   const error = (field: keyof typeof draft) => model.validation.success ? undefined : model.validation.error.issues.find((issue) => issue.path[0] === field)?.message;
@@ -59,6 +59,22 @@ export function RuleEditor({ model, creating, onSave }: { model: WorkspaceModel;
       onChange={(side) => model.updateDraft((current) => ({ ...current, side }))} />
     <Field label="Description" value={draft.description} maxLength={280}
       onChangeText={(description) => model.updateDraft((current) => ({ ...current, description }))} />
+    {!beta && <>
+      <Choice label="Decision" value={draft.agent ? "agent" : "rules"} choices={[
+        { value: "rules", label: "Price rules" }, { value: "agent", label: "Use agent" },
+      ]} onChange={(decision) => model.updateDraft((current) => decision === "rules"
+        ? current.agent ? { ...current, agent: null } : current
+        : current.agent ? current : { ...current, agent: { brief: current.description.trim().slice(0, 400), minEdgeCents: "8" } })} />
+      {draft.agent && <>
+        <Field label="What the agent should weigh" multiline value={draft.agent.brief} maxLength={400}
+          error={model.validation.success ? undefined : model.validation.error.issues.find((issue) => issue.path.join(".") === "agent.brief")?.message}
+          onChangeText={(brief) => model.updateDraft((current) => current.agent ? { ...current, agent: { ...current.agent, brief } } : current)} />
+        <Field label="Minimum edge (¢)" keyboardType="number-pad" value={draft.agent.minEdgeCents}
+          error={model.validation.success ? undefined : model.validation.error.issues.find((issue) => issue.path.join(".") === "agent.minEdgeCents")?.message}
+          onChangeText={(minEdgeCents) => model.updateDraft((current) => current.agent ? { ...current, agent: { ...current.agent, minEdgeCents } } : current)} />
+        <Label muted>The agent reads the contract title, the market rules, and this brief, then estimates the chance of YES. Paper trading buys when that estimate is at least this many cents away from the quote. It does not search the web. Replay still uses the price rules.</Label>
+      </>}
+    </>}
     <Rules field="entry" group={draft.entry} model={model} />
     <Rules field="exit" group={draft.exit} model={model} />
     {([
@@ -83,6 +99,7 @@ export function StrategyPreview({ model, creating, onReplay }: {
   return <Card title="Strategy preview" note={draft.name.trim() || "Untitled strategy"} icon="pulse">
     {Boolean(draft.description) && <Label muted>{draft.description}</Label>}
     <View style={layout.row}><SideTag side={draft.side} /><Label muted>{draft.contracts || "—"} contracts / entry</Label></View>
+    {draft.agent && <Label muted>Paper trading follows the agent. This snapshot replays the price rules.</Label>}
     <View style={layout.inset}>
       <Label>Entry · Match {draft.entry.match}</Label>
       {draft.entry.conditions.map((condition, index) => <Label muted key={index}>{conditionLabel(condition)}</Label>)}

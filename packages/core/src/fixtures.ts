@@ -48,6 +48,7 @@ export const starterStrategy: StrategySpec = {
     ],
   },
   exit: { match: "all", conditions: [{ signal: "midpoint", operator: "gte", value: 85 }] },
+  agent: null,
 };
 
 export const btc15mStrategy: StrategySpec = {
@@ -66,6 +67,7 @@ export const btc15mStrategy: StrategySpec = {
     ],
   },
   exit: null,
+  agent: null,
 };
 
 export const newStrategy: StrategySpec = {
@@ -78,6 +80,7 @@ export const newStrategy: StrategySpec = {
   cooldownMinutes: 0,
   entry: { match: "all", conditions: [{ signal: "midpoint", operator: "lte", value: 45 }] },
   exit: null,
+  agent: null,
 };
 
 export type CommunityExample = {
@@ -168,10 +171,17 @@ export const promptExamples = [
   },
 ];
 
+const agentExample = {
+  label: "Judge the event",
+  description: "Estimate the outcome instead of following the quote.",
+  text: "Have an agent decide from the contract and the event. Weigh whether the event is likely. Buy one contract only when its probability is at least 8¢ away from the market. Hold to settlement. Cap each entry at $5.",
+};
+
 export function kalshiChatExamples(hasTarget: boolean) {
-  return hasTarget ? promptExamples : [{
+  const examples = hasTarget ? promptExamples : [{
     label: "Bitcoin 15-minute favorites",
     description: "Buy the higher-priced side just before close.",
     text: "In Bitcoin 15-minute markets, buy five contracts on the higher side at a midpoint of 95¢ or more in the last 2.5 minutes. Hold to settlement.",
   }, ...promptExamples];
+  return [...examples, agentExample];
 }
