@@ -33,13 +33,13 @@ describe("agent decisions", () => {
     });
   });
 
-  it("buys only the allowed side when the estimate clears the edge", () => {
+  it("buys the side the estimate finds underpriced", () => {
     const flat = { position: null, midpoint: 40 };
     expect(decideAgent(agentStrategy, read(60), flat.midpoint, flat.position)).toEqual({ kind: "enter", side: "yes" });
     expect(decideAgent(agentStrategy, read(44), flat.midpoint, flat.position)).toEqual({ kind: "hold" });
     expect(decideAgent(agentStrategy, read(70, 5), flat.midpoint, flat.position)).toEqual({ kind: "hold" });
     expect(decideAgent({ ...agentStrategy, side: "no" }, read(20), flat.midpoint, flat.position)).toEqual({ kind: "enter", side: "no" });
-    expect(decideAgent({ ...agentStrategy, side: "no" }, read(70), flat.midpoint, flat.position)).toEqual({ kind: "hold" });
+    expect(decideAgent({ ...agentStrategy, side: "no" }, read(70), flat.midpoint, flat.position)).toEqual({ kind: "enter", side: "yes" });
     expect(decideAgent({ ...agentStrategy, side: "higher" }, read(20), flat.midpoint, flat.position)).toEqual({ kind: "enter", side: "no" });
   });
 

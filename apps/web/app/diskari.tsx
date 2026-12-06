@@ -126,8 +126,9 @@ export function Diskari({ accountId, email, plan, beta = false, children }: {
 }) {
   const planRouter = useRouter();
   useEffect(() => {
-    if (plan.role === "admin") return;
-    const timer = setTimeout(() => planRouter.refresh(), trialTimeRemaining(plan));
+    const remaining = trialTimeRemaining(plan);
+    if (plan.role === "admin" || plan.activePlan || remaining === 0) return;
+    const timer = setTimeout(() => planRouter.refresh(), remaining);
     return () => clearTimeout(timer);
   }, [plan, planRouter]);
   const store = useMemo(() => createSupabaseWorkspaceStore(createClient, accountId), [accountId]);

@@ -260,11 +260,12 @@ it("opens the bot list, creates a bot with the rule editor, and hands it off to 
   expect(screen.getByText(/Enter a name of 1 to 60 characters/)).toBeTruthy();
   change("Strategy name", "Mobile strategy");
   change("Description", "My sample quote history.");
+  await choose("Contract side", "NO");
   await choose("Decision", "Use agent");
   change("What the agent should weigh", "Weigh the event.");
   change("Minimum edge (¢)", "8");
   expect(screen.getByText("Paper trading follows the agent. This snapshot replays the price rules.")).toBeTruthy();
-  await choose("Contract side", "NO");
+  expect(screen.queryByLabelText("Contract side")).toBeNull();
   await click("Add exit rules");
   await click(screen.getAllByRole("button", { name: "Add condition" })[0]);
   await choose("Entry rules match mode", "Any condition");
@@ -278,7 +279,7 @@ it("opens the bot list, creates a bot with the rule editor, and hands it off to 
   change(/Re-entry cooldown/, "3");
   await click("Create bot");
   await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.revisions[0]?.strategy).toMatchObject({
-    name: "Mobile strategy", side: "no", contracts: 4, exit: null, entry: { match: "any" },
+    name: "Mobile strategy", side: "higher", contracts: 4, exit: null, entry: { match: "any" },
     agent: { brief: "Weigh the event.", minEdgeCents: 8 },
   }));
   const id = server.writes.at(-1)!.bots.at(-1)!.id;
@@ -302,6 +303,29 @@ it("opens the bot list, creates a bot with the rule editor, and hands it off to 
   expect(native.dismissTo).toHaveBeenCalledWith("/bots");
   await waitFor(() => expect(server.writes.at(-1)?.bots.map(({ id }) => id)).not.toContain(starterId));
 }, 20_000);
+
+it("shows the agent to an admin or the 10-bot plan", async () => {
+  const server = workspaceServer();
+  server.accountPlan.role = "member";
+  server.accountPlan.trialStartedAt = server.accountPlan.checkedAt;
+  server.accountPlan.trialEndsAt = "2025-03-26T19:00:00.000Z";
+  connect(session, server);
+  await workspace(<NewBot />, "/bots/new");
+  await click("Strategy");
+  expect(screen.queryByLabelText("Decision")).toBeNull();
+  cleanup();
+  server.accountPlan.activePlan = "five_bots";
+  connect(session, server);
+  await workspace(<NewBot />, "/bots/new");
+  await click("Strategy");
+  expect(screen.queryByLabelText("Decision")).toBeNull();
+  cleanup();
+  server.accountPlan.activePlan = "ten_bots";
+  connect(session, server);
+  await workspace(<NewBot />, "/bots/new");
+  await click("Strategy");
+  expect(screen.getByLabelText("Decision")).toBeTruthy();
+});
 
 const chatSeries: KalshiTarget = { kind: "series", ticker: "KXBTC15M", title: "Bitcoin 15-minute" };
 const chatMarket: KalshiTarget = { kind: "market", ticker: "KXBTC15M-SETTLED", title: "Bitcoin settled contract" };

@@ -8,7 +8,9 @@ const marketId = "rate-decision";
 const otherUser = "10000000-0000-4000-8000-000000000001";
 const otherPost = "20000000-0000-4000-8000-000000000001";
 const createdAt = "2025-03-19T19:00:00Z";
-export const adminPlan: AccountPlan = { role: "admin", trialStartedAt: null, trialEndsAt: null, requestedPlan: null, checkedAt: createdAt };
+export const adminPlan: AccountPlan = {
+  role: "admin", trialStartedAt: null, trialEndsAt: null, requestedPlan: null, activePlan: null, checkedAt: createdAt,
+};
 
 export function savedWorkspace(compare = false): BotWorkspace {
   const revisions = [{ number: 1, savedAt: 0, strategy: starterStrategy }];

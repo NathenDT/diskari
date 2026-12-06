@@ -59,7 +59,7 @@ export function decideAgent(
     const supports = position === "yes" ? yesUnderpriced : noUnderpriced;
     return supports ? { kind: "hold" } : { kind: "exit" };
   }
+  // The estimate chooses the contract. A saved YES or NO side does not override it.
   const side: ContractSide | null = yesUnderpriced ? "yes" : noUnderpriced ? "no" : null;
-  if (!side || (strategy.side !== "higher" && side !== strategy.side)) return { kind: "hold" };
-  return { kind: "enter", side };
+  return side ? { kind: "enter", side } : { kind: "hold" };
 }

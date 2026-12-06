@@ -142,11 +142,12 @@ it("creates an account bot after checking rules and editing entry and exit group
   expect(screen.getByText(/Enter a name of 1 to 60 characters/)).toBeTruthy();
   change(/Strategy name/, "Afternoon strategy");
   change("Description", "Test a narrow spread.");
+  click("NO");
   click("Use agent");
   change("What the agent should weigh", "Weigh the event, not the quote.");
   change(/Minimum edge/, "8");
   expect(screen.getByText("Paper trading follows the agent. This snapshot replays the price rules.")).toBeTruthy();
-  click("NO");
+  expect(screen.queryByRole("group", { name: "Contract side" })).toBeNull();
   change("Contracts / entry", "5");
   change(/Max entry cost/, "250");
   change(/Re-entry cooldown/, "3");
@@ -162,11 +163,28 @@ it("creates an account bot after checking rules and editing entry and exit group
   click("Remove entry condition 1");
   fireEvent.click(editor.getByRole("button", { name: "Create bot" }));
   await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.revisions[0].strategy).toMatchObject({
-    name: "Afternoon strategy", side: "no", contracts: 5, maxEntryCostCents: 250, cooldownMinutes: 3,
+    name: "Afternoon strategy", side: "higher", contracts: 5, maxEntryCostCents: 250, cooldownMinutes: 3,
     entry: { match: "any", conditions: [{ signal: "spread", operator: "lte", value: 2 }] }, exit: null,
     agent: { brief: "Weigh the event, not the quote.", minEdgeCents: 8 },
   }));
   expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/bots\/[a-z0-9]+$/));
+});
+
+it("shows the agent to an admin or the 10-bot plan", async () => {
+  const trial = { ...adminPlan, role: "member" as const, trialStartedAt: adminPlan.checkedAt, trialEndsAt: "2025-03-26T19:00:00.000Z" };
+  router.readWebPlan.mockResolvedValue(trial);
+  const member = await openPage("/bots/new", await NewBotPage());
+  expect(await screen.findByRole("heading", { name: "Strategy rules" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Use agent" })).toBeNull();
+  member.unmount();
+  router.readWebPlan.mockResolvedValue({ ...trial, activePlan: "five_bots" });
+  const five = await openPage("/bots/new", await NewBotPage());
+  expect(await screen.findByRole("heading", { name: "Strategy rules" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Use agent" })).toBeNull();
+  five.unmount();
+  router.readWebPlan.mockResolvedValue({ ...trial, activePlan: "ten_bots" });
+  await openPage("/bots/new", await NewBotPage());
+  expect(await screen.findByRole("button", { name: "Use agent" })).toBeTruthy();
 });
 
 it("creates and lists the new chat before the first assistant reply", async () => {

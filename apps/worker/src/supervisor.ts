@@ -28,6 +28,7 @@ export type PaperRunClaim = {
   sequence: number;
   market_ticker: string | null;
   state: RunState | null;
+  agent_allowed?: boolean;
 };
 
 type PaperActivity = {
@@ -83,6 +84,7 @@ function addQuote(
 }
 
 const missingAgentKey = new Set<string>();
+const blockedAgent = new Set<string>();
 
 function readAgentCheck(value: RunState["agentCheck"] | undefined): AgentCheck | null {
   if (!value || typeof value.at !== "number" || !Number.isFinite(value.at)) return null;
@@ -184,7 +186,11 @@ export async function stepRun(
   if (now >= market.closeTime) return { ...unavailable("settling"), ticker: market.ticker };
   if (now < market.openTime) return { ...unavailable("waiting"), ticker: market.ticker };
   if (!market.active || !market.quote) return { ...unavailable("paused"), ticker: market.ticker };
-  const forecast = strategy.agent
+  if (strategy.agent && claim.agent_allowed !== true && !blockedAgent.has(claim.run_id)) {
+    blockedAgent.add(claim.run_id);
+    console.error(`Paper run ${claim.run_id} has an agent, but this account does not include it. Price rules will run.`);
+  }
+  const forecast = strategy.agent && claim.agent_allowed === true
     ? await agentRead(state, strategy, market, target.title, now, askAgent, claim.run_id, market.quote)
     : undefined;
   const trade = addQuote(state, market, market.quote, now, strategy, forecast);

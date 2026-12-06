@@ -88,3 +88,16 @@ export async function resolveTarget(intent: TargetIntent, credential: Credential
   return (exact.length ? exact : matches).map(({ target }) => target)
     .sort((left, right) => left.ticker.localeCompare(right.ticker)).slice(0, 4);
 }
+
+// Prefer the title with the fewest words the query did not name. Equal matches use ticker order.
+export function chooseKalshiTarget(targets: KalshiTarget[], query: string) {
+  const words = searchWords(query);
+  const distance = (target: KalshiTarget) => {
+    const title = searchWords(target.title);
+    const named = searchWords(`${target.title} ${target.ticker}`);
+    const extras = title.filter((word) => !words.includes(word)).length;
+    const missed = words.filter((word) => !named.includes(word)).length;
+    return missed * 100 + extras;
+  };
+  return [...targets].sort((left, right) => distance(left) - distance(right) || left.ticker.localeCompare(right.ticker))[0] ?? null;
+}

@@ -47,7 +47,9 @@ function Rules({ model, field, group }: { model: WorkspaceModel; field: RuleFiel
   </View>;
 }
 
-export function RuleEditor({ model, creating, onSave, beta = false }: { model: WorkspaceModel; creating: boolean; onSave: () => void; beta?: boolean }) {
+export function RuleEditor({ model, creating, onSave, beta = false, agentAllowed = false }: {
+  model: WorkspaceModel; creating: boolean; onSave: () => void; beta?: boolean; agentAllowed?: boolean;
+}) {
   if (!model.subject) return null;
   const { draft, source } = model.subject;
   const error = (field: keyof typeof draft) => model.validation.success ? undefined : model.validation.error.issues.find((issue) => issue.path[0] === field)?.message;
@@ -55,16 +57,16 @@ export function RuleEditor({ model, creating, onSave, beta = false }: { model: W
     {source && <Label muted>Forked from {source.name} by @{source.creator}</Label>}
     <Field label="Strategy name" value={draft.name} maxLength={60} error={error("name")}
       onChangeText={(name) => model.updateDraft((current) => ({ ...current, name }))} />
-    <Choice label="Contract side" value={draft.side} choices={[{ value: "yes", label: "YES" }, { value: "no", label: "NO" }, { value: "higher", label: "HIGHER" }]}
-      onChange={(side) => model.updateDraft((current) => ({ ...current, side }))} />
+    {!draft.agent && <Choice label="Contract side" value={draft.side} choices={[{ value: "yes", label: "YES" }, { value: "no", label: "NO" }, { value: "higher", label: "HIGHER" }]}
+      onChange={(side) => model.updateDraft((current) => ({ ...current, side }))} />}
     <Field label="Description" value={draft.description} maxLength={280}
       onChangeText={(description) => model.updateDraft((current) => ({ ...current, description }))} />
-    {!beta && <>
+    {!beta && agentAllowed && <>
       <Choice label="Decision" value={draft.agent ? "agent" : "rules"} choices={[
         { value: "rules", label: "Price rules" }, { value: "agent", label: "Use agent" },
       ]} onChange={(decision) => model.updateDraft((current) => decision === "rules"
         ? current.agent ? { ...current, agent: null } : current
-        : current.agent ? current : { ...current, agent: { brief: current.description.trim().slice(0, 400), minEdgeCents: "8" } })} />
+        : current.agent ? current : { ...current, side: "higher", agent: { brief: current.description.trim().slice(0, 400), minEdgeCents: "8" } })} />
       {draft.agent && <>
         <Field label="What the agent should weigh" multiline value={draft.agent.brief} maxLength={400}
           error={model.validation.success ? undefined : model.validation.error.issues.find((issue) => issue.path.join(".") === "agent.brief")?.message}
@@ -72,8 +74,12 @@ export function RuleEditor({ model, creating, onSave, beta = false }: { model: W
         <Field label="Minimum edge (¢)" keyboardType="number-pad" value={draft.agent.minEdgeCents}
           error={model.validation.success ? undefined : model.validation.error.issues.find((issue) => issue.path.join(".") === "agent.minEdgeCents")?.message}
           onChangeText={(minEdgeCents) => model.updateDraft((current) => current.agent ? { ...current, agent: { ...current.agent, minEdgeCents } } : current)} />
-        <Label muted>The agent reads the contract title, the market rules, and this brief, then estimates the chance of YES. Paper trading buys when that estimate is at least this many cents away from the quote. It does not search the web. Replay still uses the price rules.</Label>
+        <Label muted>The agent reads the contract title, the market rules, and this brief, then estimates the chance of YES. It chooses YES or NO and buys when that estimate is at least this many cents away from the quote. It does not search the web. Replay still uses the price rules.</Label>
       </>}
+    </>}
+    {!beta && !agentAllowed && draft.agent && <>
+      <Label muted>The agent is included with the 10-bot plan. This account uses price rules.</Label>
+      <Button onPress={() => model.updateDraft((current) => ({ ...current, agent: null }))}>Use price rules</Button>
     </>}
     <Rules field="entry" group={draft.entry} model={model} />
     <Rules field="exit" group={draft.exit} model={model} />

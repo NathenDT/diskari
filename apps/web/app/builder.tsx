@@ -124,8 +124,8 @@ function RulesGroup({ field, group, model }: { field: RuleField; group: DraftGro
   </fieldset>;
 }
 
-export function RuleEditor({ model, onSave, intent = "save", beta = false }: {
-  model: WorkspaceModel; onSave: () => void; intent?: "create" | "save"; beta?: boolean;
+export function RuleEditor({ model, onSave, intent = "save", beta = false, agentAllowed = false }: {
+  model: WorkspaceModel; onSave: () => void; intent?: "create" | "save"; beta?: boolean; agentAllowed?: boolean;
 }) {
   if (!model.subject) return null;
   const { draft, source } = model.subject;
@@ -143,21 +143,21 @@ export function RuleEditor({ model, onSave, intent = "save", beta = false }: {
         maxLength={60} onChange={(event) => model.updateDraft((current) => ({ ...current, name: event.target.value }))} />
         {error("name") && <span className="field-error">{error("name")}</span>}
       </label>
-      <fieldset className="side-picker"><legend className="field-label">Contract side</legend>
+      {!draft.agent && <fieldset className="side-picker"><legend className="field-label">Contract side</legend>
         <div className="segmented">
           {(["yes", "no", "higher"] as const).map((side) => <button key={side} type="button" aria-pressed={draft.side === side}
             onClick={() => model.updateDraft((current) => ({ ...current, side }))}>{side.toUpperCase()}</button>)}
         </div>
-      </fieldset>
+      </fieldset>}
       <label className="field-label wide">Description<input value={draft.description} maxLength={280}
         placeholder="What is this strategy designed to do?" onChange={(event) => model.updateDraft((current) => ({ ...current, description: event.target.value }))} /></label>
     </div>
-    {!beta && <fieldset className="rule-group">
+    {!beta && agentAllowed && <fieldset className="rule-group">
       <legend>Decision</legend>
       <div className="segmented">
         <button type="button" aria-pressed={!draft.agent} onClick={() => model.updateDraft((current) => current.agent ? { ...current, agent: null } : current)}>Price rules</button>
         <button type="button" aria-pressed={Boolean(draft.agent)} onClick={() => model.updateDraft((current) => current.agent ? current : {
-          ...current, agent: { brief: current.description.trim().slice(0, 400), minEdgeCents: "8" },
+          ...current, side: "higher", agent: { brief: current.description.trim().slice(0, 400), minEdgeCents: "8" },
         })}>Use agent</button>
       </div>
       {draft.agent && <div className="agent-fields">
@@ -171,8 +171,13 @@ export function RuleEditor({ model, onSave, intent = "save", beta = false }: {
             onChange={(event) => model.updateDraft((current) => current.agent ? { ...current, agent: { ...current.agent, minEdgeCents: event.target.value } } : current)} /><span>¢</span></span>
           {issueAt("agent.minEdgeCents") && <span className="field-error">{issueAt("agent.minEdgeCents")}</span>}
         </label>
-        <p className="text-muted">The agent reads the contract title, the market rules, and this brief, then estimates the chance of YES. Paper trading buys when that estimate is at least this many cents away from the quote. It does not search the web. With no exit rules, an open position is held to settlement. With exit rules, the agent can close it when the estimate no longer clears the edge. Replay still uses the price rules.</p>
+        <p className="text-muted">The agent reads the contract title, the market rules, and this brief, then estimates the chance of YES. It chooses YES or NO and buys when that estimate is at least this many cents away from the quote. It does not search the web. With no exit rules, an open position is held to settlement. With exit rules, the agent can close it when the estimate no longer clears the edge. Replay still uses the price rules.</p>
       </div>}
+    </fieldset>}
+    {!beta && !agentAllowed && draft.agent && <fieldset className="rule-group">
+      <legend>Decision</legend>
+      <p className="text-muted">The agent is included with the 10-bot plan. This account uses price rules.</p>
+      <button type="button" className="secondary-button" onClick={() => model.updateDraft((current) => ({ ...current, agent: null }))}>Use price rules</button>
     </fieldset>}
     <RulesGroup field="entry" group={draft.entry} model={model} />
     <RulesGroup field="exit" group={draft.exit} model={model} />

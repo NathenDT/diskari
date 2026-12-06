@@ -15,7 +15,7 @@ const strategy: StrategySpec = {
 
 function claim(kind: "series" | "market" = "market"): PaperRunClaim {
   return { run_id: "run", strategy, target: { kind, ticker: kind === "market" ? ticker : series, title: ticker },
-    sequence: 0, market_ticker: null, state: null };
+    sequence: 0, market_ticker: null, state: null, agent_allowed: true };
 }
 
 function upstream(fields: Record<string, unknown> = {}) {
@@ -148,6 +148,12 @@ it("asks an agent about the contract and fills from that read instead of the pri
   expect(priced.state.trade.pending).toBeNull();
 
   vi.spyOn(console, "error").mockImplementation(() => {});
+  const deniedAsk = vi.fn();
+  const denied = await stepRun({ ...claim(), strategy: run.strategy, agent_allowed: false }, matching, () => time, deniedAsk);
+  expect(denied.state.trade.pending?.kind).toBe("entry");
+  expect(deniedAsk).not.toHaveBeenCalled();
+  expect(console.error).toHaveBeenCalledWith(expect.stringContaining("does not include it"));
+
   const unconfigured = await stepRun({ ...claim(), strategy: run.strategy }, matching, () => time, null);
   expect(unconfigured.state.trade.pending).toBeNull();
   expect(console.error).toHaveBeenCalledWith(expect.stringContaining("OPENAI_API_KEY"));

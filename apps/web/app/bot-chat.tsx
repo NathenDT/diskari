@@ -1,6 +1,6 @@
 "use client";
 
-import { betaMarketLabel, betaPromptExample, kalshiChatExamples, sameKalshiTarget } from "@diskari/core";
+import { agentAccess, betaMarketLabel, betaPromptExample, kalshiChatExamples, sameKalshiTarget } from "@diskari/core";
 import { useBotChatReplay, type ChatMessage } from "@diskari/workspace";
 import { ArrowLeft, ArrowRight, ArrowUp, Check, Mic, Play, SlidersHorizontal, Square, X } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -64,15 +64,15 @@ function Composer({
 
 export function BotChat({ intent, toolbar, paper, hosting }: { intent: "create" | "save"; toolbar?: ReactNode; paper?: ReactNode; hosting?: ReactNode }) {
   const router = useRouter();
-  const { model, createBot, save, chatReplays, chatSession, beta } = useDiskariWorkspace();
+  const { model, createBot, save, chatReplays, chatSession, beta, plan } = useDiskariWorkspace();
   const { subject, target } = model;
   const botId = subject?.id;
   const onSave = intent === "create" ? createBot : save;
   const onReplay = intent === "create" ? createBot : () => { if (save()) router.push("/replay"); };
   const heading = intent === "create" ? "What should this bot do?" : "How should this strategy change?";
   const placeholder = beta ? "Describe when to buy and sell in the synthetic market." : intent === "create"
-    ? "Describe when to buy and which Kalshi market to use."
-    : "Ask for a rule change or choose a Kalshi market.";
+    ? "Describe the event and how the bot should trade."
+    : "Describe the change. Diskari will match the Kalshi market.";
   const messages: ChatMessage[] = subject?.messages ?? [];
   const turn = botId ? chatSession.turns[botId] : undefined;
   const pending = !!turn && !turn.proposal;
@@ -223,7 +223,7 @@ export function BotChat({ intent, toolbar, paper, hosting }: { intent: "create" 
           <ArrowLeft size={16} aria-hidden="true" /> Back to chat
         </button>
       </div>
-      <RuleEditor model={model} onSave={onSave} intent={intent} beta={beta} />
+      <RuleEditor model={model} onSave={onSave} intent={intent} beta={beta} agentAllowed={agentAccess(plan)} />
       {!beta && <StrategyPreview model={model} onReplay={onReplay} intent={intent} />}
     </aside>
   </div>;

@@ -1,4 +1,4 @@
-import { betaMarketLabel, betaPromptExample, kalshiChatExamples, sameKalshiTarget } from "@diskari/core";
+import { agentAccess, betaMarketLabel, betaPromptExample, kalshiChatExamples, sameKalshiTarget } from "@diskari/core";
 import { useBotChatReplay } from "@diskari/workspace";
 import { useRouter } from "expo-router";
 import { useRef, useState, type ComponentRef, type ReactNode } from "react";
@@ -48,7 +48,7 @@ function Composer({ label, placeholder, value, waiting, compact, onChange, onSen
 export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, hosting }: {
   creating?: boolean; onSave: () => void; onReplay: () => void; toolbar?: ReactNode; paper?: ReactNode; hosting?: ReactNode;
 }) {
-  const { model, chat, chatReplays, beta } = useMobileWorkspace();
+  const { model, chat, chatReplays, beta, plan } = useMobileWorkspace();
   const router = useRouter();
   const { subject, target } = model;
   const botId = subject?.id;
@@ -80,7 +80,7 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
 
   const composer = <Composer label="Describe your strategy" waiting={waiting} value={draft} onChange={setDraft}
     placeholder={beta ? "Describe when to buy and sell in the synthetic market." : creating
-      ? "Describe when to buy and which Kalshi market to use." : "Ask for a rule change or choose a Kalshi market."}
+      ? "Describe the event and how the bot should trade." : "Describe the change. Diskari will match the Kalshi market."}
     onSend={() => send(draft)} compact={started} />;
 
   return <SafeAreaView edges={["top", "left", "right"]} style={layout.page}>
@@ -114,7 +114,7 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
           {paper}
         </ScrollView>}
         {tabbed && tab === "Strategy" && <ScrollView style={layout.flex} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.thread}>
-          <RuleEditor model={model} creating={false} beta={beta} onSave={onSave} />
+          <RuleEditor model={model} creating={false} beta={beta} agentAllowed={agentAccess(plan)} onSave={onSave} />
           <StrategyPreview model={model} creating={false} onReplay={onReplay} />
         </ScrollView>}
         {(!tabbed || tab === "Chat") && <>
@@ -202,7 +202,7 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
       allowSwipeDismissal onRequestClose={() => setStrategyOpen(false)}>
       <Page standalone>
         <Button icon="arrow-back" variant="text" style={styles.back} onPress={() => setStrategyOpen(false)}>Back to chat</Button>
-        <RuleEditor model={model} creating={creating} beta={beta} onSave={() => { onSave(); if (creating) setStrategyOpen(false); }} />
+        <RuleEditor model={model} creating={creating} beta={beta} agentAllowed={agentAccess(plan)} onSave={() => { onSave(); if (creating) setStrategyOpen(false); }} />
         {!beta && <StrategyPreview model={model} creating={creating} onReplay={() => { setStrategyOpen(false); onReplay(); }} />}
       </Page>
     </Modal>}

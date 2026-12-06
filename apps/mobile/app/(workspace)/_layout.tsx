@@ -57,10 +57,11 @@ function WorkspaceGate({ accountId, client }: WorkspaceProps) {
   }, [client, attempt]);
 
   useEffect(() => {
-    if (!plan || plan.role === "admin" || !workspaceAccess(plan)) return;
-    const expiresAt = Date.now() + trialTimeRemaining(plan);
+    const remaining = plan ? trialTimeRemaining(plan) : 0;
+    if (!plan || plan.role === "admin" || plan.activePlan || !workspaceAccess(plan) || remaining === 0) return;
+    const expiresAt = Date.now() + remaining;
     function refresh() { setAttempt((current) => current + 1); }
-    const timer = setTimeout(refresh, trialTimeRemaining(plan));
+    const timer = setTimeout(refresh, remaining);
     const listener = AppState.addEventListener("change", (state) => {
       if (state === "active" && Date.now() >= expiresAt) refresh();
     });

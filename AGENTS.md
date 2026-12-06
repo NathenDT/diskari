@@ -26,7 +26,7 @@ Use Node.js 22.13 or later and pnpm 10.33.0. Run these commands from the reposit
 | `pnpm test:coverage` | Measure TypeScript coverage and enforce the CI thresholds. |
 | `pnpm build` | Build the Next.js app, the worker, and export the Expo app. |
 
-See `README.md`, `apps/web/.env.example`, `apps/worker/.env.example`, and `apps/mobile/.env.example` for configuration. Keep `OPENAI_API_KEY` on the Next.js server for strategy chat, and on the worker when a paper bot uses an agent. Keep `SUPABASE_SERVICE_ROLE_KEY` in the worker environment. Do not put either key in the Expo app.
+See `README.md`, `apps/web/.env.example`, `apps/worker/.env.example`, and `apps/mobile/.env.example` for configuration. Keep `OPENAI_API_KEY` on the Next.js server for strategy chat, and on the worker when a paper bot uses an agent. The agent is limited to admin accounts and accounts whose active plan includes it. Keep `SUPABASE_SERVICE_ROLE_KEY` in the worker environment. Do not put either key in the Expo app.
 
 ## Shared behavior
 
