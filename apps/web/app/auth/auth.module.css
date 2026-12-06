@@ -53,10 +53,10 @@
 
 .back:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
 
-.accountPrompt, .confirmation, .passwordHint { color: var(--muted); font-size: 13px; }
+.accountPrompt, .confirmation, .passwordHint, .policies { color: var(--muted); font-size: 13px; }
 .passwordHint { font-weight: 400; }
 .accountPrompt { padding-top: 16px; border-top: 1px solid var(--line); }
-.accountPrompt a { color: var(--accent); text-underline-offset: 4px; }
+.accountPrompt a, .policies a { color: var(--accent); text-underline-offset: 4px; }
 .confirmation { display: grid; gap: 8px; }
 .confirmation h2 { color: var(--ink); font: 500 20px/1.2 var(--heading); }
 

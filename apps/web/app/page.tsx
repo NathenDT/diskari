@@ -1,5 +1,5 @@
 import {
-  conditionLabel, defaultReplay, formatMoney, marketRange, markets, priceUnits, runReplay, sideLabel, starterStrategy,
+  betaPromptExample, conditionLabel, defaultReplay, formatMoney, marketRange, markets, priceUnits, runReplay, starterStrategy,
 } from "@diskari/core";
 import { ArrowRight } from "lucide-react";
 import type { Metadata } from "next";
@@ -7,16 +7,25 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { isSignedIn } from "../utils/supabase/session";
 import { webTradingProfile, workspaceHome } from "../utils/trading-profile";
-import { Brand } from "./brand";
 import { EquityChart } from "./chart";
+import { SiteFrame } from "./site-frame";
 import styles from "./landing.module.css";
 
-export const metadata: Metadata = { title: "diskari" };
+export const metadata: Metadata = {
+  title: "diskari",
+  description: "Describe a trading strategy in plain language or set your own rules. Save revisions and review how your bot responds to event market prices.",
+};
 
-const features = [
-  { title: "Browse the feed", text: "Use a shared bot as your starting point" },
-  { title: "Build your own", text: "Set entry and exit rules, then save revisions as your strategy changes" },
-  { title: "Replay a strategy", text: "Run two revisions on the same quote history and compare their results" },
+const publicFeatures = [
+  { title: "Start with a shared bot", text: "Browse the community feed to see how others set up their bots. Copy a strategy into your workspace and make it your own." },
+  { title: "Define your trading rules", text: "Choose when to enter and exit, how many contracts to buy, and how much to spend per entry. Save a revision when you want to keep those settings." },
+  { title: "Replay and compare revisions", text: "Use historical Kalshi quotes or import your own quote CSV. Compare two revisions on the same data and inspect fills, net P&L, and drawdown." },
+];
+
+const betaFeatures = [
+  { title: "Describe your strategy", text: "Tell Diskari when to buy or sell and how much to spend per entry. Review the proposed rules and make any edits before you save." },
+  { title: "Run a saved revision", text: "Pick a saved revision and start it in a 15-minute market round. Your bot evaluates its rules as YES and NO prices change." },
+  { title: "Review each fill", text: "Open run history to see the rule and observed value behind each fill. After settlement, review the outcome, final balance, and net P&L." },
 ];
 
 function SampleReplay() {
@@ -32,7 +41,7 @@ function SampleReplay() {
         <h2 id="sample-name">{starterStrategy.name}</h2>
         <p>{market.label} · Synthetic quotes</p>
       </div>
-      <span className="side-tag yes"><span aria-hidden="true" />{sideLabel(starterStrategy.side)}</span>
+      <span className={styles.sampleSide}>Buy {starterStrategy.side.toUpperCase()}</span>
     </figcaption>
     <div className={styles.chart}>
       <p className={styles.chartLabel}>Simulated net P&amp;L</p>
@@ -50,37 +59,53 @@ function SampleReplay() {
   </figure>;
 }
 
+function SampleStrategyPrompt() {
+  return <figure className={styles.sample} aria-labelledby="sample-name">
+    <figcaption className={styles.sampleHeader}>
+      <div>
+        <p className={styles.sampleLabel}>Example strategy prompt</p>
+        <h2 id="sample-name">{betaPromptExample.label}</h2>
+      </div>
+    </figcaption>
+    <blockquote className={styles.prompt}>{betaPromptExample.text}</blockquote>
+  </figure>;
+}
+
 export default async function Home() {
   if (await isSignedIn()) redirect(workspaceHome());
   const beta = webTradingProfile() === "beta";
+  const features = beta ? betaFeatures : publicFeatures;
 
   return (
-    <div className={styles.landing}>
-      <header className={styles.header}>
-        <Brand />
-        <Link className={styles.signIn} href="/sign-in">Sign in</Link>
-      </header>
-      <main>
+    <SiteFrame>
+      <main className={styles.landing}>
         <section className={styles.hero} aria-labelledby="landing-title">
           <div className={styles.intro}>
-            <h1 id="landing-title">{beta ? "Paper trading" : "Build and replay event trading strategies"}</h1>
-            <p>{beta ? "Describe a strategy, run it with simulated cash on a shared market, and see why each trade happened."
-              : "Find a bot in the community feed or write your own rules. See when it would have traded and how it would have performed on historical quotes."}</p>
-            <Link className={`primary-button ${styles.cta}`} href="/sign-up">
-              Sign up <ArrowRight size={16} aria-hidden="true" />
-            </Link>
+            <h1 id="landing-title">Build trading bots for event markets</h1>
+            <p>Describe a strategy in plain language or set your own entry and exit rules. {beta
+              ? "Run a saved revision through a market round and see what triggered each trade."
+              : "Replay your bot on historical quotes to see when it would have traded and how changes to your rules affect the result."}</p>
+            <div className={styles.actions}>
+              <Link className={`primary-button ${styles.cta}`} href="/sign-up">
+                Sign up <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+              <a className={styles.workflowLink} href="#how-it-works">How it works</a>
+            </div>
           </div>
-          {!beta && <SampleReplay />}
+          {beta ? <SampleStrategyPrompt /> : <SampleReplay />}
         </section>
-        {!beta && <ul className={styles.features}>
-          {features.map(({ title, text: description }) => (
-            <li key={title} className={styles.feature}>
-              <h2>{title}</h2>
-              <p>{description}</p>
-            </li>
-          ))}
-        </ul>}
+        <section className={styles.workflow} aria-labelledby="how-it-works">
+          <h2 id="how-it-works" tabIndex={-1}>How Diskari works</h2>
+          <ul className={styles.features} role="list">
+            {features.map(({ title, text }) => (
+              <li key={title} className={styles.feature}>
+                <h3>{title}</h3>
+                <p>{text}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
       </main>
-    </div>
+    </SiteFrame>
   );
 }

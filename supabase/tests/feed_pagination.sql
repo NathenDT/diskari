@@ -6,6 +6,8 @@ select plan(49);
 insert into auth.users (id)
 select ('a1000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid
 from generate_series(1, 12) as n;
+insert into diskari_private.account_plans (user_id, role)
+select id, 'admin' from auth.users where id::text like 'a1000000-0000-4000-8000-%';
 
 create temporary table test_strategy as select '{
   "schemaVersion":1,"name":"Buy YES","description":"","side":"yes","contracts":5,"maxEntryCostCents":510,"cooldownMinutes":0,
