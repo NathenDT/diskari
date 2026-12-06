@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useContext } from "react";
 import type { useBetaPaper, useBotChatSession, useBotHosting, useChatReplays, WorkspaceModel } from "@diskari/workspace";
-import type { Market } from "@diskari/core";
+import type { AccountPlan, Market } from "@diskari/core";
 import { supabase } from "./supabase";
 
 export const replayStorage = {
@@ -24,6 +24,7 @@ export const WorkspaceContext = createContext<{
   chatReplays: ReturnType<typeof useChatReplays>;
   hosting: ReturnType<typeof useBotHosting>;
   beta: boolean;
+  plan: AccountPlan;
   betaPaper: ReturnType<typeof useBetaPaper>;
   imports: Market[];
   addImport: (market: Market) => void;

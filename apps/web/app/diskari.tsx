@@ -6,7 +6,7 @@ import {
 import Link from "next/link";
 import { usePathname, useRouter, useSelectedLayoutSegment } from "next/navigation";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { CommunityExample, Market } from "@diskari/core";
+import { trialEndLabel, trialStatus, trialTimeRemaining, type AccountPlan, type CommunityExample, type Market } from "@diskari/core";
 import { createSupabaseWorkspaceStore, useBetaPaper, useBotChatSession, useBotHosting, useChatReplays, useWorkspace } from "@diskari/workspace";
 import { createClient } from "../utils/supabase/client";
 import { Brand } from "./brand";
@@ -65,6 +65,7 @@ const WorkspaceContext = createContext<{
   createBot: () => void;
   accountId: string;
   email: string;
+  plan: AccountPlan;
 } | null>(null);
 
 export function useDiskariWorkspace() {
@@ -121,7 +122,15 @@ function AccountMenu({ email, disabled, current }: { email: string; disabled: bo
   </div>;
 }
 
-export function Diskari({ accountId, email, beta = false, children }: { accountId: string; email: string; beta?: boolean; children: ReactNode }) {
+export function Diskari({ accountId, email, plan, beta = false, children }: {
+  accountId: string; email: string; plan: AccountPlan; beta?: boolean; children: ReactNode;
+}) {
+  const planRouter = useRouter();
+  useEffect(() => {
+    if (plan.role === "admin") return;
+    const timer = setTimeout(() => planRouter.refresh(), trialTimeRemaining(plan));
+    return () => clearTimeout(timer);
+  }, [plan, planRouter]);
   const store = useMemo(() => createSupabaseWorkspaceStore(createClient, accountId), [accountId]);
   const hosting = useBotHosting(createClient, accountId, !beta);
   const betaClient = useMemo(() => beta ? createClient() : null, [beta]);
@@ -220,7 +229,7 @@ export function Diskari({ accountId, email, beta = false, children }: { accountI
             ? <button className="secondary-button" onClick={model.reloadWorkspace}>Discard unsynced edits and reload</button>
             : <button className="secondary-button" onClick={model.retrySync}>{model.ready ? "Retry sync" : "Retry loading"}</button>}
         </div> : (page === "bots" || !model.ready) && <p className="workspace-sync" role="status">{syncLabels[model.syncStatus]}</p>}
-        <WorkspaceContext.Provider value={{ model, hosting, beta, betaClient, betaPaper, imports, chatReplays, chatSession, fork, save, createBot, accountId, email,
+        <WorkspaceContext.Provider value={{ model, hosting, beta, betaClient, betaPaper, imports, chatReplays, chatSession, fork, save, createBot, accountId, email, plan,
           addImport: (market) => setImports((currentImports) => [
             ...currentImports.filter((item) => item.id !== market.id), market,
           ]),
@@ -237,13 +246,17 @@ export function Diskari({ accountId, email, beta = false, children }: { accountI
 
 export function WorkspaceScreen({ page, shareBot }: { page: Exclude<Page, "bots">; shareBot?: string }) {
   const router = useRouter();
-  const { model, imports, fork, addImport, accountId, email, beta, betaPaper, betaClient, hosting } = useDiskariWorkspace();
+  const { model, imports, fork, addImport, accountId, email, plan, beta, betaPaper, betaClient, hosting } = useDiskariWorkspace();
 
   if (page === "settings") return <div className="settings-stack">
     <section className="panel account-panel account-summary">
       <div className="panel-heading">
         <span className="feature-icon"><User size={16} aria-hidden="true" /></span>
-        <div><h2>Account</h2><p>{email ? `Signed in as ${email}` : "Signed in"}</p></div>
+        <div>
+          <h2>Account</h2><p>{email ? `Signed in as ${email}` : "Signed in"}</p>
+          <p>{trialStatus(plan)}</p>
+          {plan.trialEndsAt && <p>Trial ends {trialEndLabel(plan)}</p>}
+        </div>
       </div>
       <SignOutButton className="secondary-button" disabled={model.syncStatus === "saving"} />
     </section>

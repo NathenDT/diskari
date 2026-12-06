@@ -3,8 +3,10 @@ import { Tabs, usePathname, useRouter } from "expo-router";
 import { NativeTabs } from "expo-router/native-tabs";
 import { AppState, Platform, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { Market } from "@diskari/core";
+import { trialTimeRemaining, workspaceAccess, type AccountPlan, type Market } from "@diskari/core";
 import { createSupabaseWorkspaceStore, useBetaPaper, useBotChatSession, useBotHosting, useChatReplays, useWorkspace } from "@diskari/workspace";
+import { readAccountPlan } from "@diskari/workspace/account-plan";
+import { ChoosePlan } from "../../src/choose-plan";
 import { apiOrigin, mobileAccessToken, proposalUrl, replayStorage, WorkspaceContext } from "../../src/context";
 import { SessionLoading, useSession } from "../../src/session";
 import { supabase } from "../../src/supabase";
@@ -32,6 +34,7 @@ type WorkspaceProps = { accountId: string; client: NonNullable<typeof supabase> 
 function WorkspaceGate({ accountId, client }: WorkspaceProps) {
   const profile = mobileTradingProfile();
   const [valid, setValid] = useState<boolean>();
+  const [plan, setPlan] = useState<AccountPlan | null>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
@@ -47,15 +50,38 @@ function WorkspaceGate({ accountId, client }: WorkspaceProps) {
     return () => { active = false; };
   }, [client, profile, attempt]);
 
+  useEffect(() => {
+    let active = true;
+    void readAccountPlan(client).then((value) => { if (active) setPlan(value); }, () => { if (active) setPlan(null); });
+    return () => { active = false; };
+  }, [client, attempt]);
+
+  useEffect(() => {
+    if (!plan || plan.role === "admin" || !workspaceAccess(plan)) return;
+    const expiresAt = Date.now() + trialTimeRemaining(plan);
+    function refresh() { setAttempt((current) => current + 1); }
+    const timer = setTimeout(refresh, trialTimeRemaining(plan));
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "active" && Date.now() >= expiresAt) refresh();
+    });
+    return () => { clearTimeout(timer); listener.remove(); };
+  }, [plan]);
+
   if (valid === undefined) return <SessionLoading />;
   if (!valid) return <Page title="Workspace unavailable" standalone>
     <InlineMessage error>The app and database trading profiles must match.</InlineMessage>
     <Button onPress={() => { setValid(undefined); setAttempt((value) => value + 1); }}>Retry</Button>
   </Page>;
-  return <WorkspaceTabs accountId={accountId} client={client} beta={profile === "beta"} />;
+  if (plan === undefined) return <SessionLoading />;
+  if (!plan) return <Page title="Plan unavailable" standalone>
+    <InlineMessage error>Couldn’t load your account plan.</InlineMessage>
+    <Button onPress={() => { setPlan(undefined); setAttempt((value) => value + 1); }}>Retry</Button>
+  </Page>;
+  if (!workspaceAccess(plan)) return <ChoosePlan client={client} account={plan} onChoice={setPlan} />;
+  return <WorkspaceTabs accountId={accountId} client={client} plan={plan} beta={profile === "beta"} />;
 }
 
-function WorkspaceTabs({ accountId, client, beta }: WorkspaceProps & { beta: boolean }) {
+function WorkspaceTabs({ accountId, client, beta, plan }: WorkspaceProps & { beta: boolean; plan: AccountPlan }) {
   const getClient = useCallback(() => client, [client]);
   const store = useMemo(() => createSupabaseWorkspaceStore(getClient, accountId), [accountId, getClient]);
   const hosting = useBotHosting(getClient, accountId, !beta);
@@ -75,7 +101,7 @@ function WorkspaceTabs({ accountId, client, beta }: WorkspaceProps & { beta: boo
   const chatReplays = useChatReplays(accountId, replayStorage, apiOrigin ? `${apiOrigin}/api/kalshi/replay` : "", mobileAccessToken);
   const [imports, setImports] = useState<Market[]>([]);
   return <WorkspaceContext.Provider value={{
-    model, chat, chatReplays, hosting, beta, betaPaper, imports, addImport: (market) => setImports((current) => [...current.filter((item) => item.id !== market.id), market]),
+    model, chat, chatReplays, hosting, beta, plan, betaPaper, imports, addImport: (market) => setImports((current) => [...current.filter((item) => item.id !== market.id), market]),
   }}>
     {Platform.OS === "ios" ? <IosTabs beta={beta} /> : <WorkspaceTabBar beta={beta} />}
   </WorkspaceContext.Provider>;

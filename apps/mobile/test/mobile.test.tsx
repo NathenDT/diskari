@@ -95,6 +95,23 @@ vi.mock("../src/context", async (importOriginal) => ({
 beforeEach(resetNative);
 afterEach(cleanup);
 
+it("records a paid preference, starts a trial, and reloads the account deadline", async () => {
+  const server = workspaceServer();
+  server.accountPlan.role = "member";
+  connect(session, server);
+  await workspace(<Settings />, "/settings");
+  await screen.findByRole("heading", { name: "Choose a plan" });
+  await click("Request 10-bot plan");
+  expect(await screen.findByText(/Interest saved for the 10-bot plan/)).toBeTruthy();
+  expect(server.accountPlan.trialStartedAt).toBeNull();
+  await click("Start free trial");
+  expect(await screen.findByText(/Free trial · 7 days left/)).toBeTruthy();
+  expect(server.accountPlan.trialEndsAt).toBe("2025-03-26T19:00:00.000Z");
+  cleanup();
+  await workspace(<Settings />, "/settings");
+  expect(await screen.findByText(/Trial ends Mar 26, 2025/)).toBeTruthy();
+});
+
 it("confirms a beta paper round and reopens the shared account result", async () => {
   vi.stubEnv("EXPO_PUBLIC_DISKARI_TRADING_PROFILE", "beta");
   const server = workspaceServer(savedWorkspace(), 1, true);

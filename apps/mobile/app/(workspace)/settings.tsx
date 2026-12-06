@@ -3,11 +3,11 @@ import { useMobileWorkspace } from "../../src/context";
 import { KalshiKeys } from "../../src/kalshi-keys";
 import { useSession } from "../../src/session";
 import { supabase } from "../../src/supabase";
-import { Button, Card, InlineMessage, Page } from "../../src/ui";
+import { Button, Card, InlineMessage, Label, Page } from "../../src/ui";
 import { WorkspaceSync } from "../../src/workspace-sync";
 
 export default function Settings() {
-  const { model, beta } = useMobileWorkspace();
+  const { model, beta, plan } = useMobileWorkspace();
   const { session } = useSession();
   const email = session?.user.email;
   const [signingOut, setSigningOut] = useState(false);
@@ -30,6 +30,8 @@ export default function Settings() {
   return <Page title="Settings" subtitle="Manage your account">
     <WorkspaceSync />
     <Card title="Account" note={email ? `Signed in as ${email}` : "Signed in"} icon="person-outline">
+      <Label>{trialStatus(plan)}</Label>
+      {plan.trialEndsAt && <Label muted>Trial ends {trialEndLabel(plan)}</Label>}
       {error && <InlineMessage error>Couldn’t sign out. Try again.</InlineMessage>}
       <Button icon="log-out-outline" disabled={signingOut || model.syncStatus === "saving"} onPress={signOut}>
         {signingOut ? "Signing out…" : "Sign out"}
@@ -38,3 +40,4 @@ export default function Settings() {
     {!beta && <KalshiKeys />}
   </Page>;
 }
+import { trialEndLabel, trialStatus } from "@diskari/core";
