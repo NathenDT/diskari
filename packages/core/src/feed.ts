@@ -4,6 +4,7 @@ import { strategySpec } from "./strategy";
 
 export const feedBodyMax = 500;
 export const feedCommentBodyMax = 300;
+export const feedPageSize = 20;
 
 export const paperReturnSnapshot = z.strictObject({
   revisionNumber: z.number().int().positive(),

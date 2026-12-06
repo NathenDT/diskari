@@ -29,6 +29,13 @@ const reply = { id: commentId, post_id: postId, user_id: accountId, author_name:
 const input = { authorName: "Tester", body: "Look at this replay", strategy: starterStrategy, marketId: starter.suggestedMarketId };
 const unavailable = () => Response.json({ message: "Unavailable", code: "test" }, { status: 503 });
 
+function hydrated(row: typeof post | typeof repost, extras: Record<string, unknown> = {}) {
+  return {
+    like_count: 0, liked: false, repost_count: 0, reply_count: 0, viewer_repost_id: null,
+    ...row, ...extras,
+  };
+}
+
 function fakeServer() {
   const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (url) => {
     throw new Error("Unexpected Supabase call to " + String(url));
@@ -78,25 +85,42 @@ describe("account workspace queries", () => {
 });
 
 describe("account feed", () => {
-  it("shares source interactions across original posts and reposts", async () => {
+  const recommended = {
+    posts: [
+      hydrated(post, { like_count: 1, repost_count: 1, reply_count: 1, viewer_repost_id: repostId }),
+      hydrated({ ...post, id: separateId }, { liked: true, like_count: 1 }),
+      { ...post, id: "invalid" },
+    ],
+    ids: [repostId],
+  };
+
+  it("keeps ranked pages stable and shares source interactions", async () => {
     const { client, fetch } = fakeServer();
-    fetch
-      .mockResolvedValueOnce(Response.json([post, repost, { ...post, id: separateId }, { ...post, id: "invalid" }]))
-      .mockResolvedValueOnce(Response.json([{ post_id: postId, user_id: otherId }, { post_id: separateId, user_id: accountId }]))
-      .mockResolvedValueOnce(Response.json([reply, { ...reply, id: "invalid" }]))
-      .mockResolvedValueOnce(Response.json([{ user_id: accountId, repost_of: postId }]));
+    fetch.mockResolvedValueOnce(Response.json(recommended));
     const { result } = renderHook(() => useFeed(client, accountId));
     await waitFor(() => expect(result.current.status).toBe("ready"));
-    expect(result.current.posts.map(({ id }) => id)).toEqual([postId, repostId, separateId]);
+    expect(String(fetch.mock.calls[0][0])).toContain("feed_recommendations");
+    expect(result.current.tab).toBe("recommended");
+    expect(result.current.posts.map(({ id }) => id)).toEqual([postId, separateId]);
     expect(result.current.posts[0]).toMatchObject({
-      liked: false, likeCount: 1, reposted: true, repostCount: 1, comments: [{ id: commentId }],
+      liked: false, likeCount: 1, reposted: true, repostCount: 1, replyCount: 1, viewerRepostId: repostId, comments: [],
     });
-    expect(result.current.posts[1].comments).toEqual(result.current.posts[0].comments);
-    expect(result.current.posts[2].liked).toBe(true);
+    expect(result.current.posts[1].liked).toBe(true);
+    expect(result.current.hasMore).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    fetch.mockResolvedValueOnce(Response.json({ posts: [hydrated(repost, {
+      like_count: 1, repost_count: 1, reply_count: 1, viewer_repost_id: repostId,
+    })] }));
+    await act(() => result.current.loadMore());
+    expect(JSON.parse(String(fetch.mock.calls[1][1]?.body)).p_ids).toEqual([repostId]);
+    expect(result.current.posts.map(({ id }) => id)).toEqual([postId, separateId, repostId]);
+    expect(result.current.hasMore).toBe(false);
 
     fetch.mockResolvedValueOnce(new Response(null, { status: 201 }));
     await act(() => result.current.like(postId));
-    expect(result.current.posts.slice(0, 2).map(({ liked, likeCount }) => [liked, likeCount])).toEqual([[true, 2], [true, 2]]);
+    expect(result.current.posts.filter(({ id }) => id !== separateId).map(({ liked, likeCount }) => [liked, likeCount]))
+      .toEqual([[true, 2], [true, 2]]);
     fetch.mockResolvedValueOnce(unavailable()).mockResolvedValueOnce(new Response(null, { status: 204 }));
     await act(() => result.current.like(postId));
     expect(result.current.posts[0].liked).toBe(true);
@@ -104,52 +128,154 @@ describe("account feed", () => {
     await act(() => result.current.like(postId));
     expect(result.current.posts[0].liked).toBe(false);
 
-    fetch.mockResolvedValueOnce(Response.json([{ id: repostId }])).mockResolvedValueOnce(Response.json(repost));
+    fetch.mockResolvedValueOnce(Response.json([{ id: repostId }]));
     await act(() => result.current.repost(result.current.posts[0], "Tester"));
-    expect(result.current.posts.find(({ id }) => id === repostId)).toBeUndefined();
-    expect(result.current.posts[0].repostCount).toBe(0);
+    expect(result.current.posts.map(({ id }) => id)).toEqual([postId, separateId]);
+    expect(result.current.posts[0]).toMatchObject({ repostCount: 0, reposted: false, viewerRepostId: null });
+    fetch.mockResolvedValueOnce(Response.json(repost));
     await act(() => result.current.repost(result.current.posts[0], "Tester"));
-    expect(result.current.posts[0]).toMatchObject({ id: repostId, originalAuthorName: "Reader", reposted: true });
+    expect(result.current.posts[0]).toMatchObject({ reposted: true, viewerRepostId: repostId, repostCount: 1 });
+    expect(result.current.latest.posts[0]).toMatchObject({ id: repostId, originalAuthorName: "Reader" });
+    expect(result.current.tab).toBe("recommended");
 
-    fetch.mockResolvedValueOnce(Response.json({ ...reply, body: "Updated comment" }));
-    await act(async () => expect(await result.current.comment(postId, "Tester", "Updated comment")).toBe(true));
-    expect(result.current.posts.slice(0, 2).map(({ comments }) => comments.map(({ body }) => body)))
-      .toEqual([["Updated comment"], ["Updated comment"]]);
+    expect(fetch.mock.calls.some(([url]) => String(url).includes("feed_reply_page"))).toBe(false);
+    fetch.mockResolvedValueOnce(Response.json({ replies: [{ ...reply, body: "Updated comment" }], has_more: true }));
+    await act(() => result.current.openThread(postId));
+    expect(String(fetch.mock.calls.at(-1)?.[0])).toContain("feed_reply_page");
+    expect(result.current.threads[postId].comments.map(({ body }) => body)).toEqual(["Updated comment"]);
+    const olderId = "00000000-0000-4000-8000-000000000021";
+    const newReplyId = "00000000-0000-4000-8000-000000000022";
+    fetch.mockResolvedValueOnce(Response.json({
+      replies: [{ ...reply, id: olderId, body: "Older note", created_at: "2025-03-19T18:00:00Z" }],
+      has_more: false,
+    }));
+    await act(() => result.current.loadOlderReplies(postId));
+    expect(result.current.threads[postId].comments.map(({ id }) => id)).toEqual([olderId, commentId]);
+    expect(result.current.threads[postId].hasOlder).toBe(false);
+
+    fetch.mockResolvedValueOnce(Response.json({ ...reply, id: newReplyId, body: "New reply" }));
+    await act(async () => expect(await result.current.comment(postId, "Tester", "New reply")).toBe(true));
+    expect(result.current.posts[0].replyCount).toBe(2);
+    expect(result.current.latest.posts[0].replyCount).toBe(2);
+    expect(result.current.threads[postId].comments.at(-1)?.body).toBe("New reply");
     fetch.mockResolvedValueOnce(unavailable()).mockResolvedValueOnce(Response.json([{ id: commentId }]));
     await act(() => result.current.removeComment(postId, commentId));
-    expect(result.current.posts[0].comments).toHaveLength(1);
+    expect(result.current.threads[postId].comments.map(({ id }) => id)).toEqual([olderId, commentId, newReplyId]);
+    expect(result.current.posts[0].replyCount).toBe(2);
     expect(result.current.error).toMatch(/delete that comment/);
     await act(() => result.current.removeComment(postId, commentId));
-    expect(result.current.posts[0].comments).toEqual([]);
+    expect(result.current.threads[postId].comments.map(({ id }) => id)).toEqual([olderId, newReplyId]);
+    expect(result.current.posts[0].replyCount).toBe(1);
 
     fetch.mockResolvedValueOnce(unavailable()).mockResolvedValueOnce(Response.json([{ id: postId }]));
     await act(() => result.current.remove(postId));
-    expect(result.current.posts.map(({ id }) => id)).toEqual([repostId, postId, separateId]);
+    expect(result.current.posts.map(({ id }) => id)).toEqual([postId, separateId]);
+    expect(result.current.latest.posts.map(({ id }) => id)).toEqual([repostId]);
     expect(result.current.error).toMatch(/delete that post/);
     await act(() => result.current.remove(postId));
     expect(result.current.posts.map(({ id }) => id)).toEqual([separateId]);
+    expect(result.current.latest.posts).toEqual([]);
   });
 
-  it("recovers a failed load and surfaces publish, comment, and repost failures", async () => {
+  it("continues past a deleted recommendation slice and keeps pages when the next request fails", async () => {
+    const missing = Array.from({ length: 20 }, (_, index) => `10000000-0000-4000-8000-${(index + 1).toString(16).padStart(12, "0")}`);
     const { client, fetch } = fakeServer();
-    fetch.mockResolvedValueOnce(unavailable()).mockResolvedValueOnce(Response.json([]));
+    fetch.mockResolvedValueOnce(Response.json({
+      posts: [hydrated(post)],
+      ids: [...missing, separateId],
+    }));
+    const { result } = renderHook(() => useFeed(client, accountId));
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    fetch.mockResolvedValueOnce(Response.json({ posts: [] })).mockResolvedValueOnce(Response.json({ posts: [hydrated({ ...post, id: separateId })] }));
+    await act(() => result.current.loadMore());
+    expect(result.current.posts.map(({ id }) => id)).toEqual([postId, separateId]);
+    expect(result.current.hasMore).toBe(false);
+    fetch.mockResolvedValueOnce(unavailable());
+    await act(() => result.current.reload());
+    expect(result.current.posts.map(({ id }) => id)).toEqual([postId, separateId]);
+    expect(result.current.pageError).toBe("load");
+    expect(result.current.status).toBe("ready");
+
+    fetch.mockResolvedValueOnce(Response.json({
+      posts: [hydrated(post)], has_more: true, cursor: { created_at: createdAt, id: postId },
+    }));
+    act(() => result.current.selectTab("latest"));
+    await waitFor(() => expect(result.current.latest.status).toBe("ready"));
+    expect(result.current.recommended.posts).toHaveLength(2);
+    fetch.mockResolvedValueOnce(unavailable());
+    await act(() => result.current.loadMore());
+    expect(result.current.posts.map(({ id }) => id)).toEqual([postId]);
+    expect(result.current.pageError).toBe("more");
+    fetch.mockResolvedValueOnce(Response.json({
+      posts: [hydrated(repost)], has_more: false, cursor: { created_at: createdAt, id: repostId },
+    }));
+    await act(() => result.current.retryPage());
+    expect(result.current.posts.map(({ id }) => id)).toEqual([postId, repostId]);
+    expect(result.current.recommended.posts).toHaveLength(2);
+
+    fetch.mockResolvedValueOnce(Response.json({ posts: [hydrated({ ...post, id: separateId })], ids: [] }));
+    act(() => result.current.selectTab("recommended"));
+    await act(() => result.current.reload());
+    expect(result.current.posts.map(({ id }) => id)).toEqual([separateId]);
+    expect(result.current.latest.posts.map(({ id }) => id)).toEqual([postId, repostId]);
+  });
+
+  it("keeps a page that arrives during a failed reaction and undoes an off-screen repost", async () => {
+    const { client, fetch } = fakeServer();
+    fetch.mockResolvedValueOnce(Response.json({
+      posts: [hydrated(post, { viewer_repost_id: repostId, repost_count: 1 })],
+      ids: [separateId],
+    }));
+    const { result } = renderHook(() => useFeed(client, accountId));
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    const likeRequest = deferred<Response>();
+    fetch.mockImplementationOnce(() => likeRequest.promise);
+    const liked = act(() => result.current.like(postId));
+    fetch.mockResolvedValueOnce(Response.json({ posts: [hydrated({ ...post, id: separateId }, { liked: true })] }));
+    await act(() => result.current.loadMore());
+    likeRequest.resolve(unavailable());
+    await liked;
+    expect(result.current.posts.map(({ id }) => id)).toEqual([postId, separateId]);
+    expect(result.current.posts[0].liked).toBe(false);
+    expect(result.current.posts[1].liked).toBe(true);
+    expect(result.current.error).toMatch(/update that like/);
+
+    const undoRequest = deferred<Response>();
+    fetch.mockImplementationOnce(() => undoRequest.promise);
+    const undone = act(() => result.current.repost(result.current.posts[0], "Tester"));
+    undoRequest.resolve(unavailable());
+    await undone;
+    expect(result.current.posts.map(({ id }) => id)).toEqual([postId, separateId]);
+    expect(result.current.posts[0]).toMatchObject({ reposted: true, viewerRepostId: repostId, repostCount: 1 });
+    expect(String(fetch.mock.calls.at(-1)?.[0])).toContain(repostId);
+  });
+
+  it("recovers a failed load and opens Latest after publishing", async () => {
+    const { client, fetch } = fakeServer();
+    fetch.mockResolvedValueOnce(unavailable()).mockResolvedValueOnce(Response.json({ posts: [], ids: [] }));
     const { result } = renderHook(() => useFeed(client, accountId));
     await waitFor(() => expect(result.current.status).toBe("error"));
     await act(() => result.current.reload());
     expect(result.current.status).toBe("ready");
     expect(result.current.posts).toEqual([]);
 
-    fetch.mockResolvedValueOnce(unavailable()).mockResolvedValueOnce(Response.json({
-      ...post, user_id: accountId, author_name: input.authorName, body: input.body,
-    }));
+    const created = { ...post, user_id: accountId, author_name: input.authorName, body: input.body };
+    fetch.mockResolvedValueOnce(unavailable());
     await act(async () => expect(await result.current.publish(input)).toBe(false));
     expect(result.current.error).toMatch(/publish that post/);
+    expect(result.current.tab).toBe("recommended");
+    fetch.mockResolvedValueOnce(Response.json(created)).mockResolvedValueOnce(Response.json({
+      posts: [hydrated(created)], has_more: false, cursor: { created_at: createdAt, id: postId },
+    }));
     await act(async () => expect(await result.current.publish(input)).toBe(true));
+    expect(result.current.tab).toBe("latest");
     expect(result.current.posts[0].body).toBe(input.body);
 
-    fetch.mockResolvedValueOnce(unavailable()).mockResolvedValueOnce(unavailable());
+    fetch.mockResolvedValueOnce(unavailable());
     await act(async () => expect(await result.current.comment(postId, "Tester", "Nice replay")).toBe(false));
     expect(result.current.error).toMatch(/publish that comment/);
+    expect(result.current.posts).toHaveLength(1);
+    fetch.mockResolvedValueOnce(unavailable());
     await act(() => result.current.repost(result.current.posts[0], "Tester"));
     expect(result.current.error).toMatch(/couldn’t repost/);
     expect(result.current.posts).toHaveLength(1);
@@ -167,13 +293,17 @@ describe("account feed", () => {
     await expect(api.removeComment(commentId)).rejects.toThrow(/delete that comment/);
   });
 
-  it.each([0, 1, 2])("propagates failure from interaction query %#", async (index) => {
+  it("propagates failures from paged feed reads", async () => {
     const { client, fetch } = fakeServer();
-    fetch.mockResolvedValueOnce(Response.json([post]));
-    for (const query of [0, 1, 2]) {
-      fetch.mockResolvedValueOnce(index === query ? unavailable() : Response.json([]));
-    }
-    await expect(createFeedClient(client).list(accountId)).rejects.toMatchObject({ message: "Unavailable" });
+    const api = createFeedClient(client);
+    fetch.mockResolvedValueOnce(unavailable());
+    await expect(api.recommendations()).rejects.toMatchObject({ message: "Unavailable" });
+    fetch.mockResolvedValueOnce(unavailable());
+    await expect(api.latestPage(null)).rejects.toMatchObject({ message: "Unavailable" });
+    fetch.mockResolvedValueOnce(unavailable());
+    await expect(api.postsByIds([postId])).rejects.toMatchObject({ message: "Unavailable" });
+    fetch.mockResolvedValueOnce(unavailable());
+    await expect(api.replyPage(postId, null)).rejects.toMatchObject({ message: "Unavailable" });
   });
 
   it("skips account interactions while signed out and shares only saved strategies", async () => {

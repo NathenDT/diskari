@@ -11,7 +11,7 @@ import { proposalErrorMessage, requestBotProposal, type ProposalState } from "./
 export { botKalshiTarget, btc15mBot, localId } from "./persistence";
 export type { Bot, ChatMessage, Revision, RunSummary } from "./persistence";
 export { createSupabaseWorkspaceStore, type FeedEntry } from "./supabase";
-export { savedBotSnapshots, useFeed } from "./feed";
+export { savedBotSnapshots, useFeed, type FeedPageError, type FeedTab, type FeedTabState, type FeedThread } from "./feed";
 export { useDemoDiscussion } from "./demo-discussion";
 export { useBotChatSession } from "./bot-chat-session";
 export { useBotChatReplay } from "./bot-chat-replay";

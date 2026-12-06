@@ -387,8 +387,12 @@ it("publishes a saved bot and uses discussion, like, repost, and fork actions", 
   fireEvent.click(post.getByRole("button", { name: "Like" }));
   await post.findByRole("button", { name: "1 like", pressed: true });
   fireEvent.click(post.getByRole("button", { name: "Repost" }));
+  await post.findByRole("button", { name: "1 repost", pressed: true });
+  fireEvent.click(screen.getByRole("tab", { name: "Latest" }));
   expect(await screen.findByText("tester reposted")).toBeTruthy();
-  fireEvent.click(post.getByRole("button", { name: "Reply" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Recommended" }));
+  const recommendedOriginal = (await screen.findByText("Try a smaller position in the final hour.")).closest("article")!;
+  fireEvent.click(within(recommendedOriginal).getByRole("button", { name: "Reply" }));
   expect(await screen.findByRole("heading", { name: "Replies" })).toBeTruthy();
   change("Write a reply", "I tried a spread limit.");
   const replyForm = screen.getByLabelText("Write a reply").closest("form")!;
@@ -398,11 +402,16 @@ it("publishes a saved bot and uses discussion, like, repost, and fork actions", 
   await waitFor(() => expect(screen.queryByText("I tried a spread limit.")).toBeNull());
   click("Back to discussions");
 
+  expect(screen.queryByRole("heading", { name: "Community feed" })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "Share a bot" })).toBeNull();
+  click("Share a bot");
+  expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Share a bot" }));
   change("Bot", starterId);
   change("Share a bot", "Comparing the latest revision.");
   click("Post");
   const mine = (await within(screen.getByRole("region", { name: "Discussions" }))
     .findByText("Comparing the latest revision.")).closest("article")!;
+  expect(screen.queryByRole("textbox", { name: "Share a bot" })).toBeNull();
   fireEvent.click(within(mine).getByRole("button", { name: "Delete post" }));
   await waitFor(() => expect(screen.queryByText("Comparing the latest revision.")).toBeNull());
   const originalAfterReply = screen.getAllByText("Try a smaller position in the final hour.").at(-1)!.closest("article")!;

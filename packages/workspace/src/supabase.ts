@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  feedComment, feedCommentInput, feedPost, feedPostInput, feedSourceId,
+  feedComment, feedCommentInput, feedPageSize, feedPost, feedPostInput, feedSourceId,
   type FeedComment, type FeedCommentInput, type FeedPost, type FeedPostInput,
 } from "@diskari/core";
 import type { BotWorkspace, WorkspaceStore } from "./persistence";
@@ -50,6 +50,14 @@ type FeedRow = {
   paper_return?: unknown;
 };
 
+type HydratedRow = FeedRow & {
+  like_count?: number;
+  liked?: boolean;
+  repost_count?: number;
+  reply_count?: number;
+  viewer_repost_id?: string | null;
+};
+
 type CommentRow = {
   id: string;
   post_id: string;
@@ -75,6 +83,30 @@ function readFeedPost(row: FeedRow) {
   return parsed.success ? parsed.data : null;
 }
 
+function readFeedEntry(row: HydratedRow): FeedEntry | null {
+  const post = readFeedPost(row);
+  if (!post) return null;
+  const viewerRepostId = row.viewer_repost_id ?? null;
+  return {
+    ...post,
+    likeCount: Number(row.like_count ?? 0),
+    liked: Boolean(row.liked),
+    repostCount: Number(row.repost_count ?? 0),
+    replyCount: Number(row.reply_count ?? 0),
+    viewerRepostId,
+    reposted: viewerRepostId !== null,
+    comments: [],
+  };
+}
+
+function readEntries(rows: unknown) {
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((row) => {
+    const entry = readFeedEntry(row as HydratedRow);
+    return entry ? [entry] : [];
+  });
+}
+
 function readFeedComment(row: CommentRow) {
   const parsed = feedComment.safeParse({
     id: row.id,
@@ -92,8 +124,12 @@ export type FeedEntry = FeedPost & {
   liked: boolean;
   repostCount: number;
   reposted: boolean;
+  replyCount: number;
+  viewerRepostId: string | null;
   comments: FeedComment[];
 };
+
+export type FeedPageCursor = { createdAt: string; id: string };
 
 export type FeedReturnSource = {
   botId: string;
@@ -112,45 +148,43 @@ export function createFeedClient(client: SupabaseClient) {
   }
 
   return {
-    async list(accountId: string): Promise<FeedEntry[]> {
-      const { data, error } = await client
-        .from("feed_posts")
-        .select(feedColumns)
-        .order("created_at", { ascending: false })
-        .limit(100);
-      if (error) throw error;
-      const posts = (data ?? []).flatMap((row) => {
-        const post = readFeedPost(row as FeedRow);
-        return post ? [post] : [];
+    async latestPage(cursor: FeedPageCursor | null) {
+      const { data, error } = await client.rpc("feed_latest_page", {
+        p_before_created_at: cursor?.createdAt ?? null,
+        p_before_id: cursor?.id ?? null,
       });
-      const sourceIds = [...new Set(posts.map(feedSourceId))];
-      if (!sourceIds.length) return [];
-      const [likes, comments, reposts] = await Promise.all([
-        client.from("feed_likes").select("post_id, user_id").in("post_id", sourceIds),
-        client.from("feed_comments").select("id, post_id, user_id, author_name, body, created_at").in("post_id", sourceIds).order("created_at", { ascending: true }),
-        client.from("feed_posts").select("user_id, repost_of").in("repost_of", sourceIds),
-      ]);
-      if (likes.error) throw likes.error;
-      if (comments.error) throw comments.error;
-      if (reposts.error) throw reposts.error;
-      const likeRows = likes.data ?? [];
-      const commentRows = (comments.data ?? []).flatMap((row) => {
-        const comment = readFeedComment(row as CommentRow);
+      if (error) throw error;
+      const payload = data as { posts?: unknown; has_more?: boolean; cursor?: { created_at?: string; id?: string } | null } | null;
+      const next = payload?.cursor?.created_at && payload.cursor.id
+        ? { createdAt: payload.cursor.created_at, id: payload.cursor.id }
+        : null;
+      return { posts: readEntries(payload?.posts), hasMore: Boolean(payload?.has_more), cursor: next };
+    },
+    async recommendations() {
+      const { data, error } = await client.rpc("feed_recommendations");
+      if (error) throw error;
+      const payload = data as { posts?: unknown; ids?: unknown } | null;
+      const ids = Array.isArray(payload?.ids) ? payload.ids.filter((id): id is string => typeof id === "string") : [];
+      return { posts: readEntries(payload?.posts), ids };
+    },
+    async postsByIds(ids: string[]) {
+      const { data, error } = await client.rpc("feed_posts_by_ids", { p_ids: ids.slice(0, feedPageSize) });
+      if (error) throw error;
+      return readEntries((data as { posts?: unknown } | null)?.posts);
+    },
+    async replyPage(postId: string, cursor: FeedPageCursor | null) {
+      const { data, error } = await client.rpc("feed_reply_page", {
+        p_post_id: postId,
+        p_before_created_at: cursor?.createdAt ?? null,
+        p_before_id: cursor?.id ?? null,
+      });
+      if (error) throw error;
+      const payload = data as { replies?: CommentRow[]; has_more?: boolean } | null;
+      const comments = (payload?.replies ?? []).flatMap((row) => {
+        const comment = readFeedComment(row);
         return comment ? [comment] : [];
       });
-      const repostRows = (reposts.data ?? []) as { user_id: string; repost_of: string }[];
-      return posts.map((post) => {
-        const sourceId = feedSourceId(post);
-        const postComments = commentRows.filter((comment) => comment.postId === sourceId);
-        return {
-          ...post,
-          likeCount: likeRows.filter((like) => like.post_id === sourceId).length,
-          liked: likeRows.some((like) => like.post_id === sourceId && like.user_id === accountId),
-          repostCount: repostRows.filter((repost) => repost.repost_of === sourceId).length,
-          reposted: repostRows.some((repost) => repost.repost_of === sourceId && repost.user_id === accountId),
-          comments: postComments,
-        };
-      });
+      return { comments, hasMore: Boolean(payload?.has_more) };
     },
     async create(userId: string, input: FeedPostInput, returns?: FeedReturnSource) {
       const parsed = feedPostInput.parse(input);
