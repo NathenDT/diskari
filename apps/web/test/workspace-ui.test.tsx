@@ -387,8 +387,12 @@ it("publishes a saved bot and uses discussion, like, repost, and fork actions", 
   fireEvent.click(post.getByRole("button", { name: "Like" }));
   await post.findByRole("button", { name: "1 like", pressed: true });
   fireEvent.click(post.getByRole("button", { name: "Repost" }));
+  await post.findByRole("button", { name: "1 repost", pressed: true });
+  fireEvent.click(screen.getByRole("tab", { name: "Latest" }));
   expect(await screen.findByText("tester reposted")).toBeTruthy();
-  fireEvent.click(post.getByRole("button", { name: "Reply" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Recommended" }));
+  const recommendedOriginal = (await screen.findByText("Try a smaller position in the final hour.")).closest("article")!;
+  fireEvent.click(within(recommendedOriginal).getByRole("button", { name: "Reply" }));
   expect(await screen.findByRole("heading", { name: "Replies" })).toBeTruthy();
   change("Write a reply", "I tried a spread limit.");
   const replyForm = screen.getByLabelText("Write a reply").closest("form")!;

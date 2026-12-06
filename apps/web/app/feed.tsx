@@ -1,12 +1,12 @@
 "use client";
 
 import { ArrowLeft, ArrowRight, GitFork, Heart, MessageCircle, Repeat2, SquarePen, Trash2 } from "lucide-react";
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   authorNameFromEmail, centUnits, conditionLabel, exampleFromPost, feedBodyMax, feedCommentBodyMax, feedSourceId,
   formatFeedTime, formatMoney, sideLabel, type CommunityExample, type FeedComment, type PaperReturnSnapshot, type StrategySpec,
 } from "@diskari/core";
-import { savedBotSnapshots, useDemoDiscussion, useFeed, type Bot, type FeedEntry, type useBotHosting } from "@diskari/workspace";
+import { savedBotSnapshots, useDemoDiscussion, useFeed, type Bot, type FeedEntry, type FeedTab, type FeedThread, type useBotHosting } from "@diskari/workspace";
 import { PaperReturnMini } from "./chart";
 import { createClient } from "../utils/supabase/client";
 
@@ -28,23 +28,71 @@ export function Feed({ onFork, ready, bots, accountId, email, shareBot, paperFor
   const [botId, setBotId] = useState(shareBot ?? "");
   const [includeReturns, setIncludeReturns] = useState(false);
   const [openPostId, setOpenPostId] = useState<string | null>(null);
-  const feedScroll = useRef(0);
+  const positions = useRef<Record<FeedTab, number>>({ recommended: 0, latest: 0 });
+  const pendingScroll = useRef<number | null>(null);
+  const forceTop = useRef(false);
+  const sentinel = useRef<HTMLDivElement>(null);
   const author = authorNameFromEmail(email);
   const demo = useDemoDiscussion(accountId, author);
   const selected = saved.find((bot) => bot.id === botId) ?? saved[0];
   const paper = selected && paperFor?.(selected.id);
   const attachment = paper && paper.snapshot.revisionNumber === selected?.revisionNumber ? paper : null;
-  const openedPost = openPostId === demo.post?.id ? demo.post : feed.posts.find((post) => post.id === openPostId);
+  const openedPost = openPostId === demo.post?.id ? demo.post
+    : feed.recommended.posts.find((post) => post.id === openPostId) ?? feed.latest.posts.find((post) => post.id === openPostId);
+  const timelineDone = feed.status === "ready" && !feed.hasMore && !feed.loadingMore && feed.pageError === null;
+
+  useLayoutEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      if (forceTop.current && feed.tab === "latest") {
+        forceTop.current = false;
+        pendingScroll.current = null;
+        window.scrollTo(0, 0);
+        return;
+      }
+      if (pendingScroll.current === null) return;
+      const top = pendingScroll.current;
+      pendingScroll.current = null;
+      window.scrollTo(0, top);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [feed.tab]);
+
+  useEffect(() => {
+    const node = sentinel.current;
+    if (!node || openedPost || !feed.hasMore || feed.loadingMore || feed.pageError === "more") return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) void feed.loadMore();
+    }, { rootMargin: "400px" });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [openedPost, feed.hasMore, feed.loadingMore, feed.pageError, feed.loadMore, feed.tab, feed.posts.length]);
+
+  function switchTab(next: FeedTab) {
+    if (next === feed.tab) return;
+    positions.current[feed.tab] = window.scrollY;
+    pendingScroll.current = positions.current[next];
+    feed.selectTab(next);
+  }
 
   function openPost(id: string) {
-    feedScroll.current = window.scrollY;
+    positions.current[feed.tab] = window.scrollY;
     setOpenPostId(id);
+    const post = id === demo.post?.id ? demo.post
+      : feed.recommended.posts.find((item) => item.id === id) ?? feed.latest.posts.find((item) => item.id === id);
+    if (post && id !== demo.post?.id) void feed.openThread(feedSourceId(post));
     window.scrollTo(0, 0);
   }
 
   function closePost() {
     setOpenPostId(null);
-    requestAnimationFrame(() => window.scrollTo(0, feedScroll.current));
+    const top = positions.current[feed.tab];
+    requestAnimationFrame(() => window.scrollTo(0, top));
+  }
+
+  function refresh() {
+    positions.current[feed.tab] = 0;
+    window.scrollTo(0, 0);
+    void feed.reload();
   }
 
   function closeComposer() {
@@ -55,6 +103,8 @@ export function Feed({ onFork, ready, bots, accountId, email, shareBot, paperFor
   async function publish(event: FormEvent) {
     event.preventDefault();
     if (!ready || !selected || !body.trim() || feed.posting || (includeReturns && !attachment)) return;
+    forceTop.current = true;
+    positions.current.latest = 0;
     const posted = await feed.publish({
       authorName: author,
       body,
@@ -68,26 +118,32 @@ export function Feed({ onFork, ready, bots, accountId, email, shareBot, paperFor
       setBody("");
       setIncludeReturns(false);
       closeComposer();
-    }
+      window.scrollTo(0, 0);
+    } else forceTop.current = false;
   }
 
   function renderPost(post: FeedEntry, open = false) {
     const sourceId = feedSourceId(post);
     const isDemo = post.id === demo.post?.id;
     return <PostCard key={post.id} post={post} accountId={accountId} authorName={author} open={open} demo={isDemo}
+      thread={open && !isDemo ? feed.threads[sourceId] : undefined}
       onOpen={() => openPost(post.id)} onBack={closePost} ready={ready}
       onFork={isDemo ? undefined : () => onFork(exampleFromPost(post))}
       onDelete={post.userId === accountId ? () => { void feed.remove(post.id); if (open) closePost(); } : undefined}
       onLike={isDemo ? demo.like : () => void feed.like(sourceId)}
       onRepost={isDemo ? undefined : () => void feed.repost(post, author)}
       onComment={isDemo ? demo.comment : (value) => feed.comment(sourceId, author, value)}
-      onDeleteComment={isDemo ? demo.removeComment : (id) => void feed.removeComment(sourceId, id)} />;
+      onDeleteComment={isDemo ? demo.removeComment : (id) => void feed.removeComment(sourceId, id)}
+      onLoadOlder={!isDemo ? () => void feed.loadOlderReplies(sourceId) : undefined}
+      onRetryReplies={!isDemo ? () => void feed.openThread(sourceId) : undefined} />;
   }
 
+  const showBanner = feed.error !== "" && (feed.posts.length === 0 || feed.pageError === null);
+
   return <div className="feed">
-    {feed.error && <div className="feed-error">
+    {showBanner && <div className="feed-error">
       <p className="notice error" role="alert">{feed.error}</p>
-      {feed.status === "error" && <button className="secondary-button" type="button" onClick={() => void feed.reload()}>Retry</button>}
+      {feed.posts.length === 0 && <button className="secondary-button" type="button" onClick={() => void feed.reload()}>Retry</button>}
     </div>}
     {openedPost ? renderPost(openedPost, true) : <>
       {composing ? <form className="feed-composer" onSubmit={publish}>
@@ -126,12 +182,38 @@ export function Feed({ onFork, ready, bots, accountId, email, shareBot, paperFor
         <span className="compose-arrow"><ArrowRight size={18} aria-hidden="true" /></span>
       </button>}
 
+      <div className="feed-toolbar">
+        <div className="segmented" role="tablist" aria-label="Discussion order">
+          <button type="button" role="tab" aria-selected={feed.tab === "recommended"} onClick={() => switchTab("recommended")}>Recommended</button>
+          <button type="button" role="tab" aria-selected={feed.tab === "latest"} onClick={() => switchTab("latest")}>Latest</button>
+        </div>
+        <button className="secondary-button" type="button" onClick={refresh} disabled={feed.refreshing || (feed.status === "loading" && feed.posts.length === 0)}>
+          {feed.refreshing ? "Refreshing…" : "Refresh"}
+        </button>
+      </div>
+
       <section className="feed-timeline" aria-labelledby="feed-timeline-heading">
         <h2 id="feed-timeline-heading" className="sr-only">Discussions</h2>
-        {feed.status === "loading" && <p className="feed-status" role="status">Loading discussions…</p>}
-        {feed.status === "ready" && feed.posts.length === 0 && <p className="feed-status">No community posts yet</p>}
+        {feed.status === "loading" && feed.posts.length === 0 && <p className="feed-status" role="status">Loading discussions…</p>}
+        {timelineDone && feed.posts.length === 0 && <p className="feed-status">No community posts yet</p>}
         {feed.posts.map((post) => renderPost(post))}
-        {demo.post && renderPost(demo.post)}
+        {feed.loadingMore && <p className="feed-status" role="status">Loading discussions…</p>}
+        {feed.pageError === "more" && <div className="feed-more">
+          <p className="notice error" role="alert">{feed.error}</p>
+          <button className="secondary-button" type="button" onClick={() => void feed.retryPage()}>Retry</button>
+        </div>}
+        {feed.pageError === "load" && feed.posts.length > 0 && <div className="feed-more">
+          <p className="notice error" role="alert">{feed.error}</p>
+          <button className="secondary-button" type="button" onClick={refresh}>Retry</button>
+        </div>}
+        {feed.hasMore && !feed.loadingMore && feed.pageError !== "more" && <div className="feed-more">
+          <button className="secondary-button" type="button" onClick={() => void feed.loadMore()}>Load more</button>
+        </div>}
+        {timelineDone && demo.post && renderPost(demo.post)}
+        {timelineDone && feed.tab === "recommended" && <div className="feed-more">
+          <button className="secondary-button" type="button" onClick={() => switchTab("latest")}>View latest</button>
+        </div>}
+        {feed.hasMore && feed.pageError !== "more" && <div ref={sentinel} className="feed-sentinel" />}
       </section>
     </>}
   </div>;
@@ -142,12 +224,13 @@ function Avatar({ name }: { name: string }) {
   return <span className="feed-avatar" aria-hidden="true">{(initials || "?").toUpperCase()}</span>;
 }
 
-function PostCard({ post, accountId, authorName, open, demo, ready, onOpen, onBack, onFork, onDelete, onLike, onRepost, onComment, onDeleteComment }: {
+function PostCard({ post, accountId, authorName, open, demo, thread, ready, onOpen, onBack, onFork, onDelete, onLike, onRepost, onComment, onDeleteComment, onLoadOlder, onRetryReplies }: {
   post: FeedEntry;
   accountId: string;
   authorName: string;
   open: boolean;
   demo: boolean;
+  thread?: FeedThread;
   ready: boolean;
   onOpen: () => void;
   onBack: () => void;
@@ -157,13 +240,16 @@ function PostCard({ post, accountId, authorName, open, demo, ready, onOpen, onBa
   onRepost?: () => void;
   onComment: (body: string) => Promise<boolean>;
   onDeleteComment: (id: string) => void;
+  onLoadOlder?: () => void;
+  onRetryReplies?: () => void;
 }) {
   const reply = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const author = post.originalAuthorName ?? post.authorName;
-  const commentCount = post.comments.length;
+  const commentCount = post.replyCount;
   const commentsLabel = `${commentCount} ${commentCount === 1 ? "reply" : "replies"}`;
+  const replies = demo ? post.comments : (thread?.comments ?? []);
 
   async function sendComment(event: FormEvent) {
     event.preventDefault();
@@ -206,7 +292,20 @@ function PostCard({ post, accountId, authorName, open, demo, ready, onOpen, onBa
     </div>
     {open && <div className="feed-thread">
       <h2 className="feed-thread-heading">{commentCount ? commentsLabel : "Replies"}</h2>
-      {post.comments.map((comment) => <Reply key={comment.id} comment={comment}
+      {thread?.status === "loading" && <p className="feed-status" role="status">Loading replies…</p>}
+      {thread?.status === "error" && <div className="feed-more">
+        <p className="notice error" role="alert">Diskari couldn’t load those replies.</p>
+        <button className="secondary-button" type="button" onClick={onRetryReplies}>Retry</button>
+      </div>}
+      {thread?.hasOlder && !thread.loadingOlder && !thread.olderError && <div className="feed-more">
+        <button className="secondary-button" type="button" onClick={onLoadOlder}>Load older replies</button>
+      </div>}
+      {thread?.loadingOlder && <p className="feed-status" role="status">Loading older replies…</p>}
+      {thread?.olderError && <div className="feed-more">
+        <p className="notice error" role="alert">Diskari couldn’t load those replies.</p>
+        <button className="secondary-button" type="button" onClick={onLoadOlder}>Retry</button>
+      </div>}
+      {replies.map((comment) => <Reply key={comment.id} comment={comment}
         onDelete={comment.userId === accountId ? () => onDeleteComment(comment.id) : undefined} />)}
       <form className="feed-reply" onSubmit={sendComment}>
         <Avatar name={authorName} />

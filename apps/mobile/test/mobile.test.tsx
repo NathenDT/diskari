@@ -623,6 +623,8 @@ it("replies and opens a private fork from the mobile feed", async () => {
   await click(screen.getByText("Like", { exact: true }));
   expect(await screen.findByText("1 like")).toBeTruthy();
   await click("Repost");
+  expect(await screen.findByText("1 repost")).toBeTruthy();
+  await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "Latest" })); });
   expect(await screen.findByText("tester reposted")).toBeTruthy();
   await click(screen.getAllByRole("button", { name: "Reply" }).at(-1)!);
   change("Write a reply", "I used this on the demo quotes.");
