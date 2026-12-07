@@ -10,11 +10,21 @@ create temporary table test_strategy as select '{
   "entry":{"match":"all","conditions":[{"signal":"midpoint","operator":"gte","value":5}]},"exit":null
 }'::jsonb as spec;
 
-insert into public.bot_workspaces (user_id, workspace)
-select account.id, jsonb_build_object('version', 1, 'activeId', 'test-bot', 'bots', jsonb_build_array(
-  jsonb_build_object('id', 'test-bot', 'revisions', jsonb_build_array(jsonb_build_object('number', 1, 'strategy', spec))),
-  jsonb_build_object('id', 'other-bot', 'revisions', jsonb_build_array(jsonb_build_object('number', 1, 'strategy', spec)))
-)) from test_strategy cross join (values
+insert into public.bots (user_id, id, position, draft, suggested_market_id)
+select account.id, bot.id, bot.position, '{}'::jsonb, 'kxbtc15m'
+from (values
+  ('e0000000-0000-4000-8000-000000000001'::uuid), ('e0000000-0000-4000-8000-000000000002'::uuid)
+) as account(id)
+cross join (values ('test-bot', 1), ('other-bot', 2)) as bot(id, position);
+insert into public.bot_revisions (user_id, bot_id, number, strategy, saved_at)
+select account.id, bot.id, 1, spec, 0
+from test_strategy
+cross join (values
+  ('e0000000-0000-4000-8000-000000000001'::uuid), ('e0000000-0000-4000-8000-000000000002'::uuid)
+) as account(id)
+cross join (values ('test-bot'), ('other-bot')) as bot(id);
+insert into public.bot_workspaces (user_id, active_bot_id)
+select account.id, 'test-bot' from (values
   ('e0000000-0000-4000-8000-000000000001'::uuid), ('e0000000-0000-4000-8000-000000000002'::uuid)
 ) as account(id);
 
@@ -71,8 +81,7 @@ select ok(not public.record_beta_paper_batch('worker-a', (select id from public.
   '{"cash":10029000}', '[]', 'yes'), 'A retry cannot apply the same batch twice');
 reset role;
 
-update public.bot_workspaces set workspace = '{"version":1,"activeId":"","bots":[]}'
-  where user_id = 'e0000000-0000-4000-8000-000000000001';
+delete from public.bots where user_id = 'e0000000-0000-4000-8000-000000000001';
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', 'e0000000-0000-4000-8000-000000000001', true);

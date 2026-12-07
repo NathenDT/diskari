@@ -8,7 +8,7 @@ import {
   blankImport, csvTemplate, formatMoney, formatUtcInput, importMarket, marketSourceLabel,
   marketSourceShort, maxCsvBytes, type ImportDetails, type Market, type ReplayChartData,
 } from "@diskari/core";
-import { btc15mBot, localId, useReplaySetup, type RunView } from "@diskari/workspace";
+import { botKalshiTarget, btc15mBot, localId, useReplaySetup, type RunView } from "@diskari/workspace";
 import { useMobileWorkspace } from "../../src/context";
 import { PaperBetaScreen } from "../../src/paper-beta";
 import { ReplayKalshi } from "../../src/replay-kalshi";
@@ -130,6 +130,8 @@ function Replay() {
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const revealedRun = useRef<string>(null);
   if (!bot) return null;
+  const seriesTarget = botKalshiTarget(bot);
+  const seriesTicker = seriesTarget?.kind === "series" ? seriesTarget.ticker : "";
 
   function loadMarket(market: Market) {
     addImport(market);
@@ -177,7 +179,7 @@ function Replay() {
         {replay.comparison ? "Compare revisions" : "Run replay"}
       </Button>
       {replay.tool === "csv" && <ImportForm onImport={loadMarket} />}
-      {replay.tool === "kalshi" && <ReplayKalshi key={bot.kalshiSeries ?? ""} preset={bot.kalshiSeries ?? ""}
+      {replay.tool === "kalshi" && <ReplayKalshi key={seriesTicker} preset={seriesTicker}
         showSignal={bot.id === btc15mBot.id} onLoad={loadMarket} />}
     </Card>}
     {latestRun && <View key={latestRun.primary.id} style={layout.stack}

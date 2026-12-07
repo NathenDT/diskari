@@ -44,33 +44,45 @@ function fakeServer() {
 describe("account workspace queries", () => {
   const workspace: BotWorkspace = { version: 1, bots: [starter], activeId: starter.id };
 
-  it("uses the newest read revision and sends account-scoped compare-and-save requests", async () => {
+  function stored(syncRevision: number) {
+    return { ...workspace, bots: workspace.bots.map((bot) => ({ ...bot, syncRevision })) };
+  }
+
+  it("keeps the newest read and saves one bot with its own revision", async () => {
     const { client, fetch } = fakeServer();
     const older = deferred<Response>();
-    fetch.mockReturnValueOnce(older.promise).mockResolvedValueOnce(Response.json([{ workspace, revision: 4 }]));
+    fetch.mockReturnValueOnce(older.promise).mockResolvedValueOnce(Response.json(stored(4)));
     const store = createSupabaseWorkspaceStore(() => client, accountId);
     const firstRead = store.read();
     expect(await store.read()).toEqual(workspace);
-    older.resolve(Response.json([{ workspace, revision: 2 }]));
+    older.resolve(Response.json(stored(2)));
     await firstRead;
-    expect(new URL(String(fetch.mock.calls[0][0])).searchParams.get("user_id")).toBe("eq." + accountId);
+    expect(String(fetch.mock.calls[0][0])).toContain("/rpc/read_bot_workspace");
 
+    const renamed = {
+      ...workspace,
+      bots: [{ ...workspace.bots[0], draft: { ...workspace.bots[0].draft, name: "Renamed" } }],
+    };
     fetch.mockResolvedValueOnce(Response.json(5));
-    expect(await store.write(workspace)).toBe("saved");
+    expect(await store.write(renamed)).toBe("saved");
     expect(JSON.parse(String(fetch.mock.calls[2][1]?.body))).toEqual({
-      account_id: accountId, expected_revision: 4, workspace_data: workspace,
+      p_expected_revision: 4, p_bot: renamed.bots[0],
     });
+    const again = {
+      ...renamed,
+      bots: [{ ...renamed.bots[0], draft: { ...renamed.bots[0].draft, name: "Renamed again" } }],
+    };
     fetch.mockResolvedValueOnce(Response.json({ message: "Stale revision" }, { status: 409 }));
-    expect(await store.write(workspace)).toBe("conflict");
-    expect(JSON.parse(String(fetch.mock.calls[3][1]?.body)).expected_revision).toBe(5);
+    expect(await store.write(again)).toBe("conflict");
+    expect(JSON.parse(String(fetch.mock.calls[3][1]?.body)).p_expected_revision).toBe(5);
     fetch.mockResolvedValueOnce(unavailable());
-    await expect(store.write(workspace)).rejects.toMatchObject({ message: "Unavailable" });
+    await expect(store.write(again)).rejects.toMatchObject({ message: "Unavailable" });
   });
 
   it("reads an unset workspace as null and surfaces server errors", async () => {
     const { client, fetch } = fakeServer();
     const store = createSupabaseWorkspaceStore(() => client, accountId);
-    fetch.mockResolvedValueOnce(Response.json([]));
+    fetch.mockResolvedValueOnce(Response.json(null));
     expect(await store.read()).toBeNull();
     fetch.mockResolvedValueOnce(unavailable());
     await expect(store.read()).rejects.toMatchObject({ message: "Unavailable" });

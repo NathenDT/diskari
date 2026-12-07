@@ -3,44 +3,17 @@ import { constants, generateKeyPairSync, verify } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OPTIONS as replayOptions, POST as replayPost } from "../app/api/kalshi/replay/route";
 import { GET as marketsGet, OPTIONS as marketsOptions } from "../app/api/kalshi/markets/route";
-import { DELETE, GET, OPTIONS as credentialsOptions, POST } from "../app/api/kalshi/credentials/route";
 import { assertPrivateKey, signKalshiRequest } from "../utils/kalshi/crypto";
 import { resolveTarget } from "../utils/kalshi/targets";
 import { bookPrices, listedMarkets } from "../utils/kalshi/market";
 
-const mocks = vi.hoisted(() => ({ account: vi.fn(), service: vi.fn() }));
+const mocks = vi.hoisted(() => ({ account: vi.fn() }));
 vi.mock("../utils/supabase/session", () => ({ readWorkspaceAccount: mocks.account }));
-vi.mock("../utils/supabase/service", () => ({ createServiceClient: mocks.service }));
 
 const userId = "00000000-0000-4000-8000-000000000001";
 const keyId = "a952bcbe-ec3b-4b5b-b8f9-11dae589608c";
 const ed = generateKeyPairSync("ed25519");
 const pem = ed.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
-
-type Row = { user_id?: string; key_id: string; private_key: string };
-function memory() {
-  const users = new Map<string, Row>();
-  return {
-    users,
-    from() {
-      const filters: Record<string, unknown> = {};
-      const api = {
-        select() { return api; },
-        eq(column: string, value: unknown) { filters[column] = value; return api; },
-        maybeSingle() {
-          return Promise.resolve({ data: users.get(String(filters.user_id)) ?? null, error: null });
-        },
-        delete() {
-          return { eq(_column: string, value: unknown) {
-            users.delete(String(value));
-            return Promise.resolve({ error: null });
-          } };
-        },
-      };
-      return api;
-    },
-  };
-}
 
 function request(path: string, method = "GET", body?: unknown, headers?: Record<string, string>) {
   return new Request(`http://diskari.test${path}`, {
@@ -52,27 +25,22 @@ function request(path: string, method = "GET", body?: unknown, headers?: Record<
 
 beforeEach(() => {
   mocks.account.mockResolvedValue({ id: userId, email: "tester@example.test" });
-  mocks.service.mockReturnValue(memory());
 });
 
 it("blocks every exchange endpoint in the beta before calling the account or exchange services", async () => {
   vi.stubEnv("DISKARI_TRADING_PROFILE", "beta");
   vi.stubGlobal("fetch", vi.fn());
   mocks.account.mockClear();
-  expect((await POST()).status).toBe(410);
-  expect((await GET(request("/api/kalshi/credentials"))).status).toBe(410);
-  expect((await DELETE(request("/api/kalshi/credentials", "DELETE", {}))).status).toBe(410);
   expect((await replayPost(request("/api/kalshi/replay", "POST", {}))).status).toBe(410);
   expect((await marketsGet(request("/api/kalshi/markets?target=KXBTC15M"))).status).toBe(410);
   expect((await marketsGet(request("/api/kalshi/markets?ticker=KXBTC15M-OLD"))).status).toBe(410);
   expect(marketsOptions().status).toBe(410);
   expect(replayOptions().status).toBe(410);
-  expect(credentialsOptions().status).toBe(410);
   expect(mocks.account).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
 });
 
-describe("Kalshi key storage", () => {
+describe("Kalshi app key", () => {
   it("validates the app key and signs with the key type", () => {
     expect(() => assertPrivateKey("not a key")).toThrow(/PEM format/);
     const signature = signKalshiRequest(pem, "1000", "GET", "/trade-api/v2/markets");
@@ -83,42 +51,6 @@ describe("Kalshi key storage", () => {
     expect(verify("sha256", Buffer.from("1000GET/trade-api/v2/markets"), {
       key: rsa.publicKey, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: constants.RSA_PSS_SALTLEN_DIGEST,
     }, Buffer.from(rsaSignature, "base64"))).toBe(true);
-  });
-
-  it("rejects new personal keys and keeps deletion available for existing accounts", async () => {
-    mocks.account.mockResolvedValueOnce(null);
-    expect((await GET(request("/api/kalshi/credentials"))).status).toBe(401);
-    expect((await POST()).status).toBe(410);
-    const client = memory();
-    client.users.set(userId, { user_id: userId, key_id: keyId, private_key: "encrypted legacy key" });
-    mocks.service.mockReturnValue(client);
-    expect((await (await GET(request("/api/kalshi/credentials"))).json()).user).toEqual({ configured: true });
-    const cleared = await DELETE(request("/api/kalshi/credentials", "DELETE", {}));
-    expect((await cleared.json()).user).toEqual({ configured: false });
-    expect(client.users.has(userId)).toBe(false);
-  });
-
-  it("lets an authenticated Expo client read and clear only its own saved key", async () => {
-    const path = "/api/kalshi/credentials";
-    const origin = { origin: "https://expo.test" };
-    const auth = { ...origin, authorization: "Bearer expo-token" };
-    const client = memory();
-    const row = { key_id: keyId, private_key: "encrypted test key" };
-    client.users.set(userId, row);
-    client.users.set("other-user", row);
-    mocks.service.mockReturnValue(client);
-    expect(credentialsOptions().headers.get("access-control-allow-methods")).toContain("DELETE");
-    expect((await GET(request(path, "GET", undefined, origin))).status).toBe(403);
-    mocks.account.mockResolvedValueOnce(null);
-    expect((await DELETE(request(path, "DELETE", {}, { ...origin, authorization: "Bearer invalid-token" }))).status).toBe(401);
-    expect(client.users.size).toBe(2);
-    const status = await GET(request(path, "GET", undefined, auth));
-    expect(status.headers.get("access-control-allow-origin")).toBe("*");
-    expect(status.headers.get("access-control-allow-credentials")).toBeNull();
-    expect(await status.json()).toEqual({ user: { configured: true } });
-    expect(await (await DELETE(request(path, "DELETE", {}, auth))).json()).toEqual({ user: { configured: false } });
-    expect(mocks.account).toHaveBeenLastCalledWith("expo-token");
-    expect([...client.users.keys()]).toEqual(["other-user"]);
   });
 });
 

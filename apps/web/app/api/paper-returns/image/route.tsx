@@ -1,5 +1,4 @@
 import { paperReturnSnapshot, snapshotReturnChart, strategySpec } from "@diskari/core";
-import type { BotWorkspace } from "@diskari/workspace";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { ImageResponse } from "next/og";
@@ -50,22 +49,22 @@ export async function GET(request: Request) {
   const parameters = imageParameters.safeParse(Object.fromEntries(new URL(request.url).searchParams));
   if (!parameters.success) return failure("Choose a paper run to share.", 400);
   const { bot, run, through } = parameters.data;
-  const [activity, workspace] = await Promise.all([
+  const [activity, savedRun] = await Promise.all([
     client.rpc("paper_return_snapshot", { p_bot_id: bot, p_run_id: run, p_through_sequence: through }),
-    client.from("bot_workspaces").select("workspace").eq("user_id", userId).maybeSingle(),
+    client.from("paper_runs").select("revision_number, strategy").eq("user_id", userId).eq("bot_id", bot).eq("id", run).maybeSingle(),
   ]);
-  if (activity.error || workspace.error) return failure("Couldn’t load paper returns.", 502);
+  if (activity.error || savedRun.error) return failure("Couldn’t load paper returns.", 502);
 
   const parsed = paperReturnSnapshot.safeParse(activity.data);
-  const savedBot = ((workspace.data?.workspace as BotWorkspace | undefined)?.bots ?? []).find(({ id }) => id === bot);
-  if (!parsed.success || !savedBot || parsed.data.points.at(-1)?.[2] !== through) {
+  if (!parsed.success || !savedRun.data || parsed.data.points.at(-1)?.[2] !== through) {
     return failure("These paper returns are unavailable.", 404);
   }
 
   const { revisionNumber, points } = parsed.data;
-  const revision = savedBot.revisions.find(({ number }) => number === revisionNumber);
-  const strategy = strategySpec.safeParse(revision?.strategy);
-  if (!strategy.success) return failure("This saved revision is unavailable.", 404);
+  const strategy = strategySpec.safeParse(savedRun.data.strategy);
+  if (!strategy.success || savedRun.data.revision_number !== revisionNumber) {
+    return failure("This saved revision is unavailable.", 404);
+  }
 
   const chart = snapshotReturnChart(parsed.data)!;
   const name = strategy.data.name;

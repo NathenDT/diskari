@@ -3,33 +3,82 @@ import {
   feedComment, feedCommentInput, feedPost, feedPostInput, feedSourceId,
   type FeedComment, type FeedCommentInput, type FeedPost, type FeedPostInput,
 } from "@diskari/core";
-import type { BotWorkspace, WorkspaceStore } from "./persistence";
+import { readBots, sameDocument, type Bot, type BotWorkspace, type WorkspaceStore } from "./persistence";
 
-export function createSupabaseWorkspaceStore(client: () => SupabaseClient, accountId: string): WorkspaceStore {
-  let revision = 0;
+function stripSync(value: unknown) {
+  if (!value || typeof value !== "object" || !Array.isArray((value as { bots?: unknown }).bots)) return value;
+  const data = value as { bots: unknown[] };
+  return {
+    ...data,
+    bots: data.bots.map((bot) => {
+      if (!bot || typeof bot !== "object") return bot;
+      const { syncRevision: _syncRevision, ...rest } = bot as { syncRevision?: unknown };
+      return rest;
+    }),
+  };
+}
+
+function syncRevisions(value: unknown) {
+  const revisions = new Map<string, number>();
+  const bots = value && typeof value === "object" ? (value as { bots?: unknown }).bots : undefined;
+  if (!Array.isArray(bots)) return revisions;
+  for (const bot of bots) {
+    if (!bot || typeof bot !== "object") continue;
+    const row = bot as { id?: unknown; syncRevision?: unknown };
+    if (typeof row.id === "string" && Number.isInteger(row.syncRevision)) revisions.set(row.id, row.syncRevision as number);
+  }
+  return revisions;
+}
+
+export function createSupabaseWorkspaceStore(client: () => SupabaseClient, _accountId: string): WorkspaceStore {
   let readCount = 0;
+  let revisions = new Map<string, number>();
+  let lastBots = new Map<string, Bot>();
+  let activeId: string | null = null;
 
   return {
     async read() {
       const request = ++readCount;
-      const { data, error } = await client()
-        .from("bot_workspaces")
-        .select("workspace, revision")
-        .eq("user_id", accountId)
-        .maybeSingle();
+      const { data, error } = await client().rpc("read_bot_workspace");
       if (error) throw error;
-      if (request === readCount) revision = data?.revision ?? 0;
-      return data?.workspace ?? null;
+      const workspace = data == null ? null : readBots(stripSync(data));
+      if (data != null && !workspace) throw new Error("The account workspace could not be read.");
+      if (request === readCount) {
+        revisions = syncRevisions(data);
+        lastBots = new Map((workspace?.bots ?? []).map((bot) => [bot.id, bot]));
+        activeId = workspace?.activeId ?? null;
+      }
+      return workspace;
     },
     async write(workspace: BotWorkspace) {
-      const { data, error, status } = await client().rpc("save_bot_workspace", {
-        account_id: accountId,
-        expected_revision: revision,
-        workspace_data: workspace,
-      });
-      if (status === 409) return "conflict";
-      if (error) throw error;
-      revision = data;
+      const seen = new Set<string>();
+      for (const bot of workspace.bots) {
+        seen.add(bot.id);
+        const previous = lastBots.get(bot.id);
+        if (previous && sameDocument(previous, bot)) continue;
+        const expected = revisions.get(bot.id) ?? 0;
+        const { data, error, status } = await client().rpc("save_bot", { p_expected_revision: expected, p_bot: bot });
+        if (status === 409) return "conflict";
+        if (error) throw error;
+        const saved = typeof data === "number" ? data : Number(data);
+        if (!Number.isInteger(saved)) throw new Error("Diskari couldn’t confirm the saved bot.");
+        revisions.set(bot.id, saved);
+        lastBots.set(bot.id, bot);
+      }
+      for (const id of [...lastBots.keys()]) {
+        if (seen.has(id)) continue;
+        const { error, status } = await client().rpc("delete_bot", { p_bot_id: id });
+        if (status === 409) return "conflict";
+        if (error) throw error;
+        lastBots.delete(id);
+        revisions.delete(id);
+      }
+      if (workspace.activeId !== activeId) {
+        const { error, status } = await client().rpc("set_active_bot", { p_bot_id: workspace.activeId });
+        if (status === 409) return "conflict";
+        if (error) throw error;
+        activeId = workspace.activeId;
+      }
       return "saved";
     },
   };
