@@ -110,6 +110,7 @@ export function PaperDeployment({ model, deployedCount, onDeploymentChange }: {
           <ul>{paper.activity.map((entry) => <li key={entry.sequence}>
             <time dateTime={entry.observed_at}>{new Date(entry.observed_at).toLocaleString()}</time>
             <span>{entry.market_ticker} · {paperActivityLabel(entry)}</span>
+            {entry.trade?.trigger?.rationale && <span>{entry.trade.trigger.rationale}</span>}
             <span>{entry.market_side.toUpperCase()} {paperPercent(entry.market_percent)}
               {entry.move_points !== null && ` (${paperSignedPercent(entry.move_points, " pp")})`} · Return {paperReturnPercent(entry.return_percent)}</span>
           </li>)}</ul>

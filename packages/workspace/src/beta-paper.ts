@@ -39,9 +39,11 @@ export function betaFillCopy({ trade, cash_after }: BetaFill) {
     title: `${action} ${trade.contracts} ${trade.side.toUpperCase()} at ${formatMoney(trade.price)} per contract`,
     balance: `Fee ${formatMoney(trade.fee)} · Cash after ${formatMoney(cash_after)}`,
     time: `${trade.type === "settlement" ? "Settled" : "Filled"} at ${betaTime(trade.time)}`,
-    rule: trade.trigger
-      ? `${trade.type === "entry" ? "Entry" : "Exit"} rule matched (${trade.trigger.match}) at ${betaTime(trade.trigger.time)}`
-      : trade.type === "settlement" ? "The market settled and paid out the open position." : null,
+    rule: trade.trigger?.rationale
+      ? trade.trigger.rationale
+      : trade.trigger
+        ? `${trade.type === "entry" ? "Entry" : "Exit"} rule matched (${trade.trigger.match}) at ${betaTime(trade.trigger.time)}`
+        : trade.type === "settlement" ? "The market settled and paid out the open position." : null,
     conditions: trade.trigger?.conditions.map((condition) => {
       const { unit } = signalInfo[condition.signal];
       const observed = Number(condition.observed.toFixed(4));

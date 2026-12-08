@@ -124,12 +124,13 @@ function RulesGroup({ field, group, model }: { field: RuleField; group: DraftGro
   </fieldset>;
 }
 
-export function RuleEditor({ model, onSave, intent = "save", beta = false }: {
-  model: WorkspaceModel; onSave: () => void; intent?: "create" | "save"; beta?: boolean;
+export function RuleEditor({ model, onSave, intent = "save", beta = false, agentAllowed = false }: {
+  model: WorkspaceModel; onSave: () => void; intent?: "create" | "save"; beta?: boolean; agentAllowed?: boolean;
 }) {
   if (!model.subject) return null;
   const { draft, source } = model.subject;
   const error = (field: keyof typeof draft) => model.validation.success ? undefined : model.validation.error.issues.find((issue) => issue.path[0] === field)?.message;
+  const issueAt = (path: string) => model.validation.success ? undefined : model.validation.error.issues.find((issue) => issue.path.join(".") === path)?.message;
   return <section className="panel rules-panel" aria-labelledby="rules-title">
     <div className="panel-heading">
       <span className="feature-icon"><SlidersHorizontal size={16} aria-hidden="true" /></span>
@@ -142,15 +143,42 @@ export function RuleEditor({ model, onSave, intent = "save", beta = false }: {
         maxLength={60} onChange={(event) => model.updateDraft((current) => ({ ...current, name: event.target.value }))} />
         {error("name") && <span className="field-error">{error("name")}</span>}
       </label>
-      <fieldset className="side-picker"><legend className="field-label">Contract side</legend>
+      {!draft.agent && <fieldset className="side-picker"><legend className="field-label">Contract side</legend>
         <div className="segmented">
           {(["yes", "no", "higher"] as const).map((side) => <button key={side} type="button" aria-pressed={draft.side === side}
             onClick={() => model.updateDraft((current) => ({ ...current, side }))}>{side.toUpperCase()}</button>)}
         </div>
-      </fieldset>
+      </fieldset>}
       <label className="field-label wide">Description<input value={draft.description} maxLength={280}
         placeholder="What is this strategy designed to do?" onChange={(event) => model.updateDraft((current) => ({ ...current, description: event.target.value }))} /></label>
     </div>
+    {!beta && agentAllowed && <fieldset className="rule-group">
+      <legend>Decision</legend>
+      <div className="segmented">
+        <button type="button" aria-pressed={!draft.agent} onClick={() => model.updateDraft((current) => current.agent ? { ...current, agent: null } : current)}>Price rules</button>
+        <button type="button" aria-pressed={Boolean(draft.agent)} onClick={() => model.updateDraft((current) => current.agent ? current : {
+          ...current, side: "higher", agent: { brief: current.description.trim().slice(0, 400), minEdgeCents: "8" },
+        })}>Use agent</button>
+      </div>
+      {draft.agent && <div className="agent-fields">
+        <label className="field-label">What the agent should weigh
+          <textarea className="agent-brief" maxLength={400} value={draft.agent.brief} aria-invalid={Boolean(issueAt("agent.brief"))}
+            onChange={(event) => model.updateDraft((current) => current.agent ? { ...current, agent: { ...current.agent, brief: event.target.value } } : current)} />
+          {issueAt("agent.brief") && <span className="field-error">{issueAt("agent.brief")}</span>}
+        </label>
+        <label className="field-label">Minimum edge
+          <span className="input-with-unit"><input inputMode="numeric" value={draft.agent.minEdgeCents} aria-invalid={Boolean(issueAt("agent.minEdgeCents"))}
+            onChange={(event) => model.updateDraft((current) => current.agent ? { ...current, agent: { ...current.agent, minEdgeCents: event.target.value } } : current)} /><span>¢</span></span>
+          {issueAt("agent.minEdgeCents") && <span className="field-error">{issueAt("agent.minEdgeCents")}</span>}
+        </label>
+        <p className="text-muted">The agent reads the contract title, the market rules, and this brief, then estimates the chance of YES. It chooses YES or NO and buys when that estimate is at least this many cents away from the quote. It does not search the web. With no exit rules, an open position is held to settlement. With exit rules, the agent can close it when the estimate no longer clears the edge. Replay still uses the price rules.</p>
+      </div>}
+    </fieldset>}
+    {!beta && !agentAllowed && draft.agent && <fieldset className="rule-group">
+      <legend>Decision</legend>
+      <p className="text-muted">The agent is included with the 10-bot plan. This account uses price rules.</p>
+      <button type="button" className="secondary-button" onClick={() => model.updateDraft((current) => ({ ...current, agent: null }))}>Use price rules</button>
+    </fieldset>}
     <RulesGroup field="entry" group={draft.entry} model={model} />
     <RulesGroup field="exit" group={draft.exit} model={model} />
     <div className="position-fields">
@@ -183,6 +211,7 @@ export function StrategyPreview({ model, onReplay, intent = "save" }: { model: W
       {draft.description && <p>{draft.description}</p>}</div>
     <div className="preview-badges"><span className={`side-tag ${draft.side}`}><span aria-hidden="true" /> {sideLabel(draft.side)}</span>
       <span className="neutral-tag">{draft.contracts || "—"} contracts / entry</span></div>
+    {draft.agent && <p className="text-muted">Paper trading follows the agent. This snapshot replays the price rules.</p>}
     <div className="preview-rule-list">
       <div><h4>Entry <small>Match {draft.entry.match}</small></h4>
         <ul>{draft.entry.conditions.map((condition, index) => <li key={index}>{conditionLabel(condition)}</li>)}</ul></div>

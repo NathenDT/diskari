@@ -1,3 +1,4 @@
+import { decideAgent, type AgentForecast } from "./agent";
 import { centUnits, dollarUnits, minuteMs, sideQuote, type Market, type Quote } from "./market";
 import { strategySpec, type Condition, type ContractSide, type RuleGroup, type StrategySpec } from "./strategy";
 
@@ -9,6 +10,7 @@ export type TradeTrigger = {
   time: number;
   match: RuleGroup["match"];
   conditions: (Condition & { observed: number })[];
+  rationale?: string;
 };
 export type Trade = {
   type: "entry" | "exit" | "settlement";
@@ -65,6 +67,7 @@ export function advancePaperTrading(
   baselineQuote?: Quote,
   trailingVolume?: number,
   explain = false,
+  forecast?: AgentForecast | null,
 ): Trade | null {
   const { time } = quote;
   let trade: Trade | null = null;
@@ -95,6 +98,18 @@ export function advancePaperTrading(
   const markedSide = state.position?.side ?? (strategy.side === "higher" ? "yes" : strategy.side);
   state.mark = sideQuote(quote, markedSide).bid;
   if (time >= closeTime) return trade;
+  if (strategy.agent && forecast !== undefined) {
+    if (forecast) {
+      const yesMidpointCents = (quote.yesBid + quote.yesAsk) / 2 / centUnits;
+      const decision = decideAgent(strategy, forecast, yesMidpointCents, state.position?.side ?? null);
+      const trigger: TradeTrigger = { time, match: "all", conditions: [], rationale: forecast.rationale };
+      if (decision.kind === "exit" && state.position) state.pending = { kind: "exit", trigger };
+      if (decision.kind === "enter" && !state.position && (state.reenterAfter === null || time >= state.reenterAfter)) {
+        state.pending = { kind: "entry", side: decision.side, trigger };
+      }
+    }
+    return trade;
+  }
 
   const valuesFor = (side: ContractSide) => {
     const { bid, ask } = sideQuote(quote, side);

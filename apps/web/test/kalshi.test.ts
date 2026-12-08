@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OPTIONS as replayOptions, POST as replayPost } from "../app/api/kalshi/replay/route";
 import { GET as marketsGet, OPTIONS as marketsOptions } from "../app/api/kalshi/markets/route";
 import { assertPrivateKey, signKalshiRequest } from "../utils/kalshi/crypto";
-import { resolveTarget } from "../utils/kalshi/targets";
+import { chooseKalshiTarget, resolveTarget } from "../utils/kalshi/targets";
 import { bookPrices, listedMarkets } from "../utils/kalshi/market";
 
 const mocks = vi.hoisted(() => ({ account: vi.fn() }));
@@ -246,6 +246,9 @@ describe("Kalshi chat targets and replay", () => {
     expect(await resolveTarget({ kind: "ticker", query: "kxbtc15m-archived" }, credential, source)).toEqual([oldMarket]);
     expect(await resolveTarget({ kind: "ticker", query: "bad ticker" }, credential, source)).toEqual([]);
     expect(await resolveTarget({ kind: "name", query: "Unknown title" }, credential, source)).toEqual([]);
+    const toronto = await resolveTarget({ kind: "name", query: "Toronto daily temperature" }, credential, source);
+    expect(chooseKalshiTarget(toronto, "Toronto daily high")).toMatchObject({ ticker: "KXHIGHTOR" });
+    expect(chooseKalshiTarget(toronto, "Toronto")).toMatchObject({ ticker: "KXHIGHTOR" });
   });
 
   it("verifies a manually entered ticker without loading a quote history", async () => {

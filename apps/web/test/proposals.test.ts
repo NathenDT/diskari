@@ -3,14 +3,18 @@ import OpenAI from "openai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../app/api/strategy-proposals/route";
 
-const { parse, account, resolve, profileMatches } = vi.hoisted(() => ({
-  parse: vi.fn(), account: vi.fn(), resolve: vi.fn(), profileMatches: vi.fn(),
+const { parse, account, resolve, profileMatches, plan } = vi.hoisted(() => ({
+  parse: vi.fn(), account: vi.fn(), resolve: vi.fn(), profileMatches: vi.fn(), plan: vi.fn(),
 }));
 vi.mock("../utils/trading-profile", async (importOriginal) => ({
   ...await importOriginal<typeof import("../utils/trading-profile")>(), tradingProfileMatchesDatabase: profileMatches,
 }));
 vi.mock("../utils/supabase/session", () => ({ readWorkspaceAccount: account }));
-vi.mock("../utils/kalshi/targets", () => ({ resolveTarget: resolve }));
+vi.mock("../utils/kalshi/targets", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../utils/kalshi/targets")>(),
+  resolveTarget: resolve,
+}));
+vi.mock("../utils/supabase/account-plan", () => ({ readRequestPlan: plan }));
 vi.mock("openai", async (importOriginal) => {
   const { default: SDK } = await importOriginal<typeof import("openai")>();
   return {
@@ -39,6 +43,7 @@ beforeEach(() => {
   parse.mockReset();
   resolve.mockReset();
   account.mockReset().mockResolvedValue({ id: "account" });
+  plan.mockReset().mockResolvedValue({ role: "admin", activePlan: null });
   profileMatches.mockReset().mockResolvedValue(true);
   vi.stubEnv("OPENAI_API_KEY", "test-key");
   vi.stubEnv("OPENAI_MODEL", "");
@@ -47,9 +52,10 @@ beforeEach(() => {
 it("uses fixed synthetic context for an authenticated Expo beta request", async () => {
   vi.stubEnv("DISKARI_TRADING_PROFILE", "beta");
   const betaRequest = { authorization: "Bearer native-token", origin: "https://expo.test", "x-diskari-trading-profile": "beta" };
-  parse.mockResolvedValue({ output_parsed: { result: { type: "proposal", strategy: newStrategy, explanation: "Buy YES and hold." } } });
+  parse.mockResolvedValue({ output_parsed: { result: { type: "proposal", strategy: { ...newStrategy, agent: { brief: "Weigh the print.", minEdgeCents: 8 } }, explanation: "Buy YES and hold." } } });
   const response = await POST(request(undefined, betaRequest));
   expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ strategy: { agent: null } });
   expect(response.headers.get("access-control-allow-origin")).toBe("*");
   expect(account).toHaveBeenCalledWith("native-token");
   expect(parse).toHaveBeenCalledWith(expect.objectContaining({ instructions: expect.stringContaining("shared Synthetic event market") }), expect.anything());
@@ -97,7 +103,7 @@ describe("strategy proposal route", () => {
   });
 
   it("returns supported rules and passes the request signal to the SDK", async () => {
-    const result = { type: "proposal", strategy: { ...newStrategy, side: "no" }, explanation: "Changed the side." };
+    const result = { type: "proposal", strategy: { ...newStrategy, side: "no", agent: { brief: "Weigh the print.", minEdgeCents: 8 } }, explanation: "Changed the side." };
     parse.mockResolvedValue({ output_parsed: { result } });
     const input = request(undefined, { origin: "http://diskari.test" });
     const response = await POST(input);
@@ -184,14 +190,25 @@ describe("Kalshi proposal mode", () => {
     expect(resolve).toHaveBeenCalledWith(intent, undefined);
   });
 
-  it("returns ticker choices for an ambiguous market and asks for a ticker if nothing matches", async () => {
+  it("chooses the closest series and asks for a ticker only when nothing matches", async () => {
     resolve.mockResolvedValueOnce([target, { ...target, title: "Bitcoin hourly", ticker: "KXBTC" }]).mockResolvedValueOnce([]);
-    expect(await (await POST(request(kalshiInput))).json()).toMatchObject({
-      type: "clarification", options: ["Bitcoin 15-minute (KXBTC15M)", "Bitcoin hourly (KXBTC)"],
-    });
+    expect(await (await POST(request(kalshiInput))).json()).toMatchObject({ kalshiTarget: target });
     expect(await (await POST(request(kalshiInput))).json()).toMatchObject({
       type: "clarification", question: expect.stringMatching(/exact Kalshi market or series ticker/), options: [],
     });
+  });
+
+  it("keeps an agent proposal for an admin or the 10-bot plan and removes it otherwise", async () => {
+    const result = { type: "proposal", strategy: { ...newStrategy, agent: { brief: "Weigh the print.", minEdgeCents: 8 } }, explanation: "Judge the event." };
+    parse.mockResolvedValue({ output_parsed: { result } });
+    expect(await (await POST(request())).json()).toMatchObject({ strategy: { agent: result.strategy.agent } });
+    plan.mockResolvedValueOnce({ role: "member", activePlan: "ten_bots" });
+    expect(await (await POST(request())).json()).toMatchObject({ strategy: { agent: result.strategy.agent } });
+    plan.mockResolvedValue({ role: "member", activePlan: "five_bots" });
+    expect(await (await POST(request())).json()).toMatchObject({ strategy: { agent: null } });
+    expect(parse).toHaveBeenCalledWith(expect.objectContaining({
+      instructions: expect.stringContaining("This account does not include the agent"),
+    }), expect.anything());
   });
 
   it("returns editable rules when verifying the target fails", async () => {

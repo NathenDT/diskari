@@ -19,7 +19,7 @@ export default function PricingPage() {
     <div className={styles.planGrid}>{plans.map((plan) => <PlanCard key={plan.id} plan={plan} />)}</div>
     <div className={styles.planActions}>
       <Link className="primary-button" href="/sign-up">Create an account <ArrowRight size={16} aria-hidden="true" /></Link>
-      <p>Paid plans and the agent feature are planned.</p>
+      <p>The agent is included with the 10-bot plan. Billing for paid plans opens later.</p>
     </div>
   </>;
 }

@@ -26,9 +26,15 @@ const groupShape = z.strictObject({
   match: z.enum(["all", "any"]),
   conditions: z.array(conditionShape),
 });
+const agentShape = z.strictObject({
+  brief: z.string(),
+  minEdgeCents: z.number(),
+});
 
 // The outline is also the provider's structured output contract. Business validation
 // below is applied again at each boundary, including after an OpenAI response.
+// `agent` is null for a price-rule bot. When set, paper trading asks a model about
+// the event and the brief, then trades only if that estimate clears minEdgeCents.
 export const strategyShape = z.strictObject({
   schemaVersion: z.literal(1),
   name: z.string(),
@@ -39,9 +45,25 @@ export const strategyShape = z.strictObject({
   cooldownMinutes: z.number(),
   entry: groupShape,
   exit: groupShape.nullable(),
+  agent: agentShape.nullable(),
 });
 
-export const strategySpec = strategyShape.superRefine((strategy, context) => {
+function withAgent(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const record = value as Record<string, unknown>;
+  const hasAgent = Object.prototype.hasOwnProperty.call(record, "agent");
+  const current = record.agent;
+  let agent = current;
+  if (!hasAgent) agent = null;
+  else if (current && typeof current === "object" && !Array.isArray(current)) {
+    const brief = (current as { brief?: unknown }).brief;
+    if (typeof brief === "string" && brief !== brief.trim()) agent = { ...current, brief: brief.trim() };
+  }
+  if (agent === current && hasAgent) return value;
+  return { ...record, agent };
+}
+
+const strategyRules = strategyShape.superRefine((strategy, context) => {
   const issue = (path: (string | number)[], message: string) => context.addIssue({ code: "custom", path, message });
   if (!strategy.name.trim() || strategy.name.length > 60) issue(["name"], "Enter a name of 1 to 60 characters.");
   if (strategy.description.length > 280) issue(["description"], "Keep the description to 280 characters.");
@@ -69,18 +91,29 @@ export const strategySpec = strategyShape.superRefine((strategy, context) => {
       }
     });
   }
+  if (strategy.agent) {
+    const { brief, minEdgeCents } = strategy.agent;
+    if (!brief || brief.length > 400) issue(["agent", "brief"], "Tell the agent what to weigh in 1 to 400 characters.");
+    if (!Number.isInteger(minEdgeCents) || minEdgeCents < 1 || minEdgeCents > 40) {
+      issue(["agent", "minEdgeCents"], "Minimum edge must be a whole number of cents from 1 to 40.");
+    }
+  }
 });
 
-export type StrategySpec = z.infer<typeof strategySpec>;
+// Saved revisions written before agent support omit the field. Treat that as price rules.
+export const strategySpec = z.preprocess(withAgent, strategyRules);
+
+export type StrategySpec = z.infer<typeof strategyRules>;
 export type Condition = z.infer<typeof conditionShape>;
 export type RuleGroup = z.infer<typeof groupShape>;
 export type RuleField = "entry" | "exit";
-export type StrategyDraft = Omit<StrategySpec, "contracts" | "maxEntryCostCents" | "cooldownMinutes" | RuleField> & {
+export type StrategyDraft = Omit<StrategySpec, "contracts" | "maxEntryCostCents" | "cooldownMinutes" | "agent" | RuleField> & {
   contracts: string;
   maxEntryCostCents: string;
   cooldownMinutes: string;
   entry: DraftGroup;
   exit: DraftGroup | null;
+  agent: { brief: string; minEdgeCents: string } | null;
 };
 export type DraftGroup = Omit<RuleGroup, "conditions"> & { conditions: (Omit<Condition, "value"> & { value: string })[] };
 
@@ -96,6 +129,9 @@ export function toDraft(strategy: StrategySpec): StrategyDraft {
     cooldownMinutes: String(strategy.cooldownMinutes),
     entry: draftGroup(strategy.entry),
     exit: strategy.exit ? draftGroup(strategy.exit) : null,
+    agent: strategy.agent
+      ? { brief: strategy.agent.brief, minEdgeCents: String(strategy.agent.minEdgeCents) }
+      : null,
   };
 }
 
@@ -105,6 +141,10 @@ export function parseDraft(draft: StrategyDraft) {
     match: rules.match,
     conditions: rules.conditions.map((condition) => ({ ...condition, value: number(condition.value) })),
   });
+  const agentDraft = draft.agent;
+  const agent = agentDraft && typeof agentDraft.brief === "string"
+    ? { brief: agentDraft.brief.trim(), minEdgeCents: number(String(agentDraft.minEdgeCents ?? "")) }
+    : null;
   return strategySpec.safeParse({
     ...draft,
     name: draft.name.trim(),
@@ -114,6 +154,7 @@ export function parseDraft(draft: StrategyDraft) {
     cooldownMinutes: number(draft.cooldownMinutes),
     entry: group(draft.entry),
     exit: draft.exit ? group(draft.exit) : null,
+    agent,
   });
 }
 
@@ -167,6 +208,7 @@ function describeDraft(draft: StrategyDraft) {
     { label: "Re-entry cooldown (min)", value: draft.cooldownMinutes },
     { label: "Entry rules", value: describe(draft.entry, "") },
     { label: "Exit rules", value: describe(draft.exit, "Hold to settlement") },
+    { label: "Agent", value: draft.agent ? `On · ${draft.agent.minEdgeCents}¢ edge · ${draft.agent.brief || "—"}` : "Price rules" },
   ];
 }
 

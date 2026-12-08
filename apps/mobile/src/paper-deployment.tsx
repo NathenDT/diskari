@@ -95,6 +95,7 @@ export function PaperDeployment({ model, onDeploymentChange }: { model: Workspac
           {logOpen && paper.activity.map((entry) => <View style={styles.entry} key={entry.sequence}>
             <Label muted>{new Date(entry.observed_at).toLocaleString()}</Label>
             <Label>{entry.market_ticker} · {paperActivityLabel(entry)}</Label>
+            {entry.trade?.trigger?.rationale ? <Label muted>{entry.trade.trigger.rationale}</Label> : null}
             <Label>{entry.market_side.toUpperCase()} {paperPercent(entry.market_percent)}
               {entry.move_points !== null && ` (${paperSignedPercent(entry.move_points, " pp")})`} · Return {paperReturnPercent(entry.return_percent)}</Label>
           </View>)}

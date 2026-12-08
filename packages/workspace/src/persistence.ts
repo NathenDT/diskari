@@ -182,6 +182,7 @@ export function readBots(value: unknown): BotWorkspace | null {
     const messages = readMessages(rawMessages);
     return {
       ...rest,
+      draft: { ...bot.draft, agent: bot.draft.agent ?? null },
       revisions: bot.revisions.map(({ kalshiTarget: rawRevisionTarget, ...revision }) => {
         const revisionTarget = kalshiTarget.safeParse(rawRevisionTarget);
         return revisionTarget.success ? { ...revision, kalshiTarget: revisionTarget.data } : revision;

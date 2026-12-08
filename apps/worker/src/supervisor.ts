@@ -1,7 +1,7 @@
 import {
-  advancePaperTrading, centUnits, defaultReplay, dollarUnits, KalshiHttpError, kalshiTarget, minuteMs,
-  paperEquity, priceUnits, settlePaperTrading, sideQuote, startPaperTrading, strategySpec,
-  type ContractSide, type PaperTradeState, type Quote, type StrategySpec, type Trade,
+  advancePaperTrading, agentForecast, agentIntervalMs, centUnits, defaultReplay, dollarUnits, KalshiHttpError,
+  kalshiTarget, minuteMs, paperEquity, priceUnits, settlePaperTrading, sideQuote, startPaperTrading, strategySpec,
+  type AgentAsker, type AgentForecast, type ContractSide, type PaperTradeState, type Quote, type StrategySpec, type Trade,
 } from "@diskari/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { LiveMarket, QuoteSource } from "./quotes";
@@ -11,11 +11,14 @@ const fee = priceUnits(defaultReplay.fee);
 
 type PriceSample = Quote & { totalVolume: number | null };
 
+type AgentCheck = { at: number; forecast: AgentForecast | null };
+
 type RunState = {
   trade: PaperTradeState;
   quotes: PriceSample[];
   marketPercent: number | null;
   settledClose: number | null;
+  agentCheck: AgentCheck | null;
 };
 
 export type PaperRunClaim = {
@@ -25,6 +28,7 @@ export type PaperRunClaim = {
   sequence: number;
   market_ticker: string | null;
   state: RunState | null;
+  agent_allowed?: boolean;
 };
 
 type PaperActivity = {
@@ -57,7 +61,14 @@ function record(state: RunState, time: number, marketSide: ContractSide, marketP
   };
 }
 
-function addQuote(state: RunState, market: LiveMarket, quote: NonNullable<LiveMarket["quote"]>, time: number, strategy: StrategySpec) {
+function addQuote(
+  state: RunState,
+  market: LiveMarket,
+  quote: NonNullable<LiveMarket["quote"]>,
+  time: number,
+  strategy: StrategySpec,
+  forecast: AgentForecast | null | undefined,
+) {
   const sample = { ...quote, time, volume: 0, totalVolume: market.volume };
   state.quotes.push(sample);
   const oldest = time - 5 * minuteMs;
@@ -66,13 +77,76 @@ function addQuote(state: RunState, market: LiveMarket, quote: NonNullable<LiveMa
   const baseVolume = baseline?.totalVolume;
   const trailingVolume = baseVolume != null && market.volume != null && market.volume >= baseVolume
     ? market.volume - baseVolume : undefined;
-  return advancePaperTrading(state.trade, strategy, sample, market.closeTime, fee, baseline, trailingVolume);
+  return advancePaperTrading(
+    state.trade, strategy, sample, market.closeTime, fee, baseline, trailingVolume, false,
+    strategy.agent ? forecast : undefined,
+  );
 }
 
-export async function stepRun(claim: PaperRunClaim, source: QuoteSource, clock: () => number = Date.now): Promise<Step> {
+const missingAgentKey = new Set<string>();
+const blockedAgent = new Set<string>();
+
+function readAgentCheck(value: RunState["agentCheck"] | undefined): AgentCheck | null {
+  if (!value || typeof value.at !== "number" || !Number.isFinite(value.at)) return null;
+  if (value.forecast === null) return { at: value.at, forecast: null };
+  const parsed = agentForecast.safeParse(value.forecast);
+  return parsed.success ? { at: value.at, forecast: parsed.data } : null;
+}
+
+function cents(units: number) {
+  return Math.round(units / centUnits * 10) / 10;
+}
+
+async function agentRead(
+  state: RunState,
+  strategy: StrategySpec,
+  market: LiveMarket,
+  targetTitle: string,
+  now: number,
+  askAgent: AgentAsker | null,
+  runId: string,
+  forecastForQuote: NonNullable<LiveMarket["quote"]>,
+): Promise<AgentForecast | null> {
+  const cached = readAgentCheck(state.agentCheck);
+  if (cached && now - cached.at < agentIntervalMs) return cached.forecast;
+  let forecast = cached?.forecast ?? null;
+  if (!askAgent) {
+    if (!missingAgentKey.has(runId)) {
+      missingAgentKey.add(runId);
+      console.error(`Paper run ${runId} has an agent, but OPENAI_API_KEY is not set on the worker. The bot will hold.`);
+    }
+  } else if (strategy.agent) {
+    try {
+      forecast = await askAgent({
+        ticker: market.ticker,
+        title: market.title || targetTitle,
+        rules: market.rules,
+        brief: strategy.agent.brief,
+        side: strategy.side,
+        yesBidCents: cents(forecastForQuote.yesBid),
+        yesAskCents: cents(forecastForQuote.yesAsk),
+        minutesToClose: Math.max(0, Math.round((market.closeTime - now) / minuteMs * 10) / 10),
+        position: state.trade.position?.side ?? "flat",
+      }) ?? forecast;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "unknown error";
+      console.error(`Paper run ${runId} agent read failed: ${message}`);
+    }
+  }
+  state.agentCheck = { at: now, forecast };
+  return forecast;
+}
+
+export async function stepRun(
+  claim: PaperRunClaim,
+  source: QuoteSource,
+  clock: () => number = Date.now,
+  askAgent: AgentAsker | null = null,
+): Promise<Step> {
   const strategy = strategySpec.parse(claim.strategy);
   const target = kalshiTarget.parse(claim.target);
-  const state = claim.state ?? { trade: startPaperTrading(startingCash), quotes: [], marketPercent: null, settledClose: null };
+  const state = claim.state ?? { trade: startPaperTrading(startingCash), quotes: [], marketPercent: null, settledClose: null, agentCheck: null };
+  state.agentCheck = readAgentCheck(state.agentCheck);
   const marketSide = strategy.side === "higher" ? "yes" : strategy.side;
   const ticker = claim.market_ticker;
   const nextContract = target.kind === "series" && (!ticker || state.settledClose !== null);
@@ -98,6 +172,7 @@ export async function stepRun(claim: PaperRunClaim, source: QuoteSource, clock: 
     state.quotes = [];
     state.marketPercent = null;
     state.settledClose = null;
+    state.agentCheck = null;
   }
   if (market.settlement) {
     const trade = settlePaperTrading(state.trade, market.settlement.outcome, market.settlement.time);
@@ -111,7 +186,14 @@ export async function stepRun(claim: PaperRunClaim, source: QuoteSource, clock: 
   if (now >= market.closeTime) return { ...unavailable("settling"), ticker: market.ticker };
   if (now < market.openTime) return { ...unavailable("waiting"), ticker: market.ticker };
   if (!market.active || !market.quote) return { ...unavailable("paused"), ticker: market.ticker };
-  const trade = addQuote(state, market, market.quote, now, strategy);
+  if (strategy.agent && claim.agent_allowed !== true && !blockedAgent.has(claim.run_id)) {
+    blockedAgent.add(claim.run_id);
+    console.error(`Paper run ${claim.run_id} has an agent, but this account does not include it. Price rules will run.`);
+  }
+  const forecast = strategy.agent && claim.agent_allowed === true
+    ? await agentRead(state, strategy, market, target.title, now, askAgent, claim.run_id, market.quote)
+    : undefined;
+  const trade = addQuote(state, market, market.quote, now, strategy, forecast);
   const { bid, ask } = sideQuote({ ...market.quote, time: now, volume: 0 }, marketSide);
   return {
     status: "running", ticker: market.ticker, state,
@@ -138,7 +220,7 @@ export async function runPaperBatch(supabase: SupabaseClient, source: QuoteSourc
   workerId: string;
   leaseSeconds: number;
   paperTickMs: number;
-}) {
+}, askAgent: AgentAsker | null = null) {
   const { data, error } = await supabase.rpc("claim_paper_runs", {
     p_worker_id: config.workerId, p_lease_seconds: config.leaseSeconds, p_limit: 12,
   });
@@ -148,7 +230,7 @@ export async function runPaperBatch(supabase: SupabaseClient, source: QuoteSourc
   for (let offset = 0; offset < runs.length; offset += 4) {
     await Promise.all(runs.slice(offset, offset + 4).map(async (claim) => {
       try {
-        const step = await stepRun(claim, quotes);
+        const step = await stepRun(claim, quotes, Date.now, askAgent);
         const { error: commitError } = await supabase.rpc("record_paper_step", {
           p_worker_id: config.workerId, p_run_id: claim.run_id, p_sequence: claim.sequence,
           p_delay_ms: Math.max(config.paperTickMs, step.retryAfter ?? 0), p_status: step.status,

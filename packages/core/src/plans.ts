@@ -21,11 +21,13 @@ export function planFeatures(plan: (typeof plans)[number]) {
 }
 
 const timestamp = z.iso.datetime({ offset: true });
+const paidPlan = z.enum(["five_bots", "ten_bots"]);
 export const accountPlanSchema = z.object({
   role: z.enum(["admin", "member"]),
   trialStartedAt: timestamp.nullable(),
   trialEndsAt: timestamp.nullable(),
-  requestedPlan: z.enum(["five_bots", "ten_bots"]).nullable(),
+  requestedPlan: paidPlan.nullable(),
+  activePlan: paidPlan.nullable(),
   checkedAt: timestamp,
 });
 export type AccountPlan = z.infer<typeof accountPlanSchema>;
@@ -35,11 +37,19 @@ export function trialTimeRemaining(plan: AccountPlan) {
 }
 
 export function workspaceAccess(plan: AccountPlan) {
-  return plan.role === "admin" || trialTimeRemaining(plan) > 0;
+  return plan.role === "admin" || plan.activePlan !== null || trialTimeRemaining(plan) > 0;
+}
+
+export function agentAccess(plan: Pick<AccountPlan, "role" | "activePlan"> | null) {
+  if (!plan) return false;
+  if (plan.role === "admin") return true;
+  return plans.some((item) => item.id === plan.activePlan && item.agent);
 }
 
 export function trialStatus(plan: AccountPlan) {
   if (plan.role === "admin") return "Admin";
+  const active = plans.find((item) => item.id === plan.activePlan);
+  if (active) return active.name;
   const days = Math.ceil(trialTimeRemaining(plan) / dayMs);
   return days > 0 ? `Free trial · ${days} ${days === 1 ? "day" : "days"} left` : "Free trial ended";
 }

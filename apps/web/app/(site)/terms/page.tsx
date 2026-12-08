@@ -25,7 +25,7 @@ export default function TermsPage() {
       </section>
       <section>
         <h2>Free trial and plan requests</h2>
-        <p>Your free trial starts when you select it and lasts seven days. Saved bots and revisions remain associated with your account when trial access ends. A request for a paid plan records your interest without charging you.</p>
+        <p>Your free trial starts when you select it and lasts seven days. Saved bots and revisions remain associated with your account when trial access ends. A request for a paid plan records your interest without charging you. The agent is available to admin accounts and to accounts on an active 10-bot plan.</p>
       </section>
       <section>
         <h2>Your strategies and posts</h2>

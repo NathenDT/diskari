@@ -1,4 +1,5 @@
 export * from "./strategy";
+export * from "./agent";
 export * from "./market";
 export * from "./replay";
 export * from "./replay-chart";
