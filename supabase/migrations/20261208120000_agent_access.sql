@@ -1,3 +1,7 @@
+-- Runs after bots and revisions are their own tables. An agent strategy is a
+-- bot_revisions row. Deploy copies that strategy onto the paper run, and the
+-- worker reads agent_allowed from the account that owns the run.
+
 alter table diskari_private.account_plans
   add column active_plan text check (active_plan in ('five_bots', 'ten_bots'));
 
@@ -149,13 +153,10 @@ begin
   end if;
 
   if not public.has_agent_access() then
-    select revision.value -> 'strategy' -> 'agent' into saved_agent
-    from public.bot_workspaces as workspace
-    cross join lateral jsonb_array_elements(workspace.workspace -> 'bots') as bot
-    cross join lateral jsonb_array_elements(bot.value -> 'revisions') as revision
-    where workspace.user_id = account_id and bot.value ->> 'id' = p_bot_id
-      and revision.value ->> 'number' = p_revision_number::text
-    limit 1;
+    select revision.strategy -> 'agent' into saved_agent
+    from public.bot_revisions as revision
+    where revision.user_id = account_id and revision.bot_id = p_bot_id
+      and revision.number = p_revision_number;
     if jsonb_typeof(saved_agent) = 'object' then
       raise exception 'The agent is included with the 10-bot plan.' using errcode = '42501';
     end if;

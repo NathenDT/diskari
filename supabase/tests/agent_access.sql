@@ -16,12 +16,15 @@ create temporary table test_strategy as select '{
   "agent":{"brief":"Weigh the print.","minEdgeCents":8}
 }'::jsonb as spec;
 
-insert into public.bot_workspaces (user_id, workspace)
-select user_id, jsonb_build_object('version', 1, 'activeId', 'agent-bot', 'bots', jsonb_build_array(jsonb_build_object(
-  'id', 'agent-bot', 'kalshiSeries', 'KXBTC15M', 'revisions', jsonb_build_array(jsonb_build_object(
-    'number', 1, 'strategy', spec
-  ))
-))) from test_strategy
+insert into public.bots (user_id, id, position, draft, suggested_market_id, kalshi_kind, kalshi_ticker, kalshi_title)
+select accounts.user_id, 'agent-bot', 1, '{}'::jsonb, 'kxbtc15m', 'series', 'KXBTC15M', 'Bitcoin'
+from (values
+  ('a7000000-0000-4000-8000-000000000001'::uuid),
+  ('a7000000-0000-4000-8000-000000000002'::uuid)
+) as accounts(user_id);
+insert into public.bot_revisions (user_id, bot_id, number, strategy, saved_at)
+select accounts.user_id, 'agent-bot', 1, spec, 0
+from test_strategy
 cross join (values
   ('a7000000-0000-4000-8000-000000000001'::uuid),
   ('a7000000-0000-4000-8000-000000000002'::uuid)
