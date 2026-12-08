@@ -1,4 +1,4 @@
-import { betaRoundMs, betaStartingCash, starterStrategy, toDraft, type PaperReturnSnapshot } from "../../packages/core/src";
+import { betaRoundMs, betaStartingCash, starterStrategy, toDraft, trialDays, type AccountPlan, type PaperReturnSnapshot } from "../../packages/core/src";
 import type { BetaFill, BetaRun } from "../../packages/workspace/src/beta-paper";
 import { btc15mBot, type BotWorkspace } from "../../packages/workspace/src/persistence";
 
@@ -8,6 +8,7 @@ const marketId = "rate-decision";
 const otherUser = "10000000-0000-4000-8000-000000000001";
 const otherPost = "20000000-0000-4000-8000-000000000001";
 const createdAt = "2025-03-19T19:00:00Z";
+export const adminPlan: AccountPlan = { role: "admin", trialStartedAt: null, trialEndsAt: null, requestedPlan: null, checkedAt: createdAt };
 
 export function savedWorkspace(compare = false): BotWorkspace {
   const revisions = [{ number: 1, savedAt: 0, strategy: starterStrategy }];
@@ -19,6 +20,7 @@ export function savedWorkspace(compare = false): BotWorkspace {
 
 export function workspaceServer(workspace: BotWorkspace = savedWorkspace(), paperActivityCount = 1, beta = false) {
   workspace = JSON.parse(JSON.stringify(workspace)) as BotWorkspace;
+  const accountPlan = { ...adminPlan };
   const writes: BotWorkspace[] = [];
   const botRevisions = new Map(workspace.bots.map((bot) => [bot.id, 1]));
   const paperActions: { action: string; botId: string }[] = [];
@@ -63,6 +65,14 @@ export function workspaceServer(workspace: BotWorkspace = savedWorkspace(), pape
     const body = init?.body ? JSON.parse(String(init.body)) : {};
     const deletedId = url.searchParams.get("id")?.slice(3);
     if (path.endsWith("/rpc/trading_profile")) return Response.json(beta ? "beta" : "public");
+    if (path.endsWith("/rpc/account_plan")) return Response.json(accountPlan);
+    if (path.endsWith("/rpc/select_account_plan")) {
+      if (body.p_choice === "trial") {
+        accountPlan.trialStartedAt ??= accountPlan.checkedAt;
+        accountPlan.trialEndsAt ??= new Date(Date.parse(accountPlan.trialStartedAt) + trialDays * 86_400_000).toISOString();
+      } else accountPlan.requestedPlan = body.p_choice;
+      return Response.json(accountPlan);
+    }
     if (beta && path.endsWith("/rpc/beta_paper_clock")) return Response.json(betaPaper.time);
     if (beta && path.endsWith("/beta_paper_runs")) {
       const before = Number(url.searchParams.get("round")?.slice(3) ?? Infinity);
@@ -169,6 +179,67 @@ export function workspaceServer(workspace: BotWorkspace = savedWorkspace(), pape
       if (run && paperRuns.find((item) => item.bot_id === run.bot_id)?.id === run.id) run.status = "stopped";
       return new Response(null, { status: 204 });
     }
+    function sourceId(post: (typeof posts)[number]) {
+      return post.repost_of ?? post.id;
+    }
+    function hydrate(post: (typeof posts)[number]) {
+      const source = sourceId(post);
+      return {
+        ...post,
+        like_count: likes.filter((like) => like.post_id === source).length,
+        liked: likes.some((like) => like.post_id === source && like.user_id === accountId),
+        repost_count: posts.filter((item) => item.repost_of === source).length,
+        reply_count: comments.filter((comment) => comment.post_id === source).length,
+        viewer_repost_id: posts.find((item) => item.repost_of === source && item.user_id === accountId)?.id ?? null,
+      };
+    }
+    if (path.endsWith("/rpc/feed_recommendations") || path.endsWith("/rpc/feed_latest_page")
+      || path.endsWith("/rpc/feed_posts_by_ids") || path.endsWith("/rpc/feed_reply_page")) {
+      if (fail.feed) return Response.json({ message: "Feed unavailable" }, { status: 500 });
+    }
+    if (path.endsWith("/rpc/feed_recommendations")) {
+      const originals = posts.filter((post) => post.repost_of === null);
+      return Response.json({
+        posts: originals.slice(0, 20).map(hydrate),
+        ids: originals.slice(20).map((post) => post.id),
+      });
+    }
+    if (path.endsWith("/rpc/feed_latest_page")) {
+      const beforeTime = typeof body.p_before_created_at === "string" ? body.p_before_created_at : null;
+      const beforeId = typeof body.p_before_id === "string" ? body.p_before_id : null;
+      const ordered = [...posts].sort((left, right) => right.created_at.localeCompare(left.created_at) || right.id.localeCompare(left.id));
+      const filtered = beforeTime && beforeId
+        ? ordered.filter((post) => post.created_at < beforeTime || (post.created_at === beforeTime && post.id < beforeId))
+        : ordered;
+      const page = filtered.slice(0, 20);
+      const last = page.at(-1);
+      return Response.json({
+        posts: page.map(hydrate),
+        has_more: filtered.length > 20,
+        cursor: last ? { created_at: last.created_at, id: last.id } : null,
+      });
+    }
+    if (path.endsWith("/rpc/feed_posts_by_ids")) {
+      const rawIds = (Array.isArray(body.p_ids) ? body.p_ids : []) as unknown[];
+      const ids = rawIds.filter((id): id is string => typeof id === "string").slice(0, 20);
+      return Response.json({
+        posts: ids.flatMap((id) => {
+          const post = posts.find((item) => item.id === id);
+          return post ? [hydrate(post)] : [];
+        }),
+      });
+    }
+    if (path.endsWith("/rpc/feed_reply_page")) {
+      const beforeTime = typeof body.p_before_created_at === "string" ? body.p_before_created_at : null;
+      const beforeId = typeof body.p_before_id === "string" ? body.p_before_id : null;
+      const matched = comments.filter((comment) => comment.post_id === body.p_post_id)
+        .filter((comment) => !beforeTime || !beforeId || comment.created_at < beforeTime || (comment.created_at === beforeTime && comment.id < beforeId))
+        .sort((left, right) => right.created_at.localeCompare(left.created_at) || right.id.localeCompare(left.id));
+      return Response.json({
+        replies: matched.slice(0, 20).sort((left, right) => left.created_at.localeCompare(right.created_at) || left.id.localeCompare(right.id)),
+        has_more: matched.length > 20,
+      });
+    }
     if (path.endsWith("/feed_posts")) {
       if (method === "GET") {
         if (fail.feed) return Response.json({ message: "Feed unavailable" }, { status: 500 });
@@ -206,5 +277,5 @@ export function workspaceServer(workspace: BotWorkspace = savedWorkspace(), pape
     throw new Error("Unexpected Supabase request: " + method + " " + path);
   };
 
-  return { fetch, writes, fail, paperActions, paperRuns, betaPaper };
+  return { fetch, writes, fail, paperActions, paperRuns, betaPaper, accountPlan };
 }

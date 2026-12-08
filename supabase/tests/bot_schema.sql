@@ -12,6 +12,7 @@ select hasnt_column('public', 'bot_deployments', 'market_id', 'Synthetic market 
 select has_column('public', 'paper_runs', 'strategy', 'Each paper run keeps its strategy snapshot');
 
 insert into auth.users (id) values ('e2000000-0000-4000-8000-000000000001');
+insert into diskari_private.account_plans (user_id, role) values ('e2000000-0000-4000-8000-000000000001', 'admin');
 update diskari_private.trading_config set profile = 'public' where singleton;
 
 set local role authenticated;

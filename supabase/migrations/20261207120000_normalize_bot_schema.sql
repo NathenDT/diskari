@@ -372,7 +372,7 @@ $$;
 create trigger stop_removed_paper_bots after delete on public.bots
   for each row execute function public.stop_removed_paper_bots();
 
-create or replace function public.start_beta_paper_run(p_round bigint, p_bot_id text, p_revision_number integer)
+create or replace function diskari_private.start_beta_paper_run(p_round bigint, p_bot_id text, p_revision_number integer)
 returns uuid
 language plpgsql
 security definer
@@ -427,6 +427,21 @@ begin
     first_tick, to_timestamp((p_round * 900000 + first_tick * 10000) / 1000.0))
   returning id into run_id;
   return run_id;
+end;
+$$;
+
+create or replace function public.start_beta_paper_run(p_round bigint, p_bot_id text, p_revision_number integer)
+returns uuid
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform diskari_private.require_trading_profile('beta');
+  if not public.has_workspace_access() then
+    raise exception 'An active plan is required to start a run.' using errcode = '42501';
+  end if;
+  return diskari_private.start_beta_paper_run(p_round, p_bot_id, p_revision_number);
 end;
 $$;
 
@@ -590,8 +605,26 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  account_id uuid := (select auth.uid());
+  plan diskari_private.account_plans%rowtype;
 begin
   perform diskari_private.require_trading_profile('public');
+  if account_id is null then
+    raise exception 'Sign in to deploy a bot.' using errcode = '42501';
+  end if;
+
+  -- Serialize the limit check and deployment for concurrent requests from the same account.
+  select * into plan from diskari_private.account_plans where user_id = account_id for update;
+  if plan.role is distinct from 'admin' then
+    if plan.trial_ends_at is null or plan.trial_ends_at <= clock_timestamp() then
+      raise exception 'An active plan is required to deploy a bot.' using errcode = '42501';
+    end if;
+    if exists (select from public.bot_deployments where user_id = account_id and status = 'live'
+      and bot_id is distinct from p_bot_id) then
+      raise exception 'The free trial allows one deployed bot. Stop the active bot before deploying another.' using errcode = '42501';
+    end if;
+  end if;
   return diskari_private.deploy_paper_bot(p_bot_id, p_revision_number);
 end;
 $$;
@@ -629,6 +662,16 @@ set search_path = ''
 as $$
 begin
   perform diskari_private.require_trading_profile('public');
+  with stopped as (
+    update public.bot_deployments as deployment
+    set status = 'stopped', lease_owner = null, lease_until = null, updated_at = now()
+    from diskari_private.account_plans as plan
+    where deployment.user_id = plan.user_id and deployment.status = 'live'
+      and plan.role = 'member' and plan.trial_ends_at <= statement_timestamp()
+    returning deployment.run_id
+  )
+  update public.paper_runs as run set status = 'stopped', updated_at = now()
+  from stopped where run.id = stopped.run_id and run.status not in ('complete', 'stopped');
   return query select * from diskari_private.claim_paper_runs(p_worker_id, p_lease_seconds, p_limit);
 end;
 $$;
@@ -683,6 +726,11 @@ set search_path = ''
 as $$
 begin
   perform diskari_private.require_trading_profile('public');
+  if not exists (
+    select from public.bot_deployments as deployment
+    join diskari_private.account_plans as plan on plan.user_id = deployment.user_id
+    where deployment.run_id = p_run_id and (plan.role = 'admin' or plan.trial_ends_at > clock_timestamp())
+  ) then return false; end if;
   return diskari_private.record_paper_step(
     p_worker_id, p_run_id, p_sequence, p_delay_ms, p_status, p_market_ticker, p_state, p_activity
   );

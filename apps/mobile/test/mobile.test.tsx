@@ -95,6 +95,23 @@ vi.mock("../src/context", async (importOriginal) => ({
 beforeEach(resetNative);
 afterEach(cleanup);
 
+it("records a paid preference, starts a trial, and reloads the account deadline", async () => {
+  const server = workspaceServer();
+  server.accountPlan.role = "member";
+  connect(session, server);
+  await workspace(<Settings />, "/settings");
+  await screen.findByRole("heading", { name: "Choose a plan" });
+  await click("Request 10-bot plan");
+  expect(await screen.findByText(/Interest saved for the 10-bot plan/)).toBeTruthy();
+  expect(server.accountPlan.trialStartedAt).toBeNull();
+  await click("Start free trial");
+  expect(await screen.findByText(/Free trial · 7 days left/)).toBeTruthy();
+  expect(server.accountPlan.trialEndsAt).toBe("2025-03-26T19:00:00.000Z");
+  cleanup();
+  await workspace(<Settings />, "/settings");
+  expect(await screen.findByText(/Trial ends Mar 26, 2025/)).toBeTruthy();
+});
+
 it("confirms a beta paper round and reopens the shared account result", async () => {
   vi.stubEnv("EXPO_PUBLIC_DISKARI_TRADING_PROFILE", "beta");
   const server = workspaceServer(savedWorkspace(), 1, true);
@@ -592,7 +609,7 @@ it("shows the iOS workspace tabs and signs out from Settings", async () => {
   expect(signOut).toHaveBeenLastCalledWith({ scope: "local" });
 });
 
-it("publishes, replies, and opens a private fork from the mobile feed", async () => {
+it("replies and opens a private fork from the mobile feed", async () => {
   const { server } = connect(session);
   server.fail.feed = true;
   await workspace(<Feed />);
@@ -603,6 +620,8 @@ it("publishes, replies, and opens a private fork from the mobile feed", async ()
   await click(screen.getByText("Like", { exact: true }));
   expect(await screen.findByText("1 like")).toBeTruthy();
   await click("Repost");
+  expect(await screen.findByText("1 repost")).toBeTruthy();
+  await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "Latest" })); });
   expect(await screen.findByText("tester reposted")).toBeTruthy();
   await click(screen.getAllByRole("button", { name: "Reply" }).at(-1)!);
   change("Write a reply", "I used this on the demo quotes.");
@@ -611,16 +630,27 @@ it("publishes, replies, and opens a private fork from the mobile feed", async ()
   await click("Delete reply");
   await waitFor(() => expect(screen.queryByText("I used this on the demo quotes.")).toBeNull());
   await click("Back to discussions");
-
-  await choose("Bot to show", "Closing Bell");
-  change("Post text", "My saved strategy.");
-  await click("Post");
-  expect(await screen.findByText("My saved strategy.", { selector: "div" })).toBeTruthy();
-  await click("Delete");
-  await waitFor(() => expect(screen.queryByText("My saved strategy.")).toBeNull());
   await click(screen.getAllByRole("button", { name: "Use this bot" }).at(-1)!);
   await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.source?.creator).toBe("fellow.reader"));
   expect(native.push).toHaveBeenCalledWith({ pathname: "/bots/[id]", params: { id: server.writes.at(-1)!.bots.at(-1)!.id } });
+});
+
+it("keeps a mobile post draft on cancel and returns to the feed after posting", async () => {
+  connect(session);
+  await workspace(<Feed />);
+  expect(screen.queryByRole("textbox", { name: "Post text" })).toBeNull();
+  await click("Share a bot");
+  await choose("Bot to show", "Closing Bell");
+  change("Post text", "My saved strategy.");
+  await click("Cancel");
+  expect(screen.queryByRole("textbox", { name: "Post text" })).toBeNull();
+  await click("Share a bot");
+  expect(screen.getByRole("textbox", { name: "Post text" })).toHaveProperty("value", "My saved strategy.");
+  await click("Post");
+  expect(await screen.findByText("My saved strategy.", { selector: "div" })).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await click("Delete");
+  await waitFor(() => expect(screen.queryByText("My saved strategy.")).toBeNull());
 });
 
 it("requires the mobile workspace provider", () => {

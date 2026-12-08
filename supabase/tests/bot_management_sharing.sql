@@ -4,6 +4,8 @@ set local search_path = public, extensions;
 select plan(13);
 
 insert into auth.users (id) values ('e1000000-0000-4000-8000-000000000001'), ('e1000000-0000-4000-8000-000000000002');
+insert into diskari_private.account_plans (user_id, role) values
+  ('e1000000-0000-4000-8000-000000000001', 'admin'), ('e1000000-0000-4000-8000-000000000002', 'admin');
 update diskari_private.trading_config set profile = 'public' where singleton;
 
 insert into public.bots (user_id, id, position, draft, suggested_market_id)

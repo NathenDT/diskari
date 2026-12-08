@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { StrictMode, type ComponentProps, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { accountId, savedWorkspace, starterId, workspaceServer } from "../../../test/support/workspace-server";
+import { accountId, adminPlan, savedWorkspace, starterId, workspaceServer } from "../../../test/support/workspace-server";
 import BotDetailPage, { metadata as botMetadata } from "../app/(workspace)/bots/[id]/page";
 import NewBotPage, { metadata as newBotMetadata } from "../app/(workspace)/bots/new/page";
 import BotsPage, { metadata as botsMetadata } from "../app/(workspace)/bots/page";
@@ -17,7 +17,8 @@ import SettingsPage, { metadata as settingsMetadata } from "../app/(workspace)/s
 import { useDiskariWorkspace } from "../app/diskari";
 
 const router = vi.hoisted(() => ({
-  pathname: "/feed", push: vi.fn(), replace: vi.fn(), requireWorkspaceSession: vi.fn(), requireWorkspaceAccount: vi.fn(), client: vi.fn(),
+  pathname: "/feed", push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), requireWorkspaceSession: vi.fn(), requireWorkspaceAccount: vi.fn(),
+  client: vi.fn(), readWebPlan: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -33,6 +34,7 @@ vi.mock("../utils/supabase/session", () => ({
   requireWorkspaceSession: router.requireWorkspaceSession, requireWorkspaceAccount: router.requireWorkspaceAccount,
 }));
 vi.mock("../utils/supabase/client", () => ({ createClient: router.client }));
+vi.mock("../utils/supabase/account-plan", () => ({ readWebPlan: router.readWebPlan }));
 vi.mock("../utils/trading-profile", async (importOriginal) => ({
   ...await importOriginal<typeof import("../utils/trading-profile")>(), tradingProfileMatchesDatabase: async () => true,
 }));
@@ -71,10 +73,25 @@ beforeEach(() => {
   window.localStorage.clear();
   router.requireWorkspaceSession.mockResolvedValue(accountId);
   router.requireWorkspaceAccount.mockResolvedValue({ id: accountId, email: "tester@example.test" });
+  router.readWebPlan.mockResolvedValue(adminPlan);
   connect(workspaceServer());
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
 });
 afterEach(cleanup);
+
+it("requires a plan for new accounts and keeps an expired account from restarting its trial", async () => {
+  router.readWebPlan.mockResolvedValue({ ...adminPlan, role: "member" });
+  const view = await openPage("/settings", await SettingsPage());
+  expect(screen.getByRole("heading", { name: "Choose a plan" })).toBeTruthy();
+  expect(button("Start free trial")).toHaveProperty("disabled", false);
+  expect(screen.queryByRole("heading", { name: "Settings" })).toBeNull();
+  router.readWebPlan.mockResolvedValue({ ...adminPlan, role: "member", trialStartedAt: "2025-03-01T00:00:00Z",
+    trialEndsAt: "2025-03-08T00:00:00Z", requestedPlan: "ten_bots" });
+  view.rerender(await WorkspaceLayout({ children: await SettingsPage() }));
+  expect(screen.getByRole("heading", { name: "Your free trial ended" })).toBeTruthy();
+  expect(button("Trial ended")).toHaveProperty("disabled", true);
+  expect(screen.getByRole("status").textContent).toContain("10-bot plan");
+});
 
 it("uses a short document title on each workspace page", () => {
   expect(feedMetadata.title).toBe("feed");
@@ -387,8 +404,12 @@ it("publishes a saved bot and uses discussion, like, repost, and fork actions", 
   fireEvent.click(post.getByRole("button", { name: "Like" }));
   await post.findByRole("button", { name: "1 like", pressed: true });
   fireEvent.click(post.getByRole("button", { name: "Repost" }));
+  await post.findByRole("button", { name: "1 repost", pressed: true });
+  fireEvent.click(screen.getByRole("tab", { name: "Latest" }));
   expect(await screen.findByText("tester reposted")).toBeTruthy();
-  fireEvent.click(post.getByRole("button", { name: "Reply" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Recommended" }));
+  const recommendedOriginal = (await screen.findByText("Try a smaller position in the final hour.")).closest("article")!;
+  fireEvent.click(within(recommendedOriginal).getByRole("button", { name: "Reply" }));
   expect(await screen.findByRole("heading", { name: "Replies" })).toBeTruthy();
   change("Write a reply", "I tried a spread limit.");
   const replyForm = screen.getByLabelText("Write a reply").closest("form")!;
@@ -398,11 +419,16 @@ it("publishes a saved bot and uses discussion, like, repost, and fork actions", 
   await waitFor(() => expect(screen.queryByText("I tried a spread limit.")).toBeNull());
   click("Back to discussions");
 
+  expect(screen.queryByRole("heading", { name: "Community feed" })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "Share a bot" })).toBeNull();
+  click("Share a bot");
+  expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Share a bot" }));
   change("Bot", starterId);
   change("Share a bot", "Comparing the latest revision.");
   click("Post");
   const mine = (await within(screen.getByRole("region", { name: "Discussions" }))
     .findByText("Comparing the latest revision.")).closest("article")!;
+  expect(screen.queryByRole("textbox", { name: "Share a bot" })).toBeNull();
   fireEvent.click(within(mine).getByRole("button", { name: "Delete post" }));
   await waitFor(() => expect(screen.queryByText("Comparing the latest revision.")).toBeNull());
   const originalAfterReply = screen.getAllByText("Try a smaller position in the final hour.").at(-1)!.closest("article")!;

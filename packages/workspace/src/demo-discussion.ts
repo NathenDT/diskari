@@ -28,6 +28,8 @@ function createDiscussion(now: number): FeedEntry {
     liked: false,
     repostCount: 0,
     reposted: false,
+    replyCount: replies.length,
+    viewerRepostId: null,
     comments: replies.map(({ authorName, body, minutes }, index) => ({
       id: `demo-reply-${index}`,
       userId: `demo-${authorName}`,
@@ -65,15 +67,16 @@ export function useDemoDiscussion(accountId: string, authorName: string) {
       body,
       createdAt: new Date().toISOString(),
     };
-    setPost((current) => current && ({ ...current, comments: [...current.comments, reply] }));
+    setPost((current) => current && ({ ...current, replyCount: current.replyCount + 1, comments: [...current.comments, reply] }));
     return true;
   }
 
   function removeComment(id: string) {
-    setPost((current) => current && ({
-      ...current,
-      comments: current.comments.filter((reply) => reply.id !== id || reply.userId !== accountId),
-    }));
+    setPost((current) => {
+      if (!current) return current;
+      const comments = current.comments.filter((reply) => reply.id !== id || reply.userId !== accountId);
+      return { ...current, comments, replyCount: comments.length };
+    });
   }
 
   return { post, like, comment, removeComment };

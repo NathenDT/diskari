@@ -4,6 +4,8 @@ set local search_path = public, extensions;
 select plan(21);
 
 insert into auth.users (id) values ('e0000000-0000-4000-8000-000000000001'), ('e0000000-0000-4000-8000-000000000002');
+insert into diskari_private.account_plans (user_id, role) values
+  ('e0000000-0000-4000-8000-000000000001', 'admin'), ('e0000000-0000-4000-8000-000000000002', 'admin');
 
 create temporary table test_strategy as select '{
   "schemaVersion":1,"name":"Buy YES","description":"","side":"yes","contracts":5,"maxEntryCostCents":510,"cooldownMinutes":0,
