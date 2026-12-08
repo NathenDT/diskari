@@ -597,7 +597,6 @@ it("refreshes the compact quote only while the bot screen is focused and foregro
 it("shows the iOS workspace tabs and signs out from Settings", async () => {
   native.platform = "ios";
   const { client } = connect(session);
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ user: { configured: false } })));
   const signOut = vi.spyOn(client.auth, "signOut").mockRejectedValueOnce(new Error("Unavailable"))
     .mockResolvedValueOnce({ error: null });
   await workspace(<Settings />, "/settings");
@@ -608,25 +607,6 @@ it("shows the iOS workspace tabs and signs out from Settings", async () => {
   await click("Sign out");
   await waitFor(() => expect(screen.queryByText(/Couldn’t sign out/)).toBeNull());
   expect(signOut).toHaveBeenLastCalledWith({ scope: "local" });
-});
-
-it("shows legacy key removal only when configured and handles a retry on Android", async () => {
-  native.platform = "android";
-  connect(session);
-  const request = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(Response.json({ user: { configured: true } }))
-    .mockResolvedValueOnce(Response.json({ error: "Could not remove saved key." }, { status: 503 }))
-    .mockResolvedValueOnce(Response.json({ user: { configured: false } }));
-  vi.stubGlobal("fetch", request);
-  await workspace(<Settings />, "/settings");
-  await click(await screen.findByRole("button", { name: "Remove saved key" }));
-  expect(await screen.findByText("Could not remove saved key.")).toBeTruthy();
-  await click("Remove saved key");
-  await waitFor(() => expect(screen.queryByText("Saved Kalshi key")).toBeNull());
-  expect(request).toHaveBeenLastCalledWith("https://proposal.test/api/kalshi/credentials", expect.objectContaining({
-    method: "DELETE", body: "{}", credentials: "omit",
-    headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
-  }));
 });
 
 it("replies and opens a private fork from the mobile feed", async () => {

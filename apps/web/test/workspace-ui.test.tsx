@@ -453,8 +453,7 @@ it("opens the account menu, closes it with Escape and navigation, and shows the 
   await waitFor(() => expect(button("Sign out")).toHaveProperty("disabled", false));
 });
 
-it("can remove a legacy personal key and load a market window into replay", async () => {
-  const keyId = "a952bcbe-ec3b-4b5b-b8f9-11dae589608c";
+it("loads a market window into replay", async () => {
   const market = {
     id: "KXBTC15M-OLD", label: "Bitcoin earlier", context: "Kalshi", source: "kalshi" as const,
     closeTime: Date.parse("2025-03-19T19:15:00Z"),
@@ -476,16 +475,8 @@ it("can remove a legacy personal key and load a market window into replay", asyn
       });
     }
     if (url.includes("/api/kalshi/markets")) return Response.json({ configured: true, series: null, current: null, recent: [] });
-    return init?.method === "DELETE"
-      ? Response.json({ user: { configured: false, keyId: null } })
-      : Response.json({ user: { configured: true, keyId } });
+    return Response.json({ configured: false });
   }));
-  const view = await openPage("/settings", await SettingsPage());
-  const remove = await screen.findByRole("button", { name: "Remove saved key" });
-  expect(screen.queryByLabelText("Your Kalshi key ID")).toBeNull();
-  fireEvent.click(remove);
-  await waitFor(() => expect(screen.queryByRole("heading", { name: "Saved Kalshi key" })).toBeNull());
-  view.unmount();
   await openPage("/replay", await ReplayPage());
   await screen.findByRole("heading", { name: "Configure replay" });
   click("Kalshi lookup");

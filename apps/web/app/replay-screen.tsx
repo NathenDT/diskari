@@ -6,7 +6,7 @@ import {
   blankImport, csvTemplate, formatMoney, formatUtcInput, importMarket, marketSourceLabel,
   marketSourceShort, maxCsvBytes, type ImportDetails, type Market, type ReplayChartData,
 } from "@diskari/core";
-import { btc15mBot, localId, useReplaySetup, type RunView, type WorkspaceModel } from "@diskari/workspace";
+import { botKalshiTarget, btc15mBot, localId, useReplaySetup, type RunView, type WorkspaceModel } from "@diskari/workspace";
 import { KalshiMarket } from "./kalshi-market";
 import { ReplayChart } from "./chart";
 
@@ -114,6 +114,8 @@ export function ReplayScreen({ model, imports, addImport, editBot }: {
   }, [replay.error]);
 
   if (!bot) return <p className="notice">Create a bot before running a replay.</p>;
+  const seriesTarget = botKalshiTarget(bot);
+  const seriesTicker = seriesTarget?.kind === "series" ? seriesTarget.ticker : "";
 
   function loadMarket(market: Market) {
     addImport(market);
@@ -181,7 +183,7 @@ export function ReplayScreen({ model, imports, addImport, editBot }: {
         </form>
         <div id="replay-source" hidden={!replay.tool}>
           {replay.tool === "csv" && <ImportForm onImport={loadMarket} />}
-          {replay.tool === "kalshi" && <KalshiMarket series={bot.kalshiSeries ?? ""} showSignal={bot.id === btc15mBot.id} onLoad={loadMarket} />}
+          {replay.tool === "kalshi" && <KalshiMarket series={seriesTicker} showSignal={bot.id === btc15mBot.id} onLoad={loadMarket} />}
         </div>
       </div>
     </section>

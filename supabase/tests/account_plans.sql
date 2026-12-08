@@ -12,12 +12,15 @@ create temporary table test_strategy as select ' {
   "entry":{"match":"all","conditions":[{"signal":"midpoint","operator":"gte","value":5}]},"exit":null
 }'::jsonb as spec;
 
-insert into public.bot_workspaces (user_id, workspace)
-select 'a6000000-0000-4000-8000-000000000001', jsonb_build_object('version', 1, 'activeId', 'first', 'bots', (
-  select jsonb_agg(jsonb_build_object('id', id, 'kalshiSeries', 'KXBTC15M', 'revisions', jsonb_build_array(
-    jsonb_build_object('number', 1, 'strategy', spec)
-  ))) from (values ('first'), ('second')) as bots(id)
-)) from test_strategy;
+insert into public.bots (user_id, id, position, draft, suggested_market_id, kalshi_kind, kalshi_ticker, kalshi_title)
+select 'a6000000-0000-4000-8000-000000000001', bot.id, bot.position, '{}'::jsonb, 'kxbtc15m', 'series', 'KXBTC15M', 'Bitcoin'
+from (values ('first', 1), ('second', 2)) as bot(id, position);
+insert into public.bot_revisions (user_id, bot_id, number, strategy, saved_at)
+select 'a6000000-0000-4000-8000-000000000001', bot.id, 1, spec, 0
+from test_strategy
+cross join (values ('first'), ('second')) as bot(id);
+insert into public.bot_workspaces (user_id, active_bot_id)
+values ('a6000000-0000-4000-8000-000000000001', 'first');
 insert into public.feed_posts (user_id, author_name, body, market_id, strategy)
 select 'a6000000-0000-4000-8000-000000000002', 'admin', 'A shared bot', 'test-market', spec from test_strategy;
 

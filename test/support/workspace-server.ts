@@ -19,9 +19,10 @@ export function savedWorkspace(compare = false): BotWorkspace {
 }
 
 export function workspaceServer(workspace: BotWorkspace = savedWorkspace(), paperActivityCount = 1, beta = false) {
-  let revision = 1;
+  workspace = JSON.parse(JSON.stringify(workspace)) as BotWorkspace;
   const accountPlan = { ...adminPlan };
   const writes: BotWorkspace[] = [];
+  const botRevisions = new Map(workspace.bots.map((bot) => [bot.id, 1]));
   const paperActions: { action: string; botId: string }[] = [];
   const betaPaper = {
     time: 2_000_001 * betaRoundMs + 60_000,
@@ -89,15 +90,38 @@ export function workspaceServer(workspace: BotWorkspace = savedWorkspace(), pape
       betaPaper.runs.unshift(run);
       return Response.json(run.id);
     }
-    if (path.endsWith("/bot_workspaces") && method === "GET") {
+    if (path.endsWith("/rpc/read_bot_workspace")) {
       if (fail.read) return Response.json({ message: "Read unavailable" }, { status: 500 });
-      return Response.json([{ workspace, revision }]);
+      return Response.json({
+        ...workspace,
+        bots: workspace.bots.map((bot) => ({ ...bot, syncRevision: botRevisions.get(bot.id) ?? 1 })),
+      });
     }
-    if (path.endsWith("/rpc/save_bot_workspace") && method === "POST") {
+    if (path.endsWith("/rpc/save_bot") && method === "POST") {
       if (fail.conflict) return Response.json({ message: "Workspace revision conflict" }, { status: 409 });
-      workspace = body.workspace_data;
-      writes.push(workspace);
-      return Response.json(++revision);
+      const bot = body.p_bot;
+      const index = workspace.bots.findIndex((item) => item.id === bot.id);
+      if (index >= 0) workspace.bots[index] = bot;
+      else workspace.bots.push(bot);
+      const next = (botRevisions.get(bot.id) ?? 0) + 1;
+      botRevisions.set(bot.id, next);
+      writes.push(JSON.parse(JSON.stringify(workspace)));
+      return Response.json(next);
+    }
+    if (path.endsWith("/rpc/delete_bot") && method === "POST") {
+      workspace = {
+        ...workspace,
+        bots: workspace.bots.filter((bot) => bot.id !== body.p_bot_id),
+        activeId: workspace.activeId === body.p_bot_id ? workspace.bots.find((bot) => bot.id !== body.p_bot_id)?.id ?? "" : workspace.activeId,
+      };
+      botRevisions.delete(body.p_bot_id);
+      writes.push(JSON.parse(JSON.stringify(workspace)));
+      return new Response(null, { status: 204 });
+    }
+    if (path.endsWith("/rpc/set_active_bot") && method === "POST") {
+      workspace = { ...workspace, activeId: body.p_bot_id ?? "" };
+      writes.push(JSON.parse(JSON.stringify(workspace)));
+      return new Response(null, { status: 204 });
     }
     if (path.endsWith("/rpc/bot_paper_summaries")) {
       const latest = paperRuns.filter((run, index) => paperRuns.findIndex((candidate) => candidate.bot_id === run.bot_id) === index);

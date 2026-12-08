@@ -161,7 +161,7 @@ function readMessages(value: unknown) {
   return messages.length ? messages : undefined;
 }
 
-function readBots(value: unknown): BotWorkspace | null {
+export function readBots(value: unknown): BotWorkspace | null {
   if (!value || typeof value !== "object") return null;
   const data = value as Partial<BotWorkspace>;
   if (data.version !== 1 || !Array.isArray(data.bots)) return null;

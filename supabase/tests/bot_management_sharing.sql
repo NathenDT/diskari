@@ -8,16 +8,15 @@ insert into diskari_private.account_plans (user_id, role) values
   ('e1000000-0000-4000-8000-000000000001', 'admin'), ('e1000000-0000-4000-8000-000000000002', 'admin');
 update diskari_private.trading_config set profile = 'public' where singleton;
 
-insert into public.bot_workspaces (user_id, workspace)
-values ('e1000000-0000-4000-8000-000000000001', '{
-  "version":1,"activeId":"shared-test","bots":[{
-    "id":"shared-test","suggestedMarketId":"kxbtc15m",
-    "revisions":[{"number":1,"strategy":{
-      "schemaVersion":1,"name":"Buy YES","description":"","side":"yes","contracts":5,"maxEntryCostCents":510,"cooldownMinutes":0,
-      "entry":{"match":"all","conditions":[{"signal":"midpoint","operator":"gte","value":5}]},"exit":null
-    },"kalshiTarget":{"kind":"series","ticker":"KXBTC15M","title":"Bitcoin"}}]
-  }]
-}');
+insert into public.bots (user_id, id, position, draft, suggested_market_id)
+values ('e1000000-0000-4000-8000-000000000001', 'shared-test', 1, '{}'::jsonb, 'kxbtc15m');
+insert into public.bot_revisions (user_id, bot_id, number, strategy, kalshi_kind, kalshi_ticker, kalshi_title, saved_at)
+values ('e1000000-0000-4000-8000-000000000001', 'shared-test', 1, '{
+  "schemaVersion":1,"name":"Buy YES","description":"","side":"yes","contracts":5,"maxEntryCostCents":510,"cooldownMinutes":0,
+  "entry":{"match":"all","conditions":[{"signal":"midpoint","operator":"gte","value":5}]},"exit":null
+}'::jsonb, 'series', 'KXBTC15M', 'Bitcoin', 0);
+insert into public.bot_workspaces (user_id, active_bot_id)
+values ('e1000000-0000-4000-8000-000000000001', 'shared-test');
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub', 'e1000000-0000-4000-8000-000000000001', true);

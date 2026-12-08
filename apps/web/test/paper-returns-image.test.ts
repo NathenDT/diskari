@@ -7,7 +7,7 @@ const account = vi.hoisted(() => ({
   id: "10000000-0000-4000-8000-000000000001",
   claims: vi.fn(),
   snapshot: vi.fn(),
-  workspace: vi.fn(),
+  run: vi.fn(),
 }));
 
 vi.mock("../utils/supabase/config", () => ({
@@ -19,7 +19,7 @@ vi.mock("../utils/supabase/server", () => ({
   createClient: () => ({
     auth: { getClaims: account.claims },
     rpc: account.snapshot,
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: account.workspace }) }) }),
+    from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ eq: () => ({ maybeSingle: account.run }) }) }) }) }),
   }),
 }));
 
@@ -33,9 +33,7 @@ beforeEach(() => {
     revisionNumber: 2,
     points: [["2026-12-04T12:00:00Z", 0.1, 6], ["2026-12-04T12:05:00Z", 1.24, 7]],
   } });
-  account.workspace.mockResolvedValue({ data: { workspace: {
-    bots: [{ id: botId, revisions: [{ number: 2, strategy: starterStrategy }] }],
-  } } });
+  account.run.mockResolvedValue({ data: { revision_number: 2, strategy: starterStrategy } });
 });
 
 it("renders the pinned return snapshot as a private Story-sized PNG", async () => {

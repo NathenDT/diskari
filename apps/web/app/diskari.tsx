@@ -13,7 +13,6 @@ import { Brand } from "./brand";
 import { BotHosting } from "./bot-hosting";
 import { ReplayScreen } from "./replay-screen";
 import { Feed } from "./feed";
-import { KalshiKeys } from "./kalshi-keys";
 import { PaperBetaScreen } from "./paper-beta";
 import { SignOutButton } from "./sign-out-button";
 
@@ -260,7 +259,6 @@ export function WorkspaceScreen({ page, shareBot }: { page: Exclude<Page, "bots"
       </div>
       <SignOutButton className="secondary-button" disabled={model.syncStatus === "saving"} />
     </section>
-    {!beta && <KalshiKeys />}
   </div>;
   if (beta) return <PaperBetaScreen paper={betaPaper} client={betaClient} />;
   if (page === "feed") return <Feed onFork={fork} ready={model.ready} bots={model.state.bots} accountId={accountId} email={email} shareBot={shareBot} paperFor={hosting.returns} />;
