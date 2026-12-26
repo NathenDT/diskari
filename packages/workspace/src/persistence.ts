@@ -7,7 +7,7 @@ export type ChatMessage =
   | { id: string; role: "user"; text: string }
   | { id: string; role: "assistant"; kind: "text"; text: string; tone?: "error" }
   | { id: string; role: "assistant"; kind: "question"; question: string; options: string[] }
-  | { id: string; role: "assistant"; kind: "replay"; target: KalshiTarget }
+  | { id: string; role: "assistant"; kind: "replay"; target: KalshiTarget; revision?: number }
   | { id: string; role: "assistant"; kind: "proposal"; explanation: string; changes: ChatChange[]; status: "open" | "applied" | "dismissed" | "superseded"; target?: KalshiTarget; kalshiIssue?: string; replay?: boolean; full?: boolean };
 export type Bot = {
   id: string;
@@ -129,7 +129,10 @@ function readMessage(value: unknown): ChatMessage | null {
   }
   const target = kalshiTarget.safeParse(message.target);
   if (message.kind === "replay") {
-    return target.success ? { id: message.id, role: "assistant", kind: "replay", target: target.data } : null;
+    const revision = typeof message.revision === "number" && Number.isSafeInteger(message.revision) && message.revision >= 0
+      ? message.revision : undefined;
+    return target.success ? { id: message.id, role: "assistant", kind: "replay", target: target.data,
+      ...(revision === undefined ? {} : { revision }) } : null;
   }
   if (message.kind !== "proposal") return null;
   const explanation = boundedText(message.explanation, 600);

@@ -43,6 +43,7 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const field = (name: string | RegExp) => screen.getByLabelText(name);
 const change = (name: string | RegExp, value: string) => fireEvent.change(field(name), { target: { value } });
 const click = (name: string | RegExp) => fireEvent.click(button(name));
+const openTab = (name: string) => fireEvent.click(screen.getByRole("tab", { name }));
 
 function connect(server: ReturnType<typeof workspaceServer>) {
   router.client.mockReturnValue(createClient("https://diskari.test", "test-token", {
@@ -108,10 +109,18 @@ it("runs a saved revision in beta and reloads the settlement and rule evidence f
   connect(server);
   const path = `/bots/${starterId}`;
   const view = await openPage(path, await BotDetailPage({ params: Promise.resolve({ id: starterId }) }));
+  await screen.findByRole("tab", { name: "Replay" });
+  openTab("Replay");
+  expect(await screen.findByText(/Synthetic event market · Settled round/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Kalshi lookup" })).toBeNull();
+  click("Run replay");
+  expect(screen.getByRole("heading", { name: "Version 1 result" })).toBeTruthy();
+  openTab("Paper");
   fireEvent.click(await screen.findByRole("button", { name: "Run strategy" }));
-  expect(screen.getByText(/Run version 1 in the/)).toBeTruthy();
+  expect(screen.getByText(/Run version 1 in the .* on the synthetic event market/)).toBeTruthy();
   click("Confirm run");
-  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/replay"));
+  await waitFor(() => expect(server.betaPaper.runs).toHaveLength(1));
+  await screen.findByRole("button", { name: "Hide paper activity" });
   expect(server.paperActions).toEqual([]);
   const run = server.betaPaper.runs[0];
   expect(run.revision_number).toBe(1);
@@ -123,6 +132,10 @@ it("runs a saved revision in beta and reloads the settlement and rule evidence f
       trigger: { time: run.round * betaRoundMs + 90_000, match: "all", conditions: [{ signal: "midpoint", operator: "gte", value: 35, observed: 38 }] },
     },
   }]);
+  click("Hide paper activity");
+  click("Paper activity");
+  expect(await screen.findByText("Midpoint ≥ 35¢ · observed 38¢")).toBeTruthy();
+  expect(screen.getByText(/Entry rule matched/)).toBeTruthy();
   view.unmount();
   await openPage("/replay", await ReplayPage());
   expect(await screen.findByText(/Settled YES · Final cash \$1,002.90/)).toBeTruthy();
@@ -256,11 +269,17 @@ it("continues a clarification in the same bot and saves version one explicitly",
   expect(await screen.findByText("Which contract side?")).toBeTruthy();
   fireEvent.click(chat().getByRole("button", { name: "NO" }));
   expect(await screen.findByText("Named it Threshold Fade and used the NO side.")).toBeTruthy();
+  openTab("Strategy");
   expect(field("Strategy name")).not.toHaveProperty("value", "Threshold Fade");
+  openTab("Chat");
   fireEvent.click(chat().getByRole("button", { name: "Apply to draft" }));
-  await waitFor(() => expect(field("Strategy name")).toHaveProperty("value", "Threshold Fade"));
-  fireEvent.click(chat().getByRole("button", { name: "Save revision" }));
-  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.revisions[0].strategy).toMatchObject({ name: "Threshold Fade", side: "no" }));
+  openTab("Strategy");
+  expect(field("Strategy name")).toHaveProperty("value", "Threshold Fade");
+  change("Description", "Manual adjustment to the proposal");
+  click("Save revision");
+  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.revisions[0].strategy).toMatchObject({
+    name: "Threshold Fade", side: "no", description: "Manual adjustment to the proposal",
+  }));
   expect(server.writes.at(-1)?.bots.at(-1)?.messages).toEqual(expect.arrayContaining([
     expect.objectContaining({ role: "user", text: "NO" }),
     expect.objectContaining({ role: "assistant", kind: "question", question: "Which contract side?" }),
@@ -319,21 +338,25 @@ it("revises a saved bot from the chat, then saves and opens replay", async () =>
   vi.stubGlobal("fetch", request);
   await openPage("/bots/" + starterId, await BotDetailPage({ params: Promise.resolve({ id: starterId }) }));
   expect(await screen.findByRole("heading", { name: "How should this strategy change?" })).toBeTruthy();
-  expect(screen.queryByRole("heading", { level: 1, name: "Closing Bell" })).toBeNull();
+  expect(screen.getByRole("heading", { level: 1, name: "Closing Bell" })).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "AI Strategy Assistant" })).toBeNull();
   const chat = () => within(screen.getByRole("region", { name: "Strategy chat" }));
   fireEvent.click(chat().getByRole("button", { name: /Price threshold/ }));
   expect(await screen.findByText("Which side?")).toBeTruthy();
   fireEvent.click(chat().getByRole("button", { name: "NO" }));
   expect(await screen.findByText("Switched the contract side.")).toBeTruthy();
+  openTab("Strategy");
   expect(button("NO").getAttribute("aria-pressed")).toBe("false");
+  openTab("Chat");
   fireEvent.click(chat().getByRole("button", { name: "Apply to draft" }));
-  await waitFor(() => expect(button("NO").getAttribute("aria-pressed")).toBe("true"));
   expect(chat().getByText("Added to the draft.")).toBeTruthy();
-  fireEvent.click(chat().getByRole("button", { name: "Save revision" }));
+  openTab("Strategy");
+  expect(button("NO").getAttribute("aria-pressed")).toBe("true");
+  click("Save revision");
   await waitFor(() => expect(server.writes.at(-1)?.bots[0].revisions.at(-1)?.strategy.side).toBe("no"));
-  click("Open in replay");
-  expect(router.push).toHaveBeenCalledWith("/replay");
+  click("Open replay");
+  expect(screen.getByRole("tab", { name: "Replay", selected: true })).toBeTruthy();
+  expect(field("Strategy revision")).toHaveProperty("value", "2");
 });
 
 it("requires explicit deletion confirmation and displays a missing bot", async () => {
@@ -365,11 +388,14 @@ it("retries workspace loading and offers reload on a revision conflict", async (
   expect(await screen.findByText(/couldn’t load your bots/)).toBeTruthy();
   server.fail.read = false;
   click("Retry loading");
-  await screen.findByRole("heading", { name: "Strategy rules" });
+  await screen.findByRole("tab", { name: "Strategy" });
+  openTab("Strategy");
   server.fail.conflict = true;
   change("Description", "Unsynced edit");
   expect(await screen.findByText(/workspace changed in another session/)).toBeTruthy();
   click("Discard unsynced edits and reload");
+  await screen.findByRole("tab", { name: "Strategy" });
+  openTab("Strategy");
   await waitFor(() => expect(field("Description")).toHaveProperty("value", starterStrategy.description));
 });
 
@@ -414,11 +440,47 @@ it("imports quote history, reports invalid replay input, and compares two saved 
   await waitFor(() => expect(JSON.parse(localStorage.getItem("diskari.replay-history.v1:" + accountId) ?? "[]")).toHaveLength(2));
 });
 
+it("opens a ready-made bot with its quote history and keeps draft edits and replay selection", async () => {
+  const server = workspaceServer();
+  connect(server);
+  const view = await openPage("/bots/new", await NewBotPage());
+  fireEvent.click(await screen.findByRole("button", { name: "Use the Cooling Trend example" }));
+  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.revisions[0].strategy.name).toBe("Cooling Trend"));
+  const id = server.writes.at(-1)!.bots.at(-1)!.id;
+  const detail = await BotDetailPage({ params: Promise.resolve({ id }) });
+  router.pathname = `/bots/${id}`;
+  view.rerender(await WorkspaceLayout({ children: detail }));
+  expect(await screen.findByRole("tab", { name: "Strategy", selected: true })).toBeTruthy();
+  expect(field("Strategy name")).toHaveProperty("value", "Cooling Trend");
+  change("Description", "Saved second revision");
+  click("Save revision");
+  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.revisions).toHaveLength(2));
+  change("Description", "Pending rule edit");
+
+  click("Open replay");
+  expect(field("Historical market")).toHaveProperty("value", "nyc-high");
+  change("Strategy revision", "1");
+  click("Run replay");
+  expect(screen.getByRole("heading", { name: "Version 1 result" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Trade log (UTC)" })).toBeTruthy();
+  openTab("Strategy");
+  expect(field("Description")).toHaveProperty("value", "Pending rule edit");
+  openTab("Replay");
+  expect(screen.getByRole("heading", { name: "Version 1 result" })).toBeTruthy();
+  click("Edit setup");
+  expect(field("Strategy revision")).toHaveProperty("value", "1");
+  change("Strategy revision", "0");
+  click("Run replay");
+  expect(screen.getByRole("heading", { name: "Draft result" })).toBeTruthy();
+  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.draft.description).toBe("Pending rule edit"));
+  expect(server.writes.at(-1)?.bots.at(-1)?.revisions).toHaveLength(2);
+});
+
 it("publishes a saved bot and uses discussion, like, repost, and fork actions", async () => {
   const server = workspaceServer(savedWorkspace(true));
   server.fail.feed = true;
   connect(server);
-  await openPage("/feed", await FeedPage());
+  const view = await openPage("/feed", await FeedPage());
   await screen.findByText(/couldn’t load the feed/);
   server.fail.feed = false;
   click("Retry");
@@ -458,6 +520,14 @@ it("publishes a saved bot and uses discussion, like, repost, and fork actions", 
   fireEvent.click(within(originalAfterReply).getByRole("button", { name: "Use this bot" }));
   expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/bots\//));
   await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.source?.creator).toBe("fellow.reader"));
+  const fork = server.writes.at(-1)!.bots.at(-1)!;
+  router.pathname = `/bots/${fork.id}`;
+  view.rerender(await WorkspaceLayout({ children: await BotDetailPage({ params: Promise.resolve({ id: fork.id }) }) }));
+  expect(await screen.findByRole("tab", { name: "Strategy", selected: true })).toBeTruthy();
+  expect(button("NO").getAttribute("aria-pressed")).toBe("true");
+  openTab("Replay");
+  expect(field("Strategy revision")).toHaveProperty("value", "1");
+  expect(field("Historical market")).toHaveProperty("value", "rate-decision");
 });
 
 it("opens the account menu, closes it with Escape and navigation, and shows the signed-in account", async () => {
@@ -526,7 +596,10 @@ const candleStart = Date.parse("2025-03-19T19:13:00Z");
 const btcReplay: KalshiReplaySummary = {
   target: btcTarget, cash: 10_000_000, fee: 200,
   markets: [
-    { ticker: "KXBTC15M-A", title: "Bitcoin earlier", from: candleStart, to: candleStart + 120_000, outcome: "yes", netPnl: 2500, drawdown: 400, fills: 2 },
+    {
+      ticker: "KXBTC15M-A", title: "Bitcoin earlier", from: candleStart, to: candleStart + 120_000, outcome: "yes", netPnl: 2500, drawdown: 400, fills: 2,
+      trades: [{ type: "entry", time: candleStart, side: "yes", contracts: 1, price: 5800, fee: 200 }],
+    },
     { ticker: "KXBTC15M-B", title: "Bitcoin before that", from: candleStart - 900_000, to: candleStart - 780_000, outcome: "no", netPnl: 0, drawdown: 0, fills: 0 },
   ],
   skipped: [{ ticker: "KXBTC15M-C", reason: "Fewer than two usable quotes." }],
@@ -610,7 +683,9 @@ it("applies target-only revisions and retries replay with the original rules aft
   expect(server.writes.at(-1)?.bots[0].revisions).toHaveLength(1);
   fireEvent.click(within(screen.getByRole("region", { name: "Strategy chat" })).getByRole("button", { name: "Save revision" }));
   await waitFor(() => expect(server.writes.at(-1)?.bots[0].revisions[1].kalshiTarget).toEqual(target));
+  openTab("Strategy");
   change("Contracts / entry", "17");
+  openTab("Chat");
   click("Retry replay");
   expect(await screen.findByText("1 market replayed", { exact: false })).toBeTruthy();
   expect(replay.mock.calls.map(([body]) => body)).toEqual(Array(2).fill({ target, strategy: starterStrategy }));
@@ -631,14 +706,20 @@ it("replays an unlinked saved strategy by verifying a ticker directly", async ()
   });
   vi.stubGlobal("fetch", request);
   await openPage(`/bots/${starterId}`, await BotDetailPage({ params: Promise.resolve({ id: starterId }) }));
-  fireEvent.click(await screen.findByRole("button", { name: "Run replay" }));
+  await screen.findByRole("tab", { name: "Replay" });
+  openTab("Replay");
+  click("Link Kalshi market");
   change("Kalshi market or series ticker", "KXUNKNOWN");
   click("Link and replay");
   await screen.findByText("Kalshi could not find that market or series ticker.");
   expect(replay).not.toHaveBeenCalled();
   change("Kalshi market or series ticker", "kxbtc15m");
   click("Link and replay");
-  expect(await screen.findByRole("region", { name: "Kalshi replay results" })).toBeTruthy();
+  const result = await screen.findByRole("region", { name: "Kalshi replay results" });
+  const market = within(result).getByText("KXBTC15M-A").closest("details")!;
+  market.open = true;
+  expect(within(market).getByRole("heading", { name: "Trade log (UTC)" })).toBeTruthy();
+  expect(within(market).getByText(/entry · 1 YES at \$0.58/)).toBeTruthy();
   expect(lookup).toHaveBeenLastCalledWith("/api/kalshi/markets?target=kxbtc15m");
   expect(replay).toHaveBeenCalledExactlyOnceWith({ strategy: starterStrategy, target: btcTarget });
   expect(request.mock.calls.some(([path]) => path === "/api/strategy-proposals")).toBe(false);
@@ -679,6 +760,7 @@ it("offers paper deployment after the first save and leaves the bot inactive whe
   const id = server.writes.at(-1)!.bots.at(-1)!.id;
   router.pathname = `/bots/${id}`;
   view.rerender(await WorkspaceLayout({ children: await BotDetailPage({ params: Promise.resolve({ id }) }) }));
+  openTab("Paper");
   expect(await screen.findByText("Deploy this bot for paper trading?")).toBeTruthy();
   click("Not now");
   await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.paperPromptPending).toBeUndefined());
@@ -698,13 +780,15 @@ it("deploys a saved revision, pages paper activity, and preserves it when stoppe
   const detail = await BotDetailPage({ params: Promise.resolve({ id: bot.id }) });
   const view = await openPage(`/bots/${bot.id}`, detail);
   const sidebar = () => within(view.container.querySelector("aside.sidebar")!);
-  const chat = () => within(screen.getByRole("region", { name: "Strategy chat" }));
+  const header = () => within(view.container.querySelector<HTMLElement>(".bot-workspace-header")!);
   await screen.findByRole("region", { name: "Strategy chat" });
-  expect(await chat().findByText("Not hosted")).toBeTruthy();
+  expect(await header().findByText("Not hosted")).toBeTruthy();
+  openTab("Paper");
+  expect(await screen.findByText(/Saved version 1 · Bitcoin 15-minute/)).toBeTruthy();
   expect(await screen.findByText("Deploy version 1 for paper trading on Bitcoin 15-minute?")).toBeTruthy();
   click("Deploy for paper trading");
   expect(await screen.findByText("Paper trading · Version 1 · KXBTC15M-CURRENT")).toBeTruthy();
-  expect(await chat().findByText("Hosted")).toBeTruthy();
+  expect(await header().findByText("Hosted")).toBeTruthy();
   expect(sidebar().getByRole("link", { name: bot.draft.name, description: "Hosted" })).toBeTruthy();
 
   router.pathname = "/bots";
@@ -720,6 +804,7 @@ it("deploys a saved revision, pages paper activity, and preserves it when stoppe
 
   router.pathname = `/bots/${bot.id}`;
   view.rerender(await WorkspaceLayout({ children: detail }));
+  openTab("Paper");
   expect(await screen.findByText("62.50%")).toBeTruthy();
 
   const panel = screen.getByRole("region", { name: "Paper trading" });
@@ -744,7 +829,7 @@ it("deploys a saved revision, pages paper activity, and preserves it when stoppe
   server.fail.stop = false;
   click("Undeploy bot");
   expect(await screen.findByText("Not deployed · Version 1 · KXBTC15M-CURRENT")).toBeTruthy();
-  expect(await chat().findByText("Not hosted")).toBeTruthy();
+  expect(await header().findByText("Not hosted")).toBeTruthy();
   expect(sidebar().getByRole("link", { name: bot.draft.name, description: "Not hosted" })).toBeTruthy();
   expect(within(history).getByText("KXBTC15M-CURRENT · Bought 2 YES")).toBeTruthy();
   expect(server.paperActions).toEqual([{ action: "deploy", botId: bot.id }, { action: "stop", botId: bot.id }]);

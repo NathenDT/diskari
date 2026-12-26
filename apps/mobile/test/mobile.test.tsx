@@ -118,8 +118,14 @@ it("confirms a beta paper round and reopens the shared account result", async ()
   connect(session, server);
   native.params = { id: starterId };
   await workspace(<BotDetail />, `/bots/${starterId}`);
+  await click(await screen.findByRole("tab", { name: "Replay" }));
+  expect(await screen.findByText(/Synthetic event market · Settled round/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Kalshi lookup" })).toBeNull();
+  await click("Run replay");
+  expect(screen.getByRole("heading", { name: "Version 1 result" })).toBeTruthy();
+  await click(screen.getByRole("tab", { name: "Paper" }));
   await click(await screen.findByRole("button", { name: "Run strategy" }));
-  expect(screen.getByText(/Run version 1 in the/)).toBeTruthy();
+  expect(screen.getByText(/Run version 1 in the .* on the synthetic event market/)).toBeTruthy();
   await click("Confirm run");
   await waitFor(() => expect(server.betaPaper.runs).toHaveLength(1));
   expect(server.paperActions).toEqual([]);
@@ -131,6 +137,19 @@ it("confirms a beta paper round and reopens the shared account result", async ()
   expect(await screen.findByText(/Settled NO · Final cash \$1,000.00/)).toBeTruthy();
   expect(await screen.findByText("No trades filled in this round.")).toBeTruthy();
   expect(run.cash).toBe(betaStartingCash);
+  server.betaPaper.fills.set(run.id, [{
+    tick: 10, cash_after: betaStartingCash - 21_000, trade: {
+      time: run.round * betaRoundMs + 100_000, type: "entry", side: "yes", contracts: 5, fee: 1000, price: 4000,
+      trigger: { time: run.round * betaRoundMs + 90_000, match: "all", conditions: [{ signal: "midpoint", operator: "gte", value: 35, observed: 38 }] },
+    },
+  }]);
+  cleanup();
+  native.params = { id: starterId };
+  await workspace(<BotDetail />, `/bots/${starterId}`);
+  await click(await screen.findByRole("tab", { name: "Paper" }));
+  await click("Paper activity");
+  expect(await screen.findByText("Midpoint ≥ 35¢ · observed 38¢")).toBeTruthy();
+  expect(screen.getByText(/Entry rule matched/)).toBeTruthy();
 });
 
 it("guards the landing and workspace routes and follows the app's session", async () => {
@@ -285,10 +304,9 @@ it("opens the bot list, creates a bot with the rule editor, and hands it off to 
   const id = server.writes.at(-1)!.bots.at(-1)!.id;
   expect(native.replace).toHaveBeenCalledWith({ pathname: "/bots/[id]", params: { id } });
   route(`/bots/${id}`, <BotDetail />, { id });
-  await click("Open in replay");
-  expect(native.navigate).toHaveBeenCalledWith({ pathname: "/replay", params: { opened: expect.any(String) } });
-  route("/replay", <Replay />);
-  expect(button("Bot").textContent).toBe("Mobile strategy");
+  await click(screen.getByRole("tab", { name: "Replay" }));
+  expect(button("Strategy revision").textContent).toBe("Version 1");
+  expect(screen.getByRole("heading", { name: "Mobile strategy" })).toBeTruthy();
 
   route("/bots", <Bots />);
   await click("Closing Bell");
@@ -327,6 +345,39 @@ it("shows the agent to an admin or the 10-bot plan", async () => {
   expect(screen.getByLabelText("Decision")).toBeTruthy();
 });
 
+it("opens a ready-made bot and keeps its replay revision and draft edits", async () => {
+  const { server } = connect(session);
+  const route = await workspace(<NewBot />, "/bots/new");
+  await click(await screen.findByRole("button", { name: "Use the Cooling Trend example" }));
+  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.revisions[0].strategy.name).toBe("Cooling Trend"));
+  const id = server.writes.at(-1)!.bots.at(-1)!.id;
+  route(`/bots/${id}`, <BotDetail />, { id });
+  expect(screen.getByRole("tab", { name: "Strategy", selected: true })).toBeTruthy();
+  expect(screen.getByLabelText("Strategy name")).toHaveProperty("value", "Cooling Trend");
+  change("Description", "Saved second revision");
+  await click("Save revision");
+  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.revisions).toHaveLength(2));
+  change("Description", "Pending rule edit");
+
+  await click("Open replay");
+  expect(button("Historical market").textContent).toContain("New York daily high");
+  await choose("Strategy revision", "Version 1");
+  await click("Run replay");
+  expect(screen.getByRole("heading", { name: "Version 1 result" })).toBeTruthy();
+  expect(screen.getByText("Trade log (UTC)")).toBeTruthy();
+  await click(screen.getByRole("tab", { name: "Strategy" }));
+  expect(screen.getByLabelText("Description")).toHaveProperty("value", "Pending rule edit");
+  await click(screen.getByRole("tab", { name: "Replay" }));
+  expect(screen.getByRole("heading", { name: "Version 1 result" })).toBeTruthy();
+  await click("Edit setup");
+  expect(button("Strategy revision").textContent).toBe("Version 1");
+  await choose("Strategy revision", "Draft");
+  await click("Run replay");
+  expect(screen.getByRole("heading", { name: "Draft result" })).toBeTruthy();
+  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.draft.description).toBe("Pending rule edit"));
+  expect(server.writes.at(-1)?.bots.at(-1)?.revisions).toHaveLength(2);
+});
+
 const chatSeries: KalshiTarget = { kind: "series", ticker: "KXBTC15M", title: "Bitcoin 15-minute" };
 const chatMarket: KalshiTarget = { kind: "market", ticker: "KXBTC15M-SETTLED", title: "Bitcoin settled contract" };
 const chatSummary: KalshiReplaySummary = {
@@ -334,6 +385,7 @@ const chatSummary: KalshiReplaySummary = {
   markets: [{
     ticker: chatMarket.ticker, title: chatMarket.title, from: 1_740_000_000_000, to: 1_740_000_900_000,
     outcome: "yes", netPnl: 12_000, drawdown: 500, fills: 1,
+    trades: [{ type: "entry", time: 1_740_000_000_000, side: "yes", contracts: 1, price: 5800, fee: 1000 }],
   }],
   skipped: [{ ticker: "KXBTC15M-GAP", reason: "No usable candles." }],
 };
@@ -382,6 +434,10 @@ it("creates a bot, resolves a market choice, and reopens its locally saved chat 
   expect(await screen.findByText(/Bitcoin now · 1m 30s to close/)).toBeTruthy();
   expect(screen.getByText("58¢ / 60¢")).toBeTruthy();
   expect(screen.getByText("40¢ / 42¢")).toBeTruthy();
+  await click(screen.getByRole("tab", { name: "Replay" }));
+  await click(/KXBTC15M-SETTLED ·/);
+  expect(screen.getByText("Trade log (UTC)")).toBeTruthy();
+  expect(screen.getByText(/entry · 1 YES at \$0.58/)).toBeTruthy();
   await click(screen.getByRole("tab", { name: "Strategy" }));
   expect(screen.getByLabelText("Strategy name")).toHaveProperty("value", "Mobile proposal");
   await click(screen.getByRole("tab", { name: "Chat" }));
@@ -394,6 +450,7 @@ it("creates a bot, resolves a market choice, and reopens its locally saved chat 
   const cacheKey = "diskari.chat-replays.v1:" + accountId;
   const stored = native.writeStorage.mock.calls.find(([key]) => key === cacheKey)?.[1];
   expect(stored).toContain("netPnl");
+  expect(stored).not.toContain('"trades"');
   expect(JSON.stringify(server.writes.at(-1))).not.toContain("netPnl");
   cleanup();
   native.readStorage.mockImplementation(async (key) => key === cacheKey ? stored : null);
@@ -641,7 +698,7 @@ it("shows the iOS workspace tabs and signs out from Settings", async () => {
 it("replies and opens a private fork from the mobile feed", async () => {
   const { server } = connect(session);
   server.fail.feed = true;
-  await workspace(<Feed />);
+  const route = await workspace(<Feed />);
   expect(await screen.findByText(/couldn’t load the feed/)).toBeTruthy();
   server.fail.feed = false;
   await click("Retry");
@@ -661,7 +718,14 @@ it("replies and opens a private fork from the mobile feed", async () => {
   await click("Back to discussions");
   await click(screen.getAllByRole("button", { name: "Use this bot" }).at(-1)!);
   await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.source?.creator).toBe("fellow.reader"));
-  expect(native.push).toHaveBeenCalledWith({ pathname: "/bots/[id]", params: { id: server.writes.at(-1)!.bots.at(-1)!.id } });
+  const id = server.writes.at(-1)!.bots.at(-1)!.id;
+  expect(native.push).toHaveBeenCalledWith({ pathname: "/bots/[id]", params: { id } });
+  route(`/bots/${id}`, <BotDetail />, { id });
+  expect(screen.getByRole("tab", { name: "Strategy", selected: true })).toBeTruthy();
+  expect(button("Contract side").textContent).toBe("NO");
+  await click(screen.getByRole("tab", { name: "Replay" }));
+  expect(button("Strategy revision").textContent).toBe("Version 1");
+  expect(button("Historical market").textContent).toContain("March rate decision");
 });
 
 it("keeps a mobile post draft on cancel and returns to the feed after posting", async () => {
@@ -706,7 +770,7 @@ it("deploys, undeploys, and shares the retained paper returns", async () => {
   native.params.id = starterId;
   const go = await workspace(<BotDetail />, `/bots/${starterId}`);
   expect(await screen.findByText("Not hosted")).toBeTruthy();
-  await click(screen.getByRole("tab", { name: "Activity" }));
+  await click(screen.getByRole("tab", { name: "Paper" }));
   expect(await screen.findByText("Deploy this bot for paper trading?")).toBeTruthy();
   await click("Deploy for paper trading");
   change("Kalshi market or series ticker", "kxbtc15m");
@@ -722,7 +786,7 @@ it("deploys, undeploys, and shares the retained paper returns", async () => {
   expect(screen.getByLabelText("Simulated paper return +0.25%, version 2")).toBeTruthy();
 
   go(`/bots/${starterId}`, <BotDetail />, { id: starterId });
-  await click(screen.getByRole("tab", { name: "Activity" }));
+  await click(screen.getByRole("tab", { name: "Paper" }));
   expect(await screen.findByText("Bot return +0.25%")).toBeTruthy();
   await click("Undeploy");
   await click("Cancel");

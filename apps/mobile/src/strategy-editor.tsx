@@ -93,8 +93,8 @@ export function RuleEditor({ model, creating, onSave, beta = false, agentAllowed
   </Card>;
 }
 
-export function StrategyPreview({ model, creating, onReplay }: {
-  model: WorkspaceModel; creating: boolean; onReplay: () => void;
+export function StrategyPreview({ model, onReplay }: {
+  model: WorkspaceModel; onReplay?: () => void;
 }) {
   const draft = model.subject?.draft;
   const market = markets.find((item) => item.id === model.subject?.suggestedMarketId) ?? markets[0];
@@ -125,8 +125,6 @@ export function StrategyPreview({ model, creating, onReplay }: {
         <NativeChart points={sample.equity} />
       </> : <Label muted>Finish the strategy fields to preview a sample replay.</Label>}
     </View>
-    {!creating && <Button icon="play-outline" disabled={!model.ready || !model.validation.success} onPress={onReplay}>
-      {model.dirty ? "Save and open replay" : "Open in replay"}
-    </Button>}
+    {onReplay && <Button icon="play-outline" disabled={!model.ready} onPress={onReplay}>Open replay</Button>}
   </Card>;
 }

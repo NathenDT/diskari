@@ -23,7 +23,13 @@ export function PaperDeployment({ model, onDeploymentChange }: { model: Workspac
   if (!model.latest) return <Card title="Paper trading" icon="pulse">
     <Label muted>Save a strategy revision to deploy this bot.</Label>
   </Card>;
-  if (!paper.loaded) return paper.error ? <Text accessibilityRole="alert" style={styles.error}>{paper.error}</Text> : null;
+  if (!paper.loaded) return <Card title="Paper trading" icon="pulse"
+    note={`Saved version ${model.latest.number} · ${paper.savedTarget?.ticker ?? "Choose a Kalshi target"}`}>
+    {paper.error ? <>
+      <InlineMessage error>{paper.error}</InlineMessage>
+      <Button onPress={paper.retryHistory}>Retry paper activity</Button>
+    </> : <Label muted>Loading paper runs…</Label>}
+  </Card>;
 
   const { currentRun, activeRun, savedTarget } = paper;
   const quote = paper.selectedRun?.id === currentRun?.id ? paper.activity[0] : undefined;
@@ -32,6 +38,8 @@ export function PaperDeployment({ model, onDeploymentChange }: { model: Workspac
     ? `${activeRun ? paperStatusLabel[currentRun.status] : "Not deployed"} · Version ${currentRun.revision_number} · ${currentRun.market_ticker ?? currentRun.target.ticker}`
     : "Not deployed";
   return <Card title="Paper trading" note={status} icon="pulse">
+    <Label muted>Saved version {model.latest.number} · {savedTarget ? `${savedTarget.title} (${savedTarget.ticker})` : "Choose a Kalshi target"}</Label>
+    {model.dirty && <Label muted>Save your draft to include its changes in a paper run.</Label>}
     {hosting.deployedCount !== undefined && <Label muted>{hosting.deployedCount} deployed</Label>}
     {quote && <View style={styles.actions}>
       <Label>{quote.market_side.toUpperCase()} price {paperPercent(quote.market_percent)}</Label>
@@ -71,6 +79,8 @@ export function PaperDeployment({ model, onDeploymentChange }: { model: Workspac
     </BotSheet>}
     {stopped && !activeRun && <Text accessibilityLiveRegion="polite" style={styles.success}>Bot undeployed.</Text>}
     {paper.error && !stopRun ? <Text accessibilityRole="alert" style={styles.error}>{paper.error}</Text> : null}
+    {paper.historyError && <Button onPress={paper.retryHistory}>Retry paper activity</Button>}
+    {!currentRun && !paper.historyError && <Label muted>No paper runs for this bot yet.</Label>}
     {currentRun && <Button variant="text" onPress={() => { setLogOpen(false); setHistoryOpen(true); }}>Paper activity</Button>}
     <Modal visible={historyOpen} animationType="slide" presentationStyle={Platform.OS === "ios" ? "pageSheet" : "fullScreen"}
       allowSwipeDismissal onRequestClose={() => setHistoryOpen(false)}>
@@ -80,7 +90,11 @@ export function PaperDeployment({ model, onDeploymentChange }: { model: Workspac
           <Button onPress={() => setHistoryOpen(false)}>Close activity</Button>
         </View>
         <ScrollView contentContainerStyle={styles.log}>
-          {paper.selectedRun && <Label muted>Version {paper.selectedRun.revision_number} · {new Date(paper.selectedRun.started_at).toLocaleString()}</Label>}
+          {paper.selectedRun && <Label muted>Version {paper.selectedRun.revision_number} · {paper.selectedRun.target.ticker} · {new Date(paper.selectedRun.started_at).toLocaleString()}</Label>}
+          {paper.historyError && <>
+            <InlineMessage error>{paper.historyError}</InlineMessage>
+            <Button onPress={paper.retryHistory}>Retry paper activity</Button>
+          </>}
           {paper.runs.length > 1 && <View style={styles.actions}>
             <Button disabled={selectedIndex <= 0} onPress={() => paper.setHistoryId(paper.runs[selectedIndex - 1]?.id ?? null)}>Newer run</Button>
             <Button disabled={selectedIndex >= paper.runs.length - 1} onPress={() => paper.setHistoryId(paper.runs[selectedIndex + 1]?.id ?? null)}>Older run</Button>

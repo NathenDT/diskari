@@ -79,7 +79,7 @@ export function BotCreate() {
 }
 
 export function BotDetail({ id }: { id: string }) {
-  const { model, hosting, beta, betaPaper } = useDiskariWorkspace();
+  const { model, hosting, beta, betaPaper, betaClient } = useDiskariWorkspace();
   const saved = model.state.bots.find((item) => item.id === id);
   useEffect(() => {
     if (model.ready && saved) model.select(saved.id);
@@ -92,6 +92,6 @@ export function BotDetail({ id }: { id: string }) {
   </section>;
   if (model.bot?.id !== id) return null;
   return <BotChat key={saved.id} intent="save" hosting={!beta && <BotHosting status={hosting.status(id)} />}
-    paper={beta ? <BetaEnrollment model={model} betaPaper={betaPaper} /> : <PaperDeployment model={model} deployedCount={hosting.deployedCount} onDeploymentChange={hosting.refresh} />}
+    paper={beta ? <BetaEnrollment model={model} betaPaper={betaPaper} client={betaClient} /> : <PaperDeployment model={model} deployedCount={hosting.deployedCount} onDeploymentChange={hosting.refresh} />}
     toolbar={<>{!beta && <BotShare bot={saved} labeled />}<DeleteBot id={saved.id} name={botName(saved.draft.name)} redirect /></>} />;
 }

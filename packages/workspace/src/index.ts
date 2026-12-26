@@ -17,7 +17,7 @@ export { useBotChatSession } from "./bot-chat-session";
 export { useBotChatReplay } from "./bot-chat-replay";
 export { useChatReplays, type ChatReplayState, type ReplayInput } from "./chat-replay";
 export { proposalErrorMessage, requestBotProposal, type ProposalState } from "./proposal";
-export { defaultReplay, defaultRange, executeRun, replayInput, useReplaySetup, type RunView } from "./replay";
+export { defaultReplay, defaultRange, executeRun, replayInput, replayVersionLabel, useReplaySetup, type RunView } from "./replay";
 export { kalshiMarketChoices, kalshiQuotePreview, requestKalshiMarket } from "./kalshi-history";
 
 type Feedback = { author: string; text: string };
@@ -34,6 +34,7 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
   const [busy, setBusy] = useState(false);
   const [aiError, setAiError] = useState("");
   const [pending, setPending] = useState<Bot | null>(null);
+  const [replayVersions, setReplayVersions] = useState<Record<string, number>>({});
   const request = useRef<ActiveRequest | null>(null);
   const pendingRef = useRef<Bot | null>(null);
   const editingRef = useRef(false);
@@ -296,10 +297,15 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
     setRuns((current) => [...runs, ...current].slice(0, 30));
   }
 
+  function setReplayVersion(id: string, version: number) {
+    setReplayVersions((current) => ({ ...current, [id]: version }));
+  }
+
   return {
     state, bot, subject, target, ready, syncStatus, storageError, retrySync, reloadWorkspace,
     validation, latest, dirty, select, create, beginNew, commitNew, startChat, nameChat, remove, fork, updateDraft, setChat, setKalshiTarget, save, savePaperTarget, dismissPaperPrompt,
     prompt, setPrompt, feedback, setFeedback, proposal, setProposal, busy, aiError, generate, stale, isProposalStale, apply, applyProposal, record,
+    replayVersions, setReplayVersion,
   };
 }
 

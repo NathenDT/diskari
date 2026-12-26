@@ -285,7 +285,10 @@ describe("Kalshi chat targets and replay", () => {
     expect(await (await replay()).json()).toEqual(summary);
     expect(summary.skipped).toEqual([{ ticker: missing, reason: expect.stringMatching(/enough quotes/) }]);
     expect(summary.markets).toMatchObject([
-      { ticker: normal, from: quoteTime(-2), to: quoteTime(1), netPnl: 11600, fills: 1 },
+      { ticker: normal, from: quoteTime(-2), to: quoteTime(1), netPnl: 11600, fills: 1, trades: [
+        { type: "entry", time: quoteTime(-1), side: "yes", contracts: 2 },
+        { type: "settlement", time: quoteTime(1), side: "yes", contracts: 2 },
+      ] },
       { ticker: oldMarket.ticker, outcome: "no", netPnl: -8400, fills: 1 },
     ]);
     expect(summary.markets.reduce((sum, market) => sum + market.netPnl, 0)).toBe(3200);

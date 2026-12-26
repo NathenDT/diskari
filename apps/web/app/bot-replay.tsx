@@ -1,10 +1,30 @@
 "use client";
 
-import { formatMoney, formatUtcInput } from "@diskari/core";
-import type { ChatReplayState, ReplayInput } from "@diskari/workspace";
+import { formatMoney, formatUtcInput, type KalshiReplaySummary } from "@diskari/core";
+import { replayVersionLabel, type ChatReplayState, type ReplayInput } from "@diskari/workspace";
+import { useState } from "react";
 
-export function BotReplay({ state, retry }: { state?: ChatReplayState; retry: (input: ReplayInput) => void }) {
-  if (!state) return <p className="text-muted">Replay details are unavailable on this device.</p>;
+function TradeLog({ trades }: { trades: KalshiReplaySummary["markets"][number]["trades"] }) {
+  const [limit, setLimit] = useState(20);
+  return <>
+    <h3>Trade log (UTC)</h3>
+    {trades === undefined ? <p>Run a new replay to load trade details.</p>
+      : trades.length === 0 ? <p>No trades in this replay.</p>
+      : <ul>{trades.slice(0, limit).map((trade, index) => <li key={index}>
+        {formatUtcInput(trade.time).replace("T", " ")} · {trade.type} · {trade.contracts} {trade.side.toUpperCase()} at {formatMoney(trade.price)} · Fee {formatMoney(trade.fee)}
+        {trade.realizedPnl !== undefined && ` · Realized P&L ${formatMoney(trade.realizedPnl, true)}`}
+      </li>)}</ul>}
+    {trades && trades.length > limit && <button type="button" className="secondary-button" onClick={() => setLimit(limit + 20)}>Show more trades</button>}
+  </>;
+}
+
+export function BotReplay({ state, version, retry, onOpenReplay }: {
+  state?: ChatReplayState; version?: number; retry: (input: ReplayInput) => void; onOpenReplay?: () => void;
+}) {
+  if (!state) return <div>
+    <p className="text-muted">Replay details are unavailable on this device. Run a new replay to see the trade log.</p>
+    {onOpenReplay && <button type="button" className="secondary-button" onClick={onOpenReplay}>Open replay</button>}
+  </div>;
   if (state.status === "loading") return <p role="status" className="text-muted">Replaying settled Kalshi markets…</p>;
   if (state.status === "error") return <div className="chat-replay">
     <p role="alert">{state.message}</p>
@@ -17,7 +37,7 @@ export function BotReplay({ state, retry }: { state?: ChatReplayState; retry: (i
   return <section className="chat-replay" aria-label="Kalshi replay results">
     <div>
       <h2>Historical replay</h2>
-      <p className="text-muted">{summary.target.ticker} · {summary.markets.length} {summary.markets.length === 1 ? "market" : "markets"} replayed</p>
+      <p className="text-muted">{version === undefined ? "Strategy snapshot" : replayVersionLabel(version)} · {summary.target.ticker} · {summary.markets.length} {summary.markets.length === 1 ? "market" : "markets"} replayed</p>
     </div>
     {summary.markets.length > 0 ? <>
       <dl className="chat-replay-metrics">
@@ -31,6 +51,7 @@ export function BotReplay({ state, retry }: { state?: ChatReplayState; retry: (i
           <p><time dateTime={new Date(market.from).toISOString()}>{formatUtcInput(market.from).replace("T", " ")}</time>
             {" – "}<time dateTime={new Date(market.to).toISOString()}>{formatUtcInput(market.to).replace("T", " ")}</time> UTC</p>
           <p>Settled {market.outcome.toUpperCase()} · {market.fills} {market.fills === 1 ? "fill" : "fills"} · {formatMoney(market.drawdown)} max drawdown</p>
+          <TradeLog trades={market.trades} />
         </details>)}
       </div>
     </> : <p>No usable settled market history was available.</p>}

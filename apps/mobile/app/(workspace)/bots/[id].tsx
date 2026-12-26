@@ -30,12 +30,7 @@ export default function BotDetail() {
   </Page>;
   if (model.subject?.id !== bot.id) return null;
 
-  function replay() {
-    const revision = model.save();
-    if (revision) router.navigate({ pathname: "/replay", params: { opened: String(Date.now()) } });
-  }
-
-  return <BotChat key={bot.id} onSave={() => model.save()} onReplay={replay}
+  return <BotChat key={bot.id} onSave={() => model.save()}
     hosting={!beta && <BotHosting status={hosting.status(bot.id)} />}
     paper={active && (beta ? <BetaEnrollment /> : <PaperDeployment model={model} onDeploymentChange={hosting.refresh} />)}
     toolbar={<>{!beta && <BotShare bot={bot} />}<DeleteBot id={bot.id} name={bot.draft.name.trim() || "Untitled strategy"} onDeleted={() => router.dismissTo("/bots")} /></>} />;

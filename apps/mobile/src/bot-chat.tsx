@@ -1,14 +1,15 @@
-import { agentAccess, betaMarketLabel, betaPromptExample, kalshiChatExamples, sameKalshiTarget } from "@diskari/core";
-import { useBotChatReplay } from "@diskari/workspace";
+import { agentAccess, betaMarket, betaMarketLabel, betaPromptExample, betaStrategyExample, examples, kalshiChatExamples, sameKalshiTarget } from "@diskari/core";
+import { replayVersionLabel, useBotChatReplay } from "@diskari/workspace";
 import { useRouter } from "expo-router";
-import { useRef, useState, type ComponentRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BotReplay } from "./bot-replay";
 import { mobileAccessToken, paperTargetUrl, useMobileWorkspace } from "./context";
+import { HistoricalReplay } from "./historical-replay";
 import { ChatKalshiQuote } from "./kalshi-quotes";
 import { RuleEditor, StrategyPreview } from "./strategy-editor";
-import { Button, colors, Field, fonts, Icon, IconButton, InlineMessage, Label, layout, Page } from "./ui";
+import { Button, Card, colors, Field, fonts, Icon, IconButton, InlineMessage, Label, layout, Page } from "./ui";
 import { appendTranscript, useVoiceInput } from "./voice-input";
 import { WorkspaceSync } from "./workspace-sync";
 
@@ -45,10 +46,10 @@ function Composer({ label, placeholder, value, waiting, compact, onChange, onSen
   </View>;
 }
 
-export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, hosting }: {
-  creating?: boolean; onSave: () => void; onReplay: () => void; toolbar?: ReactNode; paper?: ReactNode; hosting?: ReactNode;
+export function BotChat({ creating = false, onSave, toolbar, paper, hosting }: {
+  creating?: boolean; onSave: () => void; toolbar?: ReactNode; paper?: ReactNode; hosting?: ReactNode;
 }) {
-  const { model, chat, chatReplays, beta, plan } = useMobileWorkspace();
+  const { model, chat, chatReplays, beta, betaPaper, plan } = useMobileWorkspace();
   const router = useRouter();
   const { subject, target } = model;
   const botId = subject?.id;
@@ -62,14 +63,33 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
   const [draft, setDraft] = useState("");
   const [answer, setAnswer] = useState("");
   const [strategyOpen, setStrategyOpen] = useState(false);
-  const [tab, setTab] = useState<"Chat" | "Activity" | "Strategy">("Chat");
-  const tabbed = !creating && !beta;
+  const tabs = ["Chat", "Strategy", "Replay", "Paper"] as const;
+  type Tab = typeof tabs[number];
+  const [tab, setTab] = useState<Tab>(subject?.source ? "Strategy" : "Chat");
+  const [replayOpened, setReplayOpened] = useState(false);
+  const [paperOpened, setPaperOpened] = useState(false);
+  const [sampleRound, setSampleRound] = useState<number>();
+  const round = betaPaper.view?.round;
+  useEffect(() => {
+    if (beta && replayOpened && round !== undefined) setSampleRound((current) => current ?? round - 1);
+  }, [beta, replayOpened, round]);
+  const syntheticMarket = useMemo(() => sampleRound === undefined ? undefined : betaMarket(sampleRound), [sampleRound]);
+  const tabbed = !creating;
+
+  function openTab(next: Tab) {
+    setTab(next);
+    if (next === "Replay") setReplayOpened(true);
+    if (next === "Paper") setPaperOpened(true);
+  }
   const thread = useRef<ComponentRef<typeof ScrollView>>(null);
   const started = messages.length > 0;
   const openQuestion = messages.findLastIndex((message, index) => message.role === "assistant" && message.kind === "question"
     && !messages.slice(index + 1).some((later) => later.role === "user"));
   const canSave = model.ready && model.dirty && model.validation.success && !waiting;
-  const canOpenReplay = model.ready && model.validation.success && !waiting;
+  const currentVersion = replayVersionLabel(model.dirty ? 0 : model.latest?.number ?? 0);
+  const lastReplay = messages.findLast((message) => message.role === "assistant" &&
+    (message.kind === "replay" || (message.kind === "proposal" && message.replay)));
+  const example = beta ? betaStrategyExample : examples[1];
 
   function send(text: string) {
     if (!text.trim() || waiting) return;
@@ -83,6 +103,18 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
       ? "Describe the event and how the bot should trade." : "Describe the change. Diskari will match the Kalshi market."}
     onSend={() => send(draft)} compact={started} />;
 
+  const targetForm = targetPicker && !target && <View style={layout.inset}>
+    <Field label="Kalshi market or series ticker" value={ticker} onChangeText={setTicker}
+      placeholder="e.g. KXBTC15M" maxLength={80} autoCapitalize="characters" editable={!checkingTarget} />
+    {targetError !== "" && <InlineMessage error>{targetError}</InlineMessage>}
+    <View style={layout.row}>
+      <Button disabled={checkingTarget} onPress={closePicker}>Cancel</Button>
+      <Button variant="primary" disabled={!ticker.trim() || !canRun} onPress={() => void connectAndReplay()}>
+        {checkingTarget ? "Verifying ticker…" : "Link and replay"}
+      </Button>
+    </View>
+  </View>;
+
   return <SafeAreaView edges={["top", "left", "right"]} style={layout.page}>
     <KeyboardAvoidingView style={layout.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <View style={styles.screen}>
@@ -93,29 +125,47 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
             {hosting}
             {toolbar}
           </View>
-          <View style={layout.row}>
-            {!beta && tab === "Chat" && <Button icon="play-outline" disabled={!canRun || (targetPicker && !target)}
+          {tab === "Chat" && <View style={layout.row}>
+            {!beta && <Button icon="play-outline" disabled={!canRun || (targetPicker && !target)}
               expanded={target ? undefined : targetPicker} onPress={runCurrent}>Run replay</Button>}
-            {!beta && !creating && <Button icon="play-outline" disabled={!canOpenReplay} onPress={onReplay}>
-              {model.dirty ? "Save and open replay" : "Open in replay"}
-            </Button>}
+            {tabbed && <Label muted>Current rules · {currentVersion}</Label>}
             {!tabbed && <Button icon="options-outline" onPress={() => setStrategyOpen(true)}>Strategy</Button>}
-          </View>
-          {tabbed && <View accessibilityRole="tablist" style={styles.tabs}>
-            {(["Chat", "Activity", "Strategy"] as const).map((item) => <Pressable key={item}
-              accessibilityRole="tab" accessibilityState={{ selected: tab === item }} onPress={() => setTab(item)}
+          </View>}
+          {tabbed && <View accessibilityRole="tablist" accessibilityLabel="Bot workspace" style={styles.tabs}>
+            {tabs.map((item) => <Pressable key={item}
+              accessibilityRole="tab" aria-selected={tab === item} onPress={() => openTab(item)}
               style={[styles.tab, tab === item && styles.selectedTab]}>
               <Text style={[styles.tabLabel, tab === item && styles.selectedTabLabel]}>{item}</Text>
             </Pressable>)}
           </View>}
         </View>
         <WorkspaceSync showSynced />
-        {tabbed && tab === "Activity" && <ScrollView style={layout.flex} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.thread}>
+        {tabbed && paperOpened && <ScrollView style={[layout.flex, tab !== "Paper" && styles.hidden]}
+          keyboardShouldPersistTaps="handled" contentContainerStyle={styles.thread}>
           {paper}
+        </ScrollView>}
+        {tabbed && replayOpened && <ScrollView style={[layout.flex, tab !== "Replay" && styles.hidden]}
+          keyboardShouldPersistTaps="handled" contentContainerStyle={styles.thread}>
+          {!beta && <Card title="Linked Kalshi market" note={`${currentVersion} · ${target
+            ? `${target.title} · ${target.ticker}` : "Choose a market or use the quote history below."}`}>
+            <Button disabled={!canRun || (targetPicker && !target)} onPress={runCurrent}>
+              {target ? "Replay linked market" : "Link Kalshi market"}
+            </Button>
+            {tab === "Replay" && targetForm}
+            {botId && lastReplay?.role === "assistant" && <BotReplay
+              version={lastReplay.kind === "replay" ? lastReplay.revision : 0}
+              state={chatReplays.result(botId, lastReplay.id)}
+              retry={(input) => { void chatReplays.run(botId, lastReplay.id, input); }} />}
+          </Card>}
+          {(!beta || syntheticMarket) ? <HistoricalReplay scoped syntheticMarket={syntheticMarket} editBot={() => openTab("Strategy")} />
+            : <Card title="Replay">
+              <InlineMessage error={!!betaPaper.error}>{betaPaper.error || "Syncing the market clock…"}</InlineMessage>
+              {betaPaper.error && <Button onPress={betaPaper.refreshNow}>Retry market clock</Button>}
+            </Card>}
         </ScrollView>}
         {tabbed && tab === "Strategy" && <ScrollView style={layout.flex} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.thread}>
           <RuleEditor model={model} creating={false} beta={beta} agentAllowed={agentAccess(plan)} onSave={onSave} />
-          <StrategyPreview model={model} creating={false} onReplay={onReplay} />
+          {!beta && <StrategyPreview model={model} onReplay={() => openTab("Replay")} />}
         </ScrollView>}
         {(!tabbed || tab === "Chat") && <>
           {beta && creating && <Label muted>Paper trading · {betaMarketLabel}</Label>}
@@ -126,6 +176,10 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
             {!started && <>
               <Text accessibilityRole="header" style={styles.heading}>{creating ? "What should this bot do?" : "How should this strategy change?"}</Text>
               {!tabbed && composer}
+              {creating && <Button onPress={() => {
+                const bot = model.fork(example);
+                router.replace({ pathname: "/bots/[id]", params: { id: bot.id } });
+              }}>{`Use the ${example.strategy.name} example`}</Button>}
               <View style={styles.examples}>
                 {(beta ? [betaPromptExample] : kalshiChatExamples(Boolean(target))).map(({ label, description, text }) =>
                   <Pressable key={label} accessibilityRole="button" onPress={() => send(text)} disabled={waiting}
@@ -142,6 +196,8 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
                 ? <InlineMessage key={message.id} error>{message.text}</InlineMessage>
                 : <Label key={message.id}>{message.text}</Label>;
               const replay = !beta && botId && (message.kind === "replay" || (message.kind === "proposal" && message.replay)) && <BotReplay
+                version={message.kind === "replay" ? message.revision : 0}
+                onOpenReplay={creating ? undefined : () => openTab("Replay")}
                 state={chatReplays.result(botId, message.id)} retry={(input) => { void chatReplays.run(botId, message.id, input); }} />;
               if (message.kind === "replay") return replay && <View key={message.id}>{replay}</View>;
               if (message.kind === "question") {
@@ -179,19 +235,8 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
                 {replay}
               </View>;
             })}
-            {targetPicker && !target && <View style={layout.inset}>
-              <Field label="Kalshi market or series ticker" value={ticker} onChangeText={setTicker}
-                placeholder="e.g. KXBTC15M" maxLength={80} autoCapitalize="characters" editable={!checkingTarget} />
-              {targetError !== "" && <InlineMessage error>{targetError}</InlineMessage>}
-              <View style={layout.row}>
-                <Button disabled={checkingTarget} onPress={closePicker}>Cancel</Button>
-                <Button variant="primary" disabled={!ticker.trim() || !canRun} onPress={() => void connectAndReplay()}>
-                  {checkingTarget ? "Verifying ticker…" : "Link and replay"}
-                </Button>
-              </View>
-            </View>}
+            {targetForm}
             {pending && <Label muted>Drafting the strategy…</Label>}
-            {beta && paper}
           </ScrollView>
           {!creating && canSave && <View style={styles.save}><Button variant="primary" onPress={onSave}>Save revision</Button></View>}
           {(tabbed || started) && openQuestion < 0 && composer}
@@ -203,7 +248,7 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
       <Page standalone>
         <Button icon="arrow-back" variant="text" style={styles.back} onPress={() => setStrategyOpen(false)}>Back to chat</Button>
         <RuleEditor model={model} creating={creating} beta={beta} agentAllowed={agentAccess(plan)} onSave={() => { onSave(); if (creating) setStrategyOpen(false); }} />
-        {!beta && <StrategyPreview model={model} creating={creating} onReplay={() => { setStrategyOpen(false); onReplay(); }} />}
+        {!beta && <StrategyPreview model={model} />}
       </Page>
     </Modal>}
   </SafeAreaView>;
@@ -212,6 +257,7 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
 const styles = StyleSheet.create({
   screen: { flex: 1, width: "100%", maxWidth: 680, alignSelf: "center", padding: 16, gap: 12 },
   toolbar: { gap: 8, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: colors.line },
+  hidden: { display: "none" },
   tabs: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: colors.line },
   tab: { flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", borderBottomWidth: 2, borderBottomColor: "transparent" },
   selectedTab: { borderBottomColor: colors.accent },

@@ -72,6 +72,9 @@ async function replayMarket({ market, archived }: Candidate, strategy: StrategyS
   return {
     ticker: market.ticker, title: built.label, ...range, outcome: market.result,
     netPnl: result.netPnl, drawdown: result.drawdown, fills: result.fillCount,
+    trades: result.trades.map(({ type, time, side, contracts, price, fee, realizedPnl }) => ({
+      type, time, side, contracts, price, fee, realizedPnl,
+    })),
   };
 }
 

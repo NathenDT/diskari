@@ -229,8 +229,8 @@ export function StrategyPreview({ model, onReplay, intent = "save" }: { model: W
           <div><span>Simulated fills</span><strong>{sample.fillCount}</strong></div>
         </div></> : <p className="notice">Finish the strategy fields to preview a sample replay.</p>}
     </div>
-    <button className="preview-button" disabled={!model.ready || !model.validation.success || (intent === "create" && !model.dirty)} onClick={onReplay}>
-      {intent === "create" ? <><Plus size={16} /> Create bot</> : <><Play size={16} /> {model.dirty ? "Save and open replay" : "Open in replay"}</>}
+    <button className="preview-button" disabled={!model.ready || (intent === "create" && (!model.dirty || !model.validation.success))} onClick={onReplay}>
+      {intent === "create" ? <><Plus size={16} /> Create bot</> : <><Play size={16} /> Open replay</>}
     </button>
   </aside>;
 }
