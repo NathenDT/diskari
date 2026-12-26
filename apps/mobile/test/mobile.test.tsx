@@ -5,7 +5,7 @@ import { betaRoundMs, betaStartingCash, csvTemplate, markets, starterStrategy, t
 import { AuthApiError, createClient, type AuthChangeEvent, type Session } from "@supabase/supabase-js";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { accountId, savedWorkspace, starterId, workspaceServer } from "../../../test/support/workspace-server";
+import { accountId, otherPost, publishedTarget, savedWorkspace, starterId, workspaceServer } from "../../../test/support/workspace-server";
 import WorkspaceLayout from "../app/(workspace)/_layout";
 import Bots from "../app/(workspace)/bots";
 import NewBot from "../app/(workspace)/bots/new";
@@ -641,7 +641,7 @@ it("shows the iOS workspace tabs and signs out from Settings", async () => {
 it("replies and opens a private fork from the mobile feed", async () => {
   const { server } = connect(session);
   server.fail.feed = true;
-  await workspace(<Feed />);
+  const go = await workspace(<Feed />);
   expect(await screen.findByText(/couldn’t load the feed/)).toBeTruthy();
   server.fail.feed = false;
   await click("Retry");
@@ -659,9 +659,28 @@ it("replies and opens a private fork from the mobile feed", async () => {
   await click("Delete reply");
   await waitFor(() => expect(screen.queryByText("I used this on the demo quotes.")).toBeNull());
   await click("Back to discussions");
-  await click(screen.getAllByRole("button", { name: "Use this bot" }).at(-1)!);
-  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.source?.creator).toBe("fellow.reader"));
-  expect(native.push).toHaveBeenCalledWith({ pathname: "/bots/[id]", params: { id: server.writes.at(-1)!.bots.at(-1)!.id } });
+  const repost = screen.getByText("tester reposted").parentElement!;
+  await click(within(repost).getByRole("button", { name: "Use this bot" }));
+  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)).toMatchObject({
+    source: { exampleId: otherPost, creator: "fellow.reader" },
+    kalshiTarget: publishedTarget,
+    revisions: [{ number: 1, strategy: { ...starterStrategy, side: "no" }, kalshiTarget: publishedTarget }],
+  }));
+  const id = server.writes.at(-1)!.bots.at(-1)!.id;
+  expect(native.push).toHaveBeenCalledWith({ pathname: "/bots/[id]", params: { id } });
+  go(`/bots/${id}`, <BotDetail />, { id });
+  expect(await screen.findByText(`${publishedTarget.title} · ${publishedTarget.ticker}`)).toBeTruthy();
+});
+
+it("prompts for a target when opening a legacy copy on mobile", async () => {
+  const initial = savedWorkspace();
+  initial.bots[0].source = { exampleId: otherPost, creator: "fellow.reader", name: starterStrategy.name };
+  connect(session, workspaceServer(initial));
+  native.params = { id: starterId };
+  await workspace(<BotDetail />, `/bots/${starterId}`);
+  expect(await screen.findByText("Choose a Kalshi market or series to replay or deploy this bot.")).toBeTruthy();
+  await click("Run replay");
+  expect(screen.getByLabelText("Kalshi market or series ticker")).toBeTruthy();
 });
 
 it("keeps a mobile post draft on cancel and returns to the feed after posting", async () => {

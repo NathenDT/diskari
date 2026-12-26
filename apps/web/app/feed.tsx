@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, GitFork, Heart, MessageCircle, Repeat2, SquarePe
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   authorNameFromEmail, centUnits, conditionLabel, exampleFromPost, feedBodyMax, feedCommentBodyMax, feedSourceId,
-  formatFeedTime, formatMoney, sideLabel, type CommunityExample, type FeedComment, type PaperReturnSnapshot, type StrategySpec,
+  formatFeedTime, formatMoney, sideLabel, type CommunityExample, type FeedComment,
 } from "@diskari/core";
 import { savedBotSnapshots, useDemoDiscussion, useFeed, type Bot, type FeedEntry, type FeedTab, type FeedThread, type useBotHosting } from "@diskari/workspace";
 import { PaperReturnMini } from "./chart";
@@ -108,12 +108,12 @@ export function Feed({ onFork, ready, bots, accountId, email, shareBot, paperFor
     const posted = await feed.publish({
       authorName: author,
       body,
-      marketId: selected.marketId,
-      strategy: selected.strategy,
-    }, includeReturns && attachment ? {
-      botId: selected.id, revisionNumber: selected.revisionNumber, runId: attachment.runId,
-      throughSequence: attachment.snapshot.points.at(-1)![2],
-    } : undefined);
+      botId: selected.id,
+      revisionNumber: selected.revisionNumber,
+      returns: includeReturns && attachment ? {
+        runId: attachment.runId, throughSequence: attachment.snapshot.points.at(-1)![2],
+      } : undefined,
+    });
     if (posted) {
       setBody("");
       setIncludeReturns(false);
@@ -276,7 +276,7 @@ function PostCard({ post, accountId, authorName, open, demo, thread, ready, onOp
         </button>}
       </header>
       <p className="feed-body">{post.body}</p>
-      <BotCard strategy={post.strategy} paperReturn={post.paperReturn} ready={ready} onFork={onFork} />
+      <BotCard post={post} ready={ready} onFork={onFork} />
       <div className="feed-actions">
         <button className="feed-action" type="button" onClick={open ? () => reply.current?.focus() : onOpen}>
           <MessageCircle size={16} aria-hidden="true" /> {commentCount ? commentsLabel : "Reply"}
@@ -336,9 +336,10 @@ function Reply({ comment, onDelete }: { comment: FeedComment; onDelete?: () => v
   </div>;
 }
 
-function BotCard({ strategy, paperReturn, ready, onFork }: {
-  strategy: StrategySpec; paperReturn?: PaperReturnSnapshot | null; ready: boolean; onFork?: () => void;
+function BotCard({ post, ready, onFork }: {
+  post: FeedEntry; ready: boolean; onFork?: () => void;
 }) {
+  const { strategy, paperReturn, kalshiTarget } = post;
   return <div className={`feed-bot${paperReturn ? " has-paper-return" : ""}`}>
     <div className="feed-bot-rules">
       <div className="feed-bot-title">
@@ -346,6 +347,7 @@ function BotCard({ strategy, paperReturn, ready, onFork }: {
         <span className={`side-tag ${strategy.side}`}><span aria-hidden="true" />{sideLabel(strategy.side)}</span>
       </div>
       {strategy.description && <p>{strategy.description}</p>}
+      {kalshiTarget && <p>{kalshiTarget.title} · {kalshiTarget.ticker}</p>}
       <span className="feed-entry-label">Entry rules</span>
       <ul aria-label="Entry conditions">
         {strategy.entry.conditions.map((condition, index) => <li key={index}>{conditionLabel(condition)}</li>)}
