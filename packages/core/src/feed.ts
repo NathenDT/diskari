@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { CommunityExample } from "./fixtures";
+import { kalshiTarget } from "./kalshi-target";
 import { strategySpec } from "./strategy";
 
 export const feedBodyMax = 500;
@@ -13,14 +14,26 @@ export const paperReturnSnapshot = z.strictObject({
 
 export type PaperReturnSnapshot = z.infer<typeof paperReturnSnapshot>;
 
-export const feedPostInput = z.strictObject({
+const feedMessage = z.strictObject({
   authorName: z.string().trim().min(1).max(40),
   body: z.string().trim().min(1).max(feedBodyMax),
-  marketId: z.string().trim().min(1).max(80),
-  strategy: strategySpec,
 });
 
-export const feedPost = feedPostInput.extend({
+export const feedPostInput = feedMessage.extend({
+  botId: z.string().regex(/^[A-Za-z0-9-]{1,80}$/),
+  revisionNumber: z.number().int().positive(),
+  returns: z.strictObject({
+    runId: z.uuid(),
+    throughSequence: z.number().int().positive(),
+  }).optional(),
+});
+
+export const feedPost = feedMessage.extend({
+  marketId: z.string().trim().min(1).max(80),
+  strategy: strategySpec,
+  revisionNumber: z.number().int().positive().nullish(),
+  kalshiTarget: kalshiTarget.nullish(),
+  sourcePostId: z.uuid().nullish(),
   id: z.uuid(),
   userId: z.uuid(),
   createdAt: z.string().min(1),
@@ -61,11 +74,12 @@ export function authorNameFromEmail(email: string) {
 
 export function exampleFromPost(post: FeedPost): CommunityExample {
   return {
-    id: post.id,
+    id: feedSourceId(post),
     creator: post.originalAuthorName ?? post.authorName,
     category: "Feed",
     marketId: post.marketId,
     strategy: post.strategy,
+    ...(post.kalshiTarget ? { kalshiTarget: post.kalshiTarget } : {}),
     comments: [],
   };
 }

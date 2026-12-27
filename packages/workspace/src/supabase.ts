@@ -84,7 +84,7 @@ export function createSupabaseWorkspaceStore(client: () => SupabaseClient, _acco
   };
 }
 
-const feedColumns = "id, user_id, author_name, body, market_id, strategy, created_at, repost_of, original_author_name, paper_return";
+const feedColumns = "id, user_id, author_name, body, market_id, strategy, created_at, repost_of, original_author_name, paper_return, revision_number, kalshi_target, source_post_id";
 
 type FeedRow = {
   id: string;
@@ -97,6 +97,9 @@ type FeedRow = {
   repost_of: string | null;
   original_author_name: string | null;
   paper_return?: unknown;
+  revision_number?: number | null;
+  kalshi_target?: unknown;
+  source_post_id?: string | null;
 };
 
 type HydratedRow = FeedRow & {
@@ -127,6 +130,9 @@ function readFeedPost(row: FeedRow) {
     createdAt: row.created_at,
     repostOf: row.repost_of,
     originalAuthorName: row.original_author_name,
+    revisionNumber: row.revision_number,
+    kalshiTarget: row.kalshi_target,
+    sourcePostId: row.source_post_id,
     ...(row.paper_return ? { paperReturn: row.paper_return } : {}),
   });
   return parsed.success ? parsed.data : null;
@@ -180,22 +186,7 @@ export type FeedEntry = FeedPost & {
 
 export type FeedPageCursor = { createdAt: string; id: string };
 
-export type FeedReturnSource = {
-  botId: string;
-  revisionNumber: number;
-  runId: string;
-  throughSequence: number;
-};
-
 export function createFeedClient(client: SupabaseClient) {
-  async function insertPost(row: Record<string, unknown>) {
-    const { data, error } = await client.from("feed_posts").insert(row).select(feedColumns).single();
-    if (error) throw error;
-    const post = readFeedPost(data as FeedRow);
-    if (!post) throw new Error("Diskari couldn’t read the post it saved.");
-    return post;
-  }
-
   return {
     async latestPage(cursor: FeedPageCursor | null) {
       const { data, error } = await client.rpc("feed_latest_page", {
@@ -235,42 +226,28 @@ export function createFeedClient(client: SupabaseClient) {
       });
       return { comments, hasMore: Boolean(payload?.has_more) };
     },
-    async create(userId: string, input: FeedPostInput, returns?: FeedReturnSource) {
+    async create(input: FeedPostInput) {
       const parsed = feedPostInput.parse(input);
-      if (returns) {
-        const { data, error } = await client.rpc("publish_feed_bot_with_returns", {
-          p_author_name: parsed.authorName, p_body: parsed.body, p_bot_id: returns.botId,
-          p_revision_number: returns.revisionNumber, p_run_id: returns.runId, p_through_sequence: returns.throughSequence,
-        }).single();
-        if (error) throw error;
-        const post = readFeedPost(data as FeedRow);
-        if (!post) throw new Error("Diskari couldn’t read the post it saved.");
-        return post;
-      }
-      return insertPost({
-        user_id: userId,
-        author_name: parsed.authorName,
-        body: parsed.body,
-        market_id: parsed.marketId,
-        strategy: parsed.strategy,
-      });
+      const { data, error } = await client.rpc("publish_feed_bot", {
+        p_author_name: parsed.authorName, p_body: parsed.body, p_bot_id: parsed.botId,
+        p_revision_number: parsed.revisionNumber,
+        p_run_id: parsed.returns?.runId, p_through_sequence: parsed.returns?.throughSequence,
+      }).single();
+      if (error) throw error;
+      const post = readFeedPost(data as FeedRow);
+      if (!post) throw new Error("Diskari couldn’t read the post it saved.");
+      return post;
     },
     async repost(userId: string, authorName: string, source: FeedPost) {
-      const parsed = feedPostInput.parse({
-        authorName,
-        body: source.body,
-        marketId: source.marketId,
-        strategy: source.strategy,
-      });
-      return insertPost({
+      const { data, error } = await client.from("feed_posts").insert({
         user_id: userId,
-        author_name: parsed.authorName,
-        body: parsed.body,
-        market_id: parsed.marketId,
-        strategy: parsed.strategy,
+        author_name: authorName.trim(),
         repost_of: feedSourceId(source),
-        original_author_name: source.originalAuthorName ?? source.authorName,
-      });
+      }).select(feedColumns).single();
+      if (error) throw error;
+      const post = readFeedPost(data as FeedRow);
+      if (!post) throw new Error("Diskari couldn’t read the post it saved.");
+      return post;
     },
     async remove(id: string) {
       const { data, error } = await client.from("feed_posts").delete().eq("id", id).select("id");

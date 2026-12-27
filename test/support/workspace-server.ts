@@ -1,4 +1,4 @@
-import { betaRoundMs, betaStartingCash, starterStrategy, toDraft, trialDays, type AccountPlan, type PaperReturnSnapshot } from "../../packages/core/src";
+import { betaRoundMs, betaStartingCash, starterStrategy, toDraft, trialDays, type AccountPlan, type KalshiTarget, type PaperReturnSnapshot } from "../../packages/core/src";
 import type { BetaFill, BetaRun } from "../../packages/workspace/src/beta-paper";
 import { btc15mBot, type BotWorkspace } from "../../packages/workspace/src/persistence";
 
@@ -6,7 +6,8 @@ export const accountId = "00000000-0000-4000-8000-000000000001";
 export const starterId = "initial-closing-bell";
 const marketId = "rate-decision";
 const otherUser = "10000000-0000-4000-8000-000000000001";
-const otherPost = "20000000-0000-4000-8000-000000000001";
+export const otherPost = "20000000-0000-4000-8000-000000000001";
+export const publishedTarget: KalshiTarget = { kind: "market", ticker: "KXBTC15M-PUBLISHED", title: "Bitcoin at the close" };
 const createdAt = "2025-03-19T19:00:00Z";
 export const adminPlan: AccountPlan = {
   role: "admin", trialStartedAt: null, trialEndsAt: null, requestedPlan: null, activePlan: null, checkedAt: createdAt,
@@ -40,6 +41,7 @@ export function workspaceServer(workspace: BotWorkspace = savedWorkspace(), pape
     body: "Try a smaller position in the final hour.", market_id: marketId,
     strategy: { ...starterStrategy, side: "no" }, created_at: createdAt,
     repost_of: null as string | null, original_author_name: null as string | null, paper_return: null as PaperReturnSnapshot | null,
+    revision_number: 3 as number | null, kalshi_target: publishedTarget as KalshiTarget | null, source_post_id: null as string | null,
   }];
   let comments: { id: string; post_id: string; user_id: string; author_name: string; body: string; created_at: string }[] = [];
   let likes: { post_id: string; user_id: string }[] = [];
@@ -135,17 +137,21 @@ export function workspaceServer(workspace: BotWorkspace = savedWorkspace(), pape
         }])),
       });
     }
-    if (path.endsWith("/rpc/publish_feed_bot_with_returns")) {
+    if (path.endsWith("/rpc/publish_feed_bot")) {
       const bot = workspace.bots.find((item) => item.id === body.p_bot_id);
       const revision = bot?.revisions.at(-1);
-      const run = paperRuns.find((item) => item.id === body.p_run_id && item.bot_id === bot?.id);
-      const returns = run && snapshot(run, body.p_through_sequence);
-      if (!bot || !revision || !returns || returns.revisionNumber !== revision.number) {
+      if (!bot || !revision || revision.number !== body.p_revision_number) {
+        return Response.json({ message: "Save first" }, { status: 400 });
+      }
+      const run = paperRuns.find((item) => item.id === body.p_run_id && item.bot_id === bot.id);
+      const returns = run ? snapshot(run, body.p_through_sequence) : null;
+      if (body.p_run_id && returns?.revisionNumber !== revision.number) {
         return Response.json({ message: "Returns unavailable" }, { status: 400 });
       }
       const post = {
         id: nextId(), created_at: createdAt, user_id: accountId, author_name: body.p_author_name, body: body.p_body,
         market_id: bot.suggestedMarketId, strategy: revision.strategy, paper_return: returns, repost_of: null, original_author_name: null,
+        revision_number: revision.number, kalshi_target: revision.kalshiTarget ?? null, source_post_id: bot.source?.exampleId ?? null,
       };
       posts.unshift(post);
       return Response.json(post);
@@ -248,8 +254,10 @@ export function workspaceServer(workspace: BotWorkspace = savedWorkspace(), pape
         return Response.json(url.searchParams.has("repost_of") ? posts.filter(({ repost_of }) => repost_of) : posts);
       }
       if (method === "POST") {
-        const saved = { repost_of: null, original_author_name: null, ...body, id: nextId(), created_at: createdAt,
-          paper_return: posts.find(({ id }) => id === body.repost_of)?.paper_return ?? null };
+        const original = posts.find(({ id }) => id === body.repost_of);
+        if (!original) return Response.json({ message: "Original unavailable" }, { status: 400 });
+        const saved = { ...original, user_id: body.user_id, author_name: body.author_name, id: nextId(), created_at: createdAt,
+          repost_of: original.id, original_author_name: original.author_name };
         posts.unshift(saved);
         return Response.json(saved, { status: 201 });
       }

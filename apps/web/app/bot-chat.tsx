@@ -132,6 +132,8 @@ export function BotChat({ intent, toolbar, paper, hosting }: { intent: "create" 
       {beta && intent === "create" && <p className="bot-chat-target text-muted">Paper trading · {betaMarketLabel}</p>}
       {target?.kind === "series" && <KalshiMarket key={target.ticker} series={target.ticker} compact />}
       {target?.kind === "market" && <p className="bot-chat-target text-muted">{target.title} · {target.ticker}</p>}
+      {!beta && !target && subject?.source && !targetPicker &&
+        <p className="bot-chat-target text-muted">Choose a Kalshi market or series to replay or deploy this bot.</p>}
       {model.feedback && <div className="bot-chat-feedback">
         <p><strong>Feedback from @{model.feedback.author}</strong>{model.feedback.text}</p>
         <button type="button" className="icon-button" aria-label="Remove feedback" onClick={() => model.setFeedback(null)}><X size={16} /></button>

@@ -123,6 +123,8 @@ export function BotChat({ creating = false, onSave, onReplay, toolbar, paper, ho
             onContentSizeChange={started || targetPicker ? () => thread.current?.scrollToEnd({ animated: false }) : undefined}>
             {!beta && target?.kind === "series" && !strategyOpen && <ChatKalshiQuote key={target.ticker} series={target.ticker} />}
             {!beta && target?.kind === "market" && <Label muted>{target.title} · {target.ticker}</Label>}
+            {!beta && !target && subject?.source && !targetPicker &&
+              <Label muted>Choose a Kalshi market or series to replay or deploy this bot.</Label>}
             {!started && <>
               <Text accessibilityRole="header" style={styles.heading}>{creating ? "What should this bot do?" : "How should this strategy change?"}</Text>
               {!tabbed && composer}

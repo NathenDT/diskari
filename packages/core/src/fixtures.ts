@@ -1,3 +1,4 @@
+import type { KalshiTarget } from "./kalshi-target";
 import { minuteMs, type Market } from "./market";
 import type { StrategySpec } from "./strategy";
 
@@ -88,6 +89,7 @@ export type CommunityExample = {
   creator: string;
   category: string;
   marketId: string;
+  kalshiTarget?: KalshiTarget;
   strategy: StrategySpec;
   comments: { id: string; author: string; text: string }[];
 };
