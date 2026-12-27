@@ -156,12 +156,14 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
       setWorkspace((current) => ({ ...current, activeId: existing.id }));
       return existing;
     }
+    const target = example.kalshiTarget ? { kalshiTarget: example.kalshiTarget } : {};
     const created: Bot = {
       id: nextBotId(),
       draft: toDraft(example.strategy),
-      revisions: [{ number: 1, savedAt: Date.now(), strategy: example.strategy }],
+      revisions: [{ number: 1, savedAt: Date.now(), strategy: example.strategy, ...target }],
       source: { exampleId: example.id, creator: example.creator, name: example.strategy.name },
       suggestedMarketId: example.marketId,
+      ...target,
     };
     setWorkspace((current) => ({ ...current, activeId: created.id, bots: [...current.bots, created] }));
     return created;

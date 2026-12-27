@@ -138,6 +138,8 @@ export function BotChat({ creating = false, onSave, toolbar, paper, hosting }: {
               <Text style={[styles.tabLabel, tab === item && styles.selectedTabLabel]}>{item}</Text>
             </Pressable>)}
           </View>}
+          {!beta && !target && subject?.source && !targetPicker && (tab === "Chat" || tab === "Strategy") &&
+            <Label muted>Choose a Kalshi market or series for linked replays and paper trading.</Label>}
         </View>
         <WorkspaceSync showSynced />
         {tabbed && paperOpened && <ScrollView style={[layout.flex, tab !== "Paper" && styles.hidden]}

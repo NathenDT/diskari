@@ -21,10 +21,10 @@ describe("feed posts", () => {
     const input = feedPostInput.parse({
       authorName: " mara ",
       body: "  Watch the close.  ",
-      marketId: " rate-decision ",
-      strategy: starterStrategy,
+      botId: "closing-bell",
+      revisionNumber: 2,
     });
-    expect(input).toMatchObject({ authorName: "mara", body: "Watch the close.", marketId: "rate-decision" });
+    expect(input).toEqual({ authorName: "mara", body: "Watch the close.", botId: "closing-bell", revisionNumber: 2 });
     expect(exampleFromPost(feedPost.parse(post))).toEqual({
       id: post.id,
       creator: "mara",
@@ -36,16 +36,17 @@ describe("feed posts", () => {
     expect(formatFeedTime(post.createdAt, Date.parse("2026-11-20T00:05:00.000Z"))).toBe("5m");
     expect(formatFeedTime(post.createdAt, Date.parse("2026-11-29T00:00:00.000Z"))).toBe("Nov 20");
     const repostId = "8e8d7c6b-3f2e-4a1b-9c8d-abcdefabcdef";
-    const repost = feedPost.parse({ ...post, id: repostId, repostOf: post.id, originalAuthorName: "lee" });
+    const target = { kind: "series", ticker: "KXBTC15M", title: "Bitcoin" };
+    const repost = feedPost.parse({ ...post, id: repostId, repostOf: post.id, originalAuthorName: "lee", kalshiTarget: target });
     expect(feedSourceId(repost)).toBe(post.id);
-    expect(exampleFromPost(repost).creator).toBe("lee");
+    expect(exampleFromPost(repost)).toMatchObject({ id: post.id, creator: "lee", kalshiTarget: target });
     expect(feedPost.safeParse({ ...post, repostOf: post.id, originalAuthorName: null }).success).toBe(false);
     expect(feedCommentInput.safeParse({ postId: post.id, authorName: " mara ", body: "  Tight spread. " }).data)
       .toMatchObject({ authorName: "mara", body: "Tight spread." });
   });
 
   it("rejects an empty caption and a strategy that fails the shared rules", () => {
-    expect(feedPostInput.safeParse({ ...post, body: " " }).success).toBe(false);
-    expect(feedPostInput.safeParse({ ...post, strategy: { ...starterStrategy, contracts: 0 } }).success).toBe(false);
+    expect(feedPostInput.safeParse({ authorName: "mara", body: " ", botId: "closing-bell", revisionNumber: 1 }).success).toBe(false);
+    expect(feedPost.safeParse({ ...post, strategy: { ...starterStrategy, contracts: 0 } }).success).toBe(false);
   });
 });

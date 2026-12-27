@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { feedPageSize, feedSourceId, type FeedComment, type FeedPost, type FeedPostInput } from "@diskari/core";
 import type { Bot } from "./persistence";
-import { createFeedClient, type FeedEntry, type FeedPageCursor, type FeedReturnSource } from "./supabase";
+import { createFeedClient, type FeedEntry, type FeedPageCursor } from "./supabase";
 
 export type FeedTab = "recommended" | "latest";
 export type FeedPageError = "load" | "more" | null;
@@ -54,9 +54,7 @@ export function savedBotSnapshots(bots: Bot[]) {
     return [{
       id: bot.id,
       name: strategy.name.trim() || "Untitled strategy",
-      marketId: bot.suggestedMarketId,
       revisionNumber: revision.number,
-      strategy,
     }];
   });
 }
@@ -387,12 +385,12 @@ export function useFeed(client: SupabaseClient | null, accountId: string) {
     if (modelRef.current.tabs[tab].status === "idle") void loadFirst(tab, false);
   }, [loadFirst]);
 
-  async function publish(input: FeedPostInput, returns?: FeedReturnSource) {
+  async function publish(input: FeedPostInput) {
     const feed = apiRef.current;
     if (!feed || modelRef.current.posting) return false;
     update((current) => ({ ...current, posting: true, error: "" }));
     try {
-      const post = await feed.create(accountId, input, returns);
+      const post = await feed.create(input);
       const entry = blankEntry(post);
       const token = ++generation.current.latest;
       update((current) => ({

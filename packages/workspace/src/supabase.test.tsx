@@ -26,7 +26,7 @@ const post = {
 };
 const repost = { ...post, id: repostId, user_id: accountId, author_name: "Tester", repost_of: postId, original_author_name: "Reader" };
 const reply = { id: commentId, post_id: postId, user_id: accountId, author_name: "Tester", body: "Nice replay", created_at: createdAt };
-const input = { authorName: "Tester", body: "Look at this replay", strategy: starterStrategy, marketId: starter.suggestedMarketId };
+const input = { authorName: "Tester", body: "Look at this replay", botId: starter.id, revisionNumber: 1 };
 const unavailable = () => Response.json({ message: "Unavailable", code: "test" }, { status: 503 });
 
 function hydrated(row: typeof post | typeof repost, extras: Record<string, unknown> = {}) {
@@ -280,6 +280,10 @@ describe("account feed", () => {
       posts: [hydrated(created)], has_more: false, cursor: { created_at: createdAt, id: postId },
     }));
     await act(async () => expect(await result.current.publish(input)).toBe(true));
+    expect(String(fetch.mock.calls.at(-2)?.[0])).toContain("/rpc/publish_feed_bot");
+    expect(JSON.parse(String(fetch.mock.calls.at(-2)?.[1]?.body))).toEqual({
+      p_author_name: input.authorName, p_body: input.body, p_bot_id: input.botId, p_revision_number: input.revisionNumber,
+    });
     expect(result.current.tab).toBe("latest");
     expect(result.current.posts[0].body).toBe(input.body);
 
@@ -297,7 +301,7 @@ describe("account feed", () => {
     const { client, fetch } = fakeServer();
     const api = createFeedClient(client);
     fetch.mockResolvedValueOnce(Response.json({ ...post, id: "invalid" }));
-    await expect(api.create(accountId, input)).rejects.toThrow(/read the post/);
+    await expect(api.create(input)).rejects.toThrow(/read the post/);
     fetch.mockResolvedValueOnce(Response.json({ ...reply, id: "invalid" }));
     await expect(api.comment(accountId, { postId, authorName: "Tester", body: "Nice replay" })).rejects.toThrow(/read the comment/);
     fetch.mockResolvedValueOnce(Response.json([])).mockResolvedValueOnce(Response.json([]));
@@ -330,7 +334,7 @@ describe("account feed", () => {
     });
     expect(result.current.posts).toEqual([]);
     expect(savedBotSnapshots([{ ...starter, id: "draft", revisions: [] }, starter])).toEqual([
-      { id: starter.id, marketId: starter.suggestedMarketId, revisionNumber: 1, name: starterStrategy.name, strategy: starterStrategy },
+      { id: starter.id, revisionNumber: 1, name: starterStrategy.name },
     ]);
   });
 });

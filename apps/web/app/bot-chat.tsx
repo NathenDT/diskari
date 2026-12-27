@@ -168,6 +168,8 @@ export function BotChat({ intent, toolbar, paper, hosting }: { intent: "create" 
             openTab(tabs[next]);
           }}>{item}</button>)}
       </div>
+      {!beta && !target && subject?.source && !targetPicker && (tab === "Chat" || tab === "Strategy") &&
+        <p className="bot-chat-target text-muted">Choose a Kalshi market or series for linked replays and paper trading.</p>}
     </header>}
     <div className={creating ? "bot-create-chat" : "bot-workspace-panel bot-chat-panel"} hidden={!creating && tab !== "Chat"}
       role={creating ? undefined : "tabpanel"} id="bot-panel-Chat" aria-labelledby={creating ? undefined : "bot-tab-Chat"}>

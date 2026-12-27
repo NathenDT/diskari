@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { StrictMode, type ComponentProps, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { accountId, adminPlan, savedWorkspace, starterId, workspaceServer } from "../../../test/support/workspace-server";
+import { accountId, adminPlan, otherPost, publishedTarget, savedWorkspace, starterId, workspaceServer } from "../../../test/support/workspace-server";
 import BotDetailPage, { metadata as botMetadata } from "../app/(workspace)/bots/[id]/page";
 import NewBotPage, { metadata as newBotMetadata } from "../app/(workspace)/bots/new/page";
 import BotsPage, { metadata as botsMetadata } from "../app/(workspace)/bots/page";
@@ -516,18 +516,34 @@ it("publishes a saved bot and uses discussion, like, repost, and fork actions", 
   expect(screen.queryByRole("textbox", { name: "Share a bot" })).toBeNull();
   fireEvent.click(within(mine).getByRole("button", { name: "Delete post" }));
   await waitFor(() => expect(screen.queryByText("Comparing the latest revision.")).toBeNull());
-  const originalAfterReply = screen.getAllByText("Try a smaller position in the final hour.").at(-1)!.closest("article")!;
-  fireEvent.click(within(originalAfterReply).getByRole("button", { name: "Use this bot" }));
-  expect(router.push).toHaveBeenCalledWith(expect.stringMatching(/^\/bots\//));
-  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)?.source?.creator).toBe("fellow.reader"));
-  const fork = server.writes.at(-1)!.bots.at(-1)!;
-  router.pathname = `/bots/${fork.id}`;
-  view.rerender(await WorkspaceLayout({ children: await BotDetailPage({ params: Promise.resolve({ id: fork.id }) }) }));
+  const repost = screen.getByText("tester reposted").closest("article")!;
+  fireEvent.click(within(repost).getByRole("button", { name: "Use this bot" }));
+  await waitFor(() => expect(server.writes.at(-1)?.bots.at(-1)).toMatchObject({
+    source: { exampleId: otherPost, creator: "fellow.reader" },
+    kalshiTarget: publishedTarget,
+    revisions: [{ number: 1, strategy: { ...starterStrategy, side: "no" }, kalshiTarget: publishedTarget }],
+  }));
+  const id = server.writes.at(-1)!.bots.at(-1)!.id;
+  expect(router.push).toHaveBeenCalledWith(`/bots/${id}`);
+  router.pathname = `/bots/${id}`;
+  view.rerender(await WorkspaceLayout({ children: await BotDetailPage({ params: Promise.resolve({ id }) }) }));
   expect(await screen.findByRole("tab", { name: "Strategy", selected: true })).toBeTruthy();
   expect(button("NO").getAttribute("aria-pressed")).toBe("true");
   openTab("Replay");
+  expect(screen.getByText(`Version 1 · ${publishedTarget.title} · ${publishedTarget.ticker}`)).toBeTruthy();
   expect(field("Strategy revision")).toHaveProperty("value", "1");
   expect(field("Historical market")).toHaveProperty("value", "rate-decision");
+});
+
+it("prompts for a target when opening a legacy copy on web", async () => {
+  const initial = savedWorkspace();
+  initial.bots[0].source = { exampleId: otherPost, creator: "fellow.reader", name: starterStrategy.name };
+  connect(workspaceServer(initial));
+  await openPage(`/bots/${starterId}`, await BotDetailPage({ params: Promise.resolve({ id: starterId }) }));
+  expect(await screen.findByText("Choose a Kalshi market or series for linked replays and paper trading.")).toBeTruthy();
+  openTab("Replay");
+  click("Link Kalshi market");
+  expect(screen.getByLabelText("Kalshi market or series ticker")).toBeTruthy();
 });
 
 it("opens the account menu, closes it with Escape and navigation, and shows the signed-in account", async () => {

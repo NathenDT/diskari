@@ -60,12 +60,12 @@ function CommunityFeed({ preselected }: { preselected?: string }) {
     const posted = await feed.publish({
       authorName: author,
       body,
-      marketId: selected.marketId,
-      strategy: selected.strategy,
-    }, includeReturns && attachment ? {
-      botId: selected.id, revisionNumber: selected.revisionNumber, runId: attachment.runId,
-      throughSequence: attachment.snapshot.points.at(-1)![2],
-    } : undefined);
+      botId: selected.id,
+      revisionNumber: selected.revisionNumber,
+      returns: includeReturns && attachment ? {
+        runId: attachment.runId, throughSequence: attachment.snapshot.points.at(-1)![2],
+      } : undefined,
+    });
     if (posted) {
       setBody("");
       setIncludeReturns(false);
@@ -256,7 +256,7 @@ function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUs
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const author = post.originalAuthorName ?? post.authorName;
-  const { strategy } = post;
+  const { strategy, kalshiTarget } = post;
 
   async function sendComment() {
     if (!draft.trim() || sending) return;
@@ -290,6 +290,7 @@ function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUs
           <SideTag side={strategy.side} />
         </View>
         {Boolean(strategy.description) && <Label muted>{strategy.description}</Label>}
+        {kalshiTarget && <Label muted>{kalshiTarget.title} · {kalshiTarget.ticker}</Label>}
         <Text style={styles.author}>Entry rules</Text>
         {strategy.entry.conditions.map((condition, index) => <Label muted key={index}>{conditionLabel(condition)}</Label>)}
         <View style={layout.stack}>
