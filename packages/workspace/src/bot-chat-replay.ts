@@ -23,15 +23,15 @@ export function useBotChatReplay(
   }, []);
   const canRun = !beta && Boolean(botId && model.ready && model.validation.success && !checkingTarget && (!turn || turn.proposal));
 
-  function replayDraft(id: string, target: KalshiTarget, strategy: StrategySpec) {
+  function replaySnapshot(id: string, target: KalshiTarget, strategy: StrategySpec, revision: number) {
     const turnId = localId();
-    model.setChat((current) => [...current, { id: turnId, role: "assistant", kind: "replay", target }], id);
+    model.setChat((current) => [...current, { id: turnId, role: "assistant", kind: "replay", target, revision }], id);
     void replays.run(id, turnId, { target, strategy });
   }
 
   function runCurrent() {
     if (!canRun || lookup.current || !botId || !model.validation.success) return;
-    if (model.target) replayDraft(botId, model.target, model.validation.data);
+    if (model.target) replaySnapshot(botId, model.target, model.validation.data, model.dirty ? 0 : model.latest?.number ?? 0);
     else setTargetPicker(true);
   }
 
@@ -57,7 +57,7 @@ export function useBotChatReplay(
       if (lookup.current !== controller) return;
       model.setKalshiTarget(target);
       closePicker();
-      replayDraft(botId, target, strategy);
+      replaySnapshot(botId, target, strategy, 0);
     } catch (error) {
       if (lookup.current !== controller) return;
       setTargetError(controller.signal.aborted ? "Kalshi market lookup timed out. Try again."

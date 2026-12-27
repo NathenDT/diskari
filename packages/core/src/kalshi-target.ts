@@ -14,6 +14,16 @@ export function sameKalshiTarget(left?: KalshiTarget, right?: KalshiTarget) {
   return left?.kind === right?.kind && left?.ticker === right?.ticker;
 }
 
+const replayTrade = z.strictObject({
+  type: z.enum(["entry", "exit", "settlement"]),
+  time: z.number().int(),
+  side: z.enum(["yes", "no"]),
+  contracts: z.number().int().positive(),
+  price: z.number().int().nonnegative(),
+  fee: z.number().int().nonnegative(),
+  realizedPnl: z.number().int().optional(),
+});
+
 export const kalshiReplaySummary = z.strictObject({
   target: kalshiTarget,
   cash: z.number().int().positive(),
@@ -27,6 +37,7 @@ export const kalshiReplaySummary = z.strictObject({
     netPnl: z.number().int(),
     drawdown: z.number().int().nonnegative(),
     fills: z.number().int().nonnegative(),
+    trades: z.array(replayTrade).optional(),
   })).max(5),
   skipped: z.array(z.strictObject({ ticker: kalshiTicker, reason: z.string() })).max(5),
 });

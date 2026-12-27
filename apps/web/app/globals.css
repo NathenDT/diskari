@@ -1000,15 +1000,25 @@ input::file-selector-button { background: var(--raised); color: var(--ink); bord
 .bot-share-options :is(.primary-button, .secondary-button) { white-space: nowrap; }
 .bot-share-preview { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 18px; }
 .bot-share-preview img { display: block; max-width: 100%; max-height: 65vh; border-radius: 10px; border: 1px solid var(--line); }
-.bot-chat-paper { min-width: 0; overflow: auto; }
-.paper-workspace .bot-chat-side, .paper-workspace.strategy-open .bot-chat-paper { display: none; }
-.paper-workspace .bot-chat-strategy { display: inline-flex; }
-.paper-workspace.strategy-open .bot-chat-side, .paper-workspace.strategy-open .bot-chat-side-bar { display: flex; }
-.paper-workspace .bot-chat-toolbar { justify-content: flex-start; }
-.paper-workspace .bot-chat-name { flex-basis: 100%; white-space: normal; overflow-wrap: anywhere; }
+.bot-create-chat, .bot-chat-panel { display: flex; min-height: 0; min-width: 0; }
+.bot-create-chat > .bot-chat, .bot-chat-panel > .bot-chat { flex: 1; }
+.bot-workspace { display: flex; flex-direction: column; flex: 1; gap: 14px; min-height: 0; }
+.bot-workspace-header .bot-chat-name { white-space: normal; overflow-wrap: anywhere; }
+.bot-workspace-tabs { display: flex; border-bottom: 1px solid var(--line); }
+.bot-workspace-tabs button {
+  flex: 1; min-height: 44px; padding: 6px 10px; font: inherit; color: var(--muted);
+  border: 0; border-bottom: 2px solid transparent; background: none; cursor: pointer;
+}
+.bot-workspace-tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.bot-workspace-panel { min-height: 0; flex: 1; overflow: auto; scrollbar-gutter: stable; }
+.bot-workspace-panel[hidden] { display: none; }
+.bot-workspace-rules { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, .6fr); gap: 16px; align-items: start; }
+.bot-workspace-rules .rules-panel:only-child { grid-column: 1 / -1; }
+.bot-workspace-rules .preview-panel { position: static; }
+.bot-workspace-panel > .panel { min-width: 0; }
+.bot-workspace-panel .bot-chat-target-picker { width: 100%; }
 @media (max-width: 1060px) {
-  .paper-workspace:not(.strategy-open) { grid-template-rows: minmax(300px, 1fr) auto; overflow: auto; }
-  .paper-workspace .bot-chat-paper { overflow: visible; }
+  .bot-workspace-rules { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 520px) {
   .bot-index-row { gap: 3px; padding-inline: 4px; }

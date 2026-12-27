@@ -1,12 +1,16 @@
 import { useMemo, useState } from "react";
 import {
   defaultReplay, formatUtcInput, marketRange, markets, parseUtcInput, priceUnits, replayCharts, runReplay,
-  type Market, type ReplayResult,
+  type Market, type ReplayResult, type StrategySpec,
 } from "@diskari/core";
-import { localId, type Bot, type Revision, type RunSummary } from "./persistence";
+import { localId, sameDocument, type Bot, type Revision, type RunSummary } from "./persistence";
 
 export { defaultReplay };
 export type RunView = { revision: Revision; result: ReplayResult; market: Market; primary: RunSummary };
+
+export function replayVersionLabel(number: number) {
+  return number === 0 ? "Draft" : `Version ${number}`;
+}
 
 export function defaultRange(market: Market) {
   const { from, to } = marketRange(market);
@@ -34,26 +38,37 @@ function replayDates(market: Market) {
   return { from: formatUtcInput(from), to: formatUtcInput(to) };
 }
 
-export function useReplaySetup(bot: Bot | undefined, imports: Market[], record: (runs: RunSummary[]) => void) {
-  const available = [...markets, ...imports];
-  const [marketId, setMarketId] = useState(bot?.suggestedMarketId ?? markets[0].id);
-  const market = available.find((item) => item.id === marketId) ?? markets[0];
+export function useReplaySetup(bot: Bot | undefined, imports: Market[], record: (runs: RunSummary[]) => void, {
+  draft, syntheticMarket, selectedVersion, onVersion,
+}: {
+  draft?: StrategySpec | null; syntheticMarket?: Market;
+  selectedVersion?: number; onVersion?: (version: number) => void;
+} = {}) {
+  const available = syntheticMarket ? [syntheticMarket] : [...markets, ...imports];
+  const [marketId, setMarketId] = useState(() =>
+    (available.find((item) => item.id === bot?.suggestedMarketId) ?? available[0]).id);
+  const market = available.find((item) => item.id === marketId) ?? available[0];
   const [settings, setSettings] = useState(() => ({ ...replayDates(market), ...defaultReplay }));
-  const [selectedVersion, setSelectedVersion] = useState<number>();
+  const [localVersion, setLocalVersion] = useState<number>();
   const [selectedComparison, setSelectedComparison] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [tool, setTool] = useState<"csv" | "kalshi" | null>(null);
   const [results, setResults] = useState<RunView[]>([]);
   const [error, setError] = useState("");
-  const revision = bot?.revisions.find((item) => item.number === selectedVersion) ?? bot?.revisions.at(-1);
+  const selection = onVersion ? selectedVersion : localVersion;
+  const useDraft = draft !== undefined && (selection === 0 || !bot?.revisions.length);
+  const revision = useDraft
+    ? (draft ? { number: 0, strategy: draft, savedAt: 0 } : undefined)
+    : bot?.revisions.find((item) => item.number === selection) ?? bot?.revisions.at(-1);
   const alternate = bot?.revisions.find((item) => item.number === selectedComparison && item !== revision);
   const version = revision?.number ?? 0;
   const comparison = alternate?.number ?? 0;
   const input = replayInput(settings.from, settings.to, settings.cash, settings.fee);
   const previous = results[0];
   const previousResult = Boolean(previous && (
-    previous.market !== market || previous.revision.number !== version || (results[1]?.revision.number ?? 0) !== comparison
+    previous.market !== market || previous.revision.number !== version || !sameDocument(previous.revision.strategy, revision?.strategy)
+    || (results[1]?.revision.number ?? 0) !== comparison
     || previous.primary.from !== input.from || previous.primary.to !== input.to
     || previous.primary.cash !== input.cash || previous.primary.fee !== input.fee
   ));
@@ -66,7 +81,8 @@ export function useReplaySetup(bot: Bot | undefined, imports: Market[], record: 
   }
 
   function setVersion(next: number) {
-    setSelectedVersion(next);
+    if (onVersion) onVersion(next);
+    else setLocalVersion(next);
     if (next === selectedComparison) setSelectedComparison(0);
   }
 
@@ -93,7 +109,7 @@ export function useReplaySetup(bot: Bot | undefined, imports: Market[], record: 
   }
 
   return {
-    available, market, selectMarket, settings, updateSetting, version, setVersion, comparison, setComparison: setSelectedComparison,
+    available, market, selectMarket, settings, updateSetting, version, setVersion, canRun: Boolean(revision), comparison, setComparison: setSelectedComparison,
     collapsed, edit: () => setCollapsed(false), advanced, toggleAdvanced: () => setAdvanced((open) => !open),
     tool, toggleTool: (next: NonNullable<typeof tool>) => setTool((open) => open === next ? null : next), closeTool: () => setTool(null),
     results, charts, previousResult, error, run,

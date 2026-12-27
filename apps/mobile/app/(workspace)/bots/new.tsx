@@ -14,5 +14,5 @@ export default function NewBot() {
   }
 
   if (!model.ready) return <Page title="New bot"><WorkspaceSync /></Page>;
-  return <BotChat creating onSave={create} onReplay={create} />;
+  return <BotChat creating onSave={create} />;
 }

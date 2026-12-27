@@ -23,7 +23,14 @@ export function PaperDeployment({ model, deployedCount, onDeploymentChange }: {
     <h2>Paper trading</h2>
     <p className="text-muted">Save a strategy revision to deploy this bot.</p>
   </section>;
-  if (!paper.loaded) return paper.error ? <p role="alert" className="notice error">{paper.error}</p> : null;
+  if (!paper.loaded) return <section className="panel paper-deployment" aria-label="Paper trading">
+    <h2>Paper trading</h2>
+    <p className="text-muted">Saved version {model.latest.number} · {paper.savedTarget?.ticker ?? "Choose a Kalshi target"}</p>
+    {paper.error ? <>
+      <p role="alert" className="notice error">{paper.error}</p>
+      <button type="button" className="secondary-button" onClick={paper.retryHistory}>Retry paper activity</button>
+    </> : <p role="status">Loading paper runs…</p>}
+  </section>;
 
   const { activeRun, currentRun, savedTarget } = paper;
   const quote = paper.selectedRun?.id === currentRun?.id ? paper.activity[0] : undefined;
@@ -38,6 +45,8 @@ export function PaperDeployment({ model, deployedCount, onDeploymentChange }: {
           : <p>Not deployed</p>}
       </div>
     </div>
+    <p className="text-muted">Saved version {model.latest.number} · {savedTarget ? `${savedTarget.title} (${savedTarget.ticker})` : "Choose a Kalshi target"}</p>
+    {model.dirty && <p className="text-muted">Save your draft to include its changes in a paper run.</p>}
     {deployedCount !== undefined && <p className="text-muted">{deployedCount} deployed</p>}
     {quote && <p className="paper-metrics">
       <span>{quote.market_side.toUpperCase()} price <strong>{paperPercent(quote.market_percent)}</strong></span>
@@ -89,9 +98,12 @@ export function PaperDeployment({ model, deployedCount, onDeploymentChange }: {
     </BotDialog>}
     {stopped && !activeRun && <p role="status">Bot undeployed.</p>}
     {paper.error && !stopRun && <p className="notice error" role="alert">{paper.error}</p>}
+    {paper.historyError && <button type="button" className="secondary-button" onClick={paper.retryHistory}>Retry paper activity</button>}
+    {!currentRun && !paper.historyError && <p className="text-muted">No paper runs for this bot yet.</p>}
     {currentRun && <details className="paper-history">
       <summary>Paper activity</summary>
-      {!activeRun && currentRun.status === "stopped" && <p className="text-muted">Run ended</p>}
+      {paper.selectedRun && <p className="text-muted">Version {paper.selectedRun.revision_number} · {paper.selectedRun.target.ticker}</p>}
+      {paper.selectedRun?.status === "stopped" && <p className="text-muted">Run ended</p>}
       {paper.runs.length > 1 && <label className="field-label">Paper run
         <select value={paper.selectedRun?.id} onChange={(event) => paper.setHistoryId(event.target.value)}>
           {paper.runs.map((run) => <option key={run.id} value={run.id}>

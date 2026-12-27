@@ -96,6 +96,7 @@ export function usePaperDeployment(client: SupabaseClient | null, model: Workspa
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const [refreshActivity, setRefreshActivity] = useState(0);
   const mounted = useRef(false);
   const selectedRunRef = useRef<string | undefined>(undefined);
 
@@ -168,7 +169,7 @@ export function usePaperDeployment(client: SupabaseClient | null, model: Workspa
     }
     void load();
     return () => { active = false; clearTimeout(timer); };
-  }, [client, botId, runId]);
+  }, [client, botId, runId, refreshActivity]);
 
   const currentActivity = activityWindow.runId === runId ? activityWindow : emptyWindow;
   const activity = currentActivity.entries;
@@ -285,6 +286,11 @@ export function usePaperDeployment(client: SupabaseClient | null, model: Workspa
     activeRun, currentRun, selectedRun, runs, loaded, savedTarget, confirming, busy, canDeploy,
     firstPrompt: Boolean(model.subject?.paperPromptPending && !currentRun && !confirming),
     activity, error: actionError || runLoadingError || activityError, more: currentActivity.more,
+    historyError: runLoadingError || activityError,
+    retryHistory: () => {
+      setRefresh((current) => current + 1);
+      setRefreshActivity((current) => current + 1);
+    },
     paging, loadOlder, setHistoryId, begin, dismiss, chooseMarket, change,
     moreRuns: recentRuns.length === runPageSize && !ranOutOfRuns, pagingRuns, loadOlderRuns,
   };

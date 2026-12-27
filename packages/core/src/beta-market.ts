@@ -1,4 +1,4 @@
-import { markets } from "./fixtures";
+import { markets, newStrategy, type CommunityExample } from "./fixtures";
 import { dollarUnits, sideQuote, type Market } from "./market";
 import { defaultReplay } from "./replay";
 
@@ -21,6 +21,22 @@ export const betaPromptExample = {
   label: "Buy YES and hold",
   description: "Try a rule that can fill on any round.",
   text: "Buy five YES contracts when the midpoint is at least 5¢. Cap each entry at $5.10, including fees. Hold to settlement.",
+};
+
+export const betaStrategyExample: CommunityExample = {
+  id: "beta-buy-and-hold",
+  creator: "diskari",
+  category: "Starter",
+  marketId: markets[0].id,
+  strategy: {
+    ...newStrategy,
+    name: "Buy YES and hold",
+    description: "Buy five YES contracts when the midpoint is at least 5¢, then hold to settlement.",
+    contracts: 5,
+    maxEntryCostCents: 510,
+    entry: { match: "all", conditions: [{ signal: "midpoint", operator: "gte", value: 5 }] },
+  },
+  comments: [],
 };
 
 export function betaMarket(round: number): Market & { settlement: NonNullable<Market["settlement"]> } {

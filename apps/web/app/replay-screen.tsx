@@ -6,7 +6,7 @@ import {
   blankImport, csvTemplate, formatMoney, formatUtcInput, importMarket, marketSourceLabel,
   marketSourceShort, maxCsvBytes, type ImportDetails, type Market, type ReplayChartData,
 } from "@diskari/core";
-import { botKalshiTarget, btc15mBot, localId, useReplaySetup, type RunView, type WorkspaceModel } from "@diskari/workspace";
+import { botKalshiTarget, btc15mBot, localId, replayVersionLabel, useReplaySetup, type RunView, type WorkspaceModel } from "@diskari/workspace";
 import { KalshiMarket } from "./kalshi-market";
 import { ReplayChart } from "./chart";
 
@@ -68,7 +68,7 @@ function ResultPanel({ run, chart }: { run: RunView; chart: ReplayChartData }) {
   const { result, revision, market } = run;
   return <section className="panel result-panel">
     <div className="panel-heading">
-      <div><h2 tabIndex={-1}>Version {revision.number} result</h2>
+      <div><h2 tabIndex={-1}>{replayVersionLabel(revision.number)} result</h2>
         <p>{market.label} · {marketSourceLabel(market.source)}</p></div>
     </div>
     <div className="result-metrics">
@@ -91,11 +91,17 @@ function ResultPanel({ run, chart }: { run: RunView; chart: ReplayChartData }) {
   </section>;
 }
 
-export function ReplayScreen({ model, imports, addImport, editBot }: {
+export function ReplayScreen({ model, imports, addImport, editBot, scoped = false, syntheticMarket }: {
   model: WorkspaceModel; imports: Market[]; addImport: (market: Market) => void; editBot: () => void;
+  scoped?: boolean; syntheticMarket?: Market;
 }) {
   const { bot } = model;
-  const replay = useReplaySetup(bot, imports, model.record);
+  const replay = useReplaySetup(bot, imports, model.record, {
+    draft: scoped ? (model.validation.success ? model.validation.data : null) : undefined,
+    syntheticMarket,
+    selectedVersion: bot && model.replayVersions[bot.id],
+    onVersion: bot && ((version) => model.setReplayVersion(bot.id, version)),
+  });
   const resultRef = useRef<HTMLDivElement>(null);
   const botSelect = useRef<HTMLSelectElement>(null);
   const marketSelect = useRef<HTMLSelectElement>(null);
@@ -116,6 +122,10 @@ export function ReplayScreen({ model, imports, addImport, editBot }: {
   if (!bot) return <p className="notice">Create a bot before running a replay.</p>;
   const seriesTarget = botKalshiTarget(bot);
   const seriesTicker = seriesTarget?.kind === "series" ? seriesTarget.ticker : "";
+  const recent = scoped ? model.state.runs.filter((run) => run.botId === bot.id) : model.state.runs;
+  const comparisonRevisions = bot.revisions.filter(({ number }) => number !== replay.version);
+  const missingSuggestedMarket = scoped && !syntheticMarket && !seriesTarget
+    && !replay.available.some((market) => market.id === bot.suggestedMarketId);
 
   function loadMarket(market: Market) {
     addImport(market);
@@ -125,39 +135,43 @@ export function ReplayScreen({ model, imports, addImport, editBot }: {
   }
 
   return <div className="screen-stack replay-workspace">
+    {!scoped && <div className="button-row"><button type="button" className="secondary-button" onClick={editBot}>Back to bot</button></div>}
     <section className={`panel replay-settings${replay.collapsed ? " replay-settings-collapsed" : ""}`} aria-labelledby="configure-replay">
-      <h2 className="sr-only" id="configure-replay">Configure replay</h2>
+      {scoped ? <div className="panel-heading"><h2 id="configure-replay">Quote history</h2></div>
+        : <h2 className="sr-only" id="configure-replay">Configure replay</h2>}
       {replay.collapsed && <div className="replay-setup-summary">
-        <p><strong>{bot.draft.name || "Untitled strategy"}</strong> · Version {replay.version}{replay.comparison > 0 && ` vs ${replay.comparison}`}</p>
+        <p><strong>{bot.draft.name || "Untitled strategy"}</strong> · {replayVersionLabel(replay.version)}{replay.comparison > 0 && ` vs ${replay.comparison}`}</p>
         <button className="text-button" type="button" aria-controls="replay-editor" aria-expanded={false} onClick={() => {
           replay.edit();
-          window.requestAnimationFrame(() => botSelect.current?.focus());
+          window.requestAnimationFrame(() => (botSelect.current ?? marketSelect.current)?.focus());
         }}>Edit setup</button>
       </div>}
       <div className="replay-editor" id="replay-editor">
-        {!model.latest && <p className="notice">This bot needs a saved revision. <button className="text-button" onClick={editBot}>Open strategy editor</button></p>}
+        {missingSuggestedMarket && <p className="notice">This bot’s original quote history is unavailable. Choose a sample, look up a Kalshi market, or import a CSV.</p>}
+        {!replay.canRun && <p className="notice">{scoped ? "Complete your draft rules to run a replay." : "This bot needs a saved revision."} <button className="text-button" onClick={editBot}>Open strategy editor</button></p>}
         <form onSubmit={(event) => { event.preventDefault(); replay.run(); }}>
           <div className="replay-primary-fields">
-            <label className="field-label">Bot<span className="select-wrap"><select ref={botSelect} value={bot.id} onChange={(event) => model.select(event.target.value)}>
+            {!scoped && <label className="field-label">Bot<span className="select-wrap"><select ref={botSelect} value={bot.id} onChange={(event) => model.select(event.target.value)}>
               {model.state.bots.map((item) => <option key={item.id} value={item.id}>{item.draft.name || "Untitled strategy"}</option>)}
-            </select><ChevronDown size={14} /></span></label>
-            <label className="field-label">Historical market<span className="select-wrap"><select ref={marketSelect} value={replay.market.id}
+            </select><ChevronDown size={14} /></span></label>}
+            {syntheticMarket ? <p className="text-muted">{syntheticMarket.label} · Settled round · Started {formatUtcInput(syntheticMarket.quotes[0].time).replace("T", " ")} UTC</p>
+              : <label className="field-label">Historical market<span className="select-wrap"><select ref={marketSelect} value={replay.market.id}
               onChange={(event) => {
                 const next = replay.available.find((item) => item.id === event.target.value);
                 if (next) replay.selectMarket(next);
               }}>
               {replay.available.map((item) => <option key={item.id} value={item.id}>{item.label} ({marketSourceShort(item.source)})</option>)}
-            </select><ChevronDown size={14} /></span></label>
+            </select><ChevronDown size={14} /></span></label>}
             <label className="field-label">Strategy revision<span className="select-wrap"><select value={replay.version} onChange={(event) => replay.setVersion(Number(event.target.value))}>
-              {!bot.revisions.length && <option value={0}>No saved revision</option>}
+              {scoped ? <option value={0}>Draft</option> : !bot.revisions.length && <option value={0}>No saved revision</option>}
               {bot.revisions.map(({ number }) => <option key={number} value={number}>Version {number}</option>)}
             </select><ChevronDown size={14} /></span></label>
-            {bot.revisions.length > 1 && <label className="field-label">Compare with<span className="select-wrap"><select value={replay.comparison}
+            {comparisonRevisions.length > 0 && <label className="field-label">Compare with<span className="select-wrap"><select value={replay.comparison}
               onChange={(event) => replay.setComparison(Number(event.target.value))}>
               <option value={0}>Single revision</option>
-              {bot.revisions.filter(({ number }) => number !== replay.version).map(({ number }) => <option key={number} value={number}>Version {number}</option>)}
+              {comparisonRevisions.map(({ number }) => <option key={number} value={number}>Version {number}</option>)}
             </select><ChevronDown size={14} /></span></label>}
-            <button className="primary-button replay-run" type="submit" disabled={!replay.version || !model.ready}>
+            <button className="primary-button replay-run" type="submit" disabled={!replay.canRun || !model.ready}>
               <Play size={16} aria-hidden="true" />{replay.comparison ? "Compare revisions" : "Run replay"}
             </button>
           </div>
@@ -175,10 +189,10 @@ export function ReplayScreen({ model, imports, addImport, editBot }: {
           <div className="replay-tools">
             <button type="button" className="text-button" aria-expanded={replay.advanced} aria-controls="replay-advanced"
               onClick={replay.toggleAdvanced}>Advanced settings</button>
-            <button type="button" className="text-button" aria-expanded={replay.tool === "csv"} aria-controls="replay-source"
+            {!syntheticMarket && <><button type="button" className="text-button" aria-expanded={replay.tool === "csv"} aria-controls="replay-source"
               onClick={() => replay.toggleTool("csv")}>Import CSV</button>
             <button type="button" className="text-button" aria-expanded={replay.tool === "kalshi"} aria-controls="replay-source"
-              onClick={() => replay.toggleTool("kalshi")}>Kalshi lookup</button>
+              onClick={() => replay.toggleTool("kalshi")}>Kalshi lookup</button></>}
           </div>
         </form>
         <div id="replay-source" hidden={!replay.tool}>
@@ -190,17 +204,17 @@ export function ReplayScreen({ model, imports, addImport, editBot }: {
     {replay.results.length > 0 && <div className="replay-results" ref={resultRef}>
       {replay.previousResult && <p className="notice">Showing the previous replay. Run the current setup to update these results.</p>}
       {replay.results.length === 2 && <p className="notice comparison-summary">
-        Version {replay.results[0].revision.number} minus version {replay.results[1].revision.number} in simulated net P&L
+        {replayVersionLabel(replay.results[0].revision.number)} minus version {replay.results[1].revision.number} in simulated net P&L
         <strong>{formatMoney(replay.results[0].result.netPnl - replay.results[1].result.netPnl, true)}</strong>
       </p>}
       <div className={replay.results.length > 1 ? "results-grid" : "screen-stack"}>
         {replay.results.map((run, index) => <ResultPanel key={run.primary.id} run={run} chart={replay.charts[index]} />)}
       </div>
     </div>}
-    {model.state.runs.length > 0 && <section className="panel recent-runs">
+    {recent.length > 0 && <section className="panel recent-runs">
       <div className="panel-heading"><span className="feature-icon"><History size={16} aria-hidden="true" /></span><div><h2>Recent replays</h2><p>Summaries saved on this device</p></div></div>
-      <ul>{model.state.runs.slice(0, 12).map((run) => <li key={run.id}><Clock3 size={16} />
-        <div><strong>{run.strategyName} · v{run.revision}</strong><span>{run.market} · {marketSourceLabel(run.source)}</span></div>
+      <ul>{recent.slice(0, 12).map((run) => <li key={run.id}><Clock3 size={16} />
+        <div><strong>{run.strategyName} · {replayVersionLabel(run.revision)}</strong><span>{run.market} · {marketSourceLabel(run.source)}</span></div>
         <strong className={run.netPnl < 0 ? "negative" : "positive"}>{formatMoney(run.netPnl, true)}</strong></li>)}</ul>
     </section>}
   </div>;

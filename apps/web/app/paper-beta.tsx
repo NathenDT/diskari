@@ -3,16 +3,18 @@
 import { betaMarketLabel, betaStartingCash, formatMoney } from "@diskari/core";
 import { betaCountdown, betaFillCopy, betaRoundLabel, betaTime, useBetaEnrollment, useBetaFills, type BetaRun, type useBetaPaper, type WorkspaceModel } from "@diskari/workspace";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useState } from "react";
 
-export function BetaEnrollment({ model, betaPaper }: { model: WorkspaceModel; betaPaper: ReturnType<typeof useBetaPaper> }) {
-  const router = useRouter();
-  const form = useBetaEnrollment(betaPaper, model, () => router.push("/replay"));
+export function BetaEnrollment({ model, betaPaper, client }: {
+  model: WorkspaceModel; betaPaper: ReturnType<typeof useBetaPaper>; client: SupabaseClient | null;
+}) {
+  const [activityOpen, setActivityOpen] = useState(false);
+  const form = useBetaEnrollment(betaPaper, model, () => setActivityOpen(true));
   const { view, current } = betaPaper;
   return <section className="panel beta-panel" aria-label="Paper trading">
     <h2>Paper trading</h2>
+    <p className="text-muted">{model.latest ? `Saved version ${model.latest.number} · ` : ""}{betaMarketLabel}</p>
     {current ? <p>{current.strategy.name} · Version {current.revision_number} {current.outcome ? "finished" : "is entered"} in this round. <Link href="/replay">View round</Link></p>
       : !model.latest || model.dirty ? <p>Save a strategy revision to run it.</p>
       : betaPaper.error ? <p role="alert">{betaPaper.error}</p>
@@ -20,7 +22,7 @@ export function BetaEnrollment({ model, betaPaper }: { model: WorkspaceModel; be
       : !view.canJoin ? <p>The next round opens at {betaTime(view.nextOpen)}.</p>
       : !form.pending && <button className="primary-button" disabled={!form.ready} onClick={form.begin}>Run strategy</button>}
     {form.pending && <div className="beta-confirm">
-      <p>Run version {form.pending.revision} in the {betaRoundLabel(form.pending.round)} round with {formatMoney(betaStartingCash)} in simulated cash?</p>
+      <p>Run version {form.pending.revision} in the {betaRoundLabel(form.pending.round)} round on the {betaMarketLabel.toLowerCase()} with {formatMoney(betaStartingCash)} in simulated cash?</p>
       <div className="button-row">
         <button className="primary-button" disabled={betaPaper.starting} onClick={() => void form.confirm()}>
           {betaPaper.starting ? "Starting…" : "Confirm run"}
@@ -29,14 +31,14 @@ export function BetaEnrollment({ model, betaPaper }: { model: WorkspaceModel; be
       </div>
     </div>}
     {form.error && <p className="notice error" role="alert">{form.error}</p>}
+    <button className="secondary-button" type="button" aria-expanded={activityOpen}
+      onClick={() => setActivityOpen((open) => !open)}>{activityOpen ? "Hide paper activity" : "Paper activity"}</button>
+    {activityOpen && <BetaHistory paper={betaPaper} client={client} botId={model.subject?.id} />}
   </section>;
 }
 
 export function PaperBetaScreen({ paper, client }: { paper: ReturnType<typeof useBetaPaper>; client: SupabaseClient | null }) {
-  const [selectedId, setSelectedId] = useState("");
-  const [historyError, setHistoryError] = useState("");
   const { view, current } = paper;
-  const selected = paper.runs.find((run) => run.id === selectedId) ?? current ?? paper.runs[0];
 
   return <div className="beta-screen">
     <section className="panel beta-panel" aria-labelledby="beta-market-heading">
@@ -57,22 +59,35 @@ export function PaperBetaScreen({ paper, client }: { paper: ReturnType<typeof us
         </div>}
       </> : !paper.error && <p role="status">Syncing the market clock…</p>}
     </section>
-    <section className="panel beta-panel" aria-labelledby="beta-history-heading">
-      <h2 id="beta-history-heading">Run history</h2>
-      {paper.runs.length > 1 && <label className="field-label">Round
-        <select value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
-          <option value="">Most recent run</option>
-          {paper.runs.map((run) => <option key={run.id} value={run.id}>{betaRoundLabel(run.round)} · {run.strategy.name}</option>)}
-        </select>
-      </label>}
-      {selected ? <RunDetails key={selected.id} run={selected} client={client} /> : view && <p>No runs yet.</p>}
-      {paper.more && <button className="secondary-button" disabled={paper.paging}
-        onClick={() => { setHistoryError(""); void paper.loadOlder().catch(() => setHistoryError("Couldn’t load earlier runs.")); }}>
-        Load earlier runs
-      </button>}
-      {historyError && <p className="notice error" role="alert">{historyError}</p>}
-    </section>
+    <BetaHistory paper={paper} client={client} />
   </div>;
+}
+
+function BetaHistory({ paper, client, botId }: {
+  paper: ReturnType<typeof useBetaPaper>; client: SupabaseClient | null; botId?: string;
+}) {
+  const [selectedId, setSelectedId] = useState("");
+  const [historyError, setHistoryError] = useState("");
+  const runs = botId ? paper.runs.filter((run) => run.bot_id === botId) : paper.runs;
+  const selected = runs.find((run) => run.id === selectedId) ?? runs[0];
+
+  return <section className={botId ? "screen-stack" : "panel beta-panel"} aria-label="Run history">
+    {!botId && <h2>Run history</h2>}
+    {runs.length > 1 && <label className="field-label">Round
+      <select value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
+        <option value="">Most recent run</option>
+        {runs.map((run) => <option key={run.id} value={run.id}>{betaRoundLabel(run.round)} · Version {run.revision_number}</option>)}
+      </select>
+    </label>}
+    {selected ? <RunDetails key={selected.id} run={selected} client={client} />
+      : <p role="status">{paper.error || (paper.view ? "No runs yet." : "Loading run history…")}</p>}
+    {paper.error && <button className="secondary-button" onClick={paper.refreshNow}>Retry paper activity</button>}
+    {paper.more && <button className="secondary-button" disabled={paper.paging}
+      onClick={() => { setHistoryError(""); void paper.loadOlder().catch(() => setHistoryError("Couldn’t load earlier runs.")); }}>
+      Load earlier runs
+    </button>}
+    {historyError && <p className="notice error" role="alert">{historyError}</p>}
+  </section>;
 }
 
 function RunDetails({ run, client }: { run: BetaRun; client: SupabaseClient | null }) {

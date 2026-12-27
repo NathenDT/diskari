@@ -76,7 +76,8 @@ export function useChatReplays(accountId: string, storage: ReplayHistoryStore, u
       if (session.current !== current) return;
       update({ status: "finished", summary: summary.data, input });
       current.saved = current.saved.then(async (items) => {
-        const next = [{ key, summary: summary.data }, ...items.filter((item) => item.key !== key)].slice(0, 30);
+        const compact = { ...summary.data, markets: summary.data.markets.map(({ trades, ...market }) => market) };
+        const next = [{ key, summary: compact }, ...items.filter((item) => item.key !== key)].slice(0, 30);
         if (session.current === current) setSaved({ key: storageKey, items: next });
         try {
           await storage.write(storageKey, JSON.stringify(next));
