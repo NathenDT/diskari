@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  authorNameFromEmail, exampleFromPost, feedCommentInput, feedPost, feedPostInput, feedSourceId, formatFeedTime, starterStrategy,
+  authorNameFromEmail, builtInMarketsV1, describeFeedFollowUp, exampleFromPost, feedCommentInput, feedPost, feedPostInput,
+  feedReplayInputs, feedSourceId, formatFeedTime, formatMoney, marketRange, runReplay, starterStrategy,
 } from "./index";
 
 const post = {
@@ -48,5 +49,26 @@ describe("feed posts", () => {
   it("rejects an empty caption and a strategy that fails the shared rules", () => {
     expect(feedPostInput.safeParse({ authorName: "mara", body: " ", botId: "closing-bell", revisionNumber: 1 }).success).toBe(false);
     expect(feedPost.safeParse({ ...post, strategy: { ...starterStrategy, contracts: 0 } }).success).toBe(false);
+  });
+
+  it("reproduces the published comparison from its saved rules and built-in inputs", () => {
+    const market = builtInMarketsV1[0];
+    const inputs = { dataset: "sample-v1", marketId: market.id, ...marketRange(market), cash: 1_000_000, fee: 150 };
+    const replay = feedReplayInputs.parse(inputs);
+    const strategy = { ...starterStrategy, contracts: 5 };
+    const followUp = { sourceCreator: "mara", originalStrategy: starterStrategy, replay };
+    const published = feedPost.parse({ ...post, body: "", strategy, followUp, sourceAvailable: false, revisionNumber: 2 });
+    const details = describeFeedFollowUp(published.followUp!, published.strategy);
+    expect(details).toMatchObject({
+      credit: "Based on Closing Bell by @mara",
+      changes: [{ label: "Contracts per entry", before: "10", after: "5" }],
+      evidence: { assumptions: "$100.00 starting cash per run · $0.015 fee per contract fill" },
+    });
+    expect(details.evidence?.tested).toContain(formatMoney(runReplay(strategy, market, replay).netPnl, true));
+    expect(details.evidence?.original).toContain(formatMoney(runReplay(starterStrategy, market, replay).netPnl, true));
+    expect(describeFeedFollowUp({ ...followUp, replay: undefined }, strategy).evidence).toBeUndefined();
+    expect(feedReplayInputs.safeParse({ ...inputs, netPnl: 999 }).success).toBe(false);
+    expect(feedReplayInputs.safeParse({ ...inputs, marketId: "imported-quotes" }).success).toBe(false);
+    expect(feedReplayInputs.safeParse({ ...inputs, from: inputs.from + 1, to: inputs.from + 2 }).success).toBe(false);
   });
 });

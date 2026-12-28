@@ -35,9 +35,11 @@ type FeedModel = {
   threads: Record<string, FeedThread>;
   posting: boolean;
   error: string;
+  focused: FeedEntry | null;
+  focusStatus: "loading" | "ready" | "error";
 };
 
-type RemovedRow = { tab: FeedTab; index: number; entry: FeedEntry };
+type RemovedRow = { tab: FeedTab | "focused"; index: number; entry: FeedEntry };
 
 const tabs = ["recommended", "latest"] as const;
 const feedLoadError = "Diskari couldn’t load the feed.";
@@ -101,6 +103,7 @@ function publicTab(cache: TabCache): FeedTabState {
 }
 
 function findEntry(model: FeedModel, matches: (entry: FeedEntry) => boolean) {
+  if (model.focused && matches(model.focused)) return model.focused;
   for (const tab of tabs) {
     const found = model.tabs[tab].posts.find(matches);
     if (found) return found;
@@ -120,7 +123,8 @@ function mapPosts(posts: FeedEntry[], update: (entry: FeedEntry) => FeedEntry, i
 }
 
 function mapTabs(model: FeedModel, include: (entry: FeedEntry) => boolean, update: (entry: FeedEntry) => FeedEntry) {
-  let changed = false;
+  const focused = model.focused && include(model.focused) ? update(model.focused) : model.focused;
+  let changed = focused !== model.focused;
   const nextTabs = { ...model.tabs };
   for (const tab of tabs) {
     const posts = mapPosts(model.tabs[tab].posts, update, include);
@@ -129,12 +133,16 @@ function mapTabs(model: FeedModel, include: (entry: FeedEntry) => boolean, updat
       nextTabs[tab] = { ...model.tabs[tab], posts };
     }
   }
-  return changed ? { ...model, tabs: nextTabs } : model;
+  return changed ? { ...model, tabs: nextTabs, focused } : model;
 }
 
 function takeMatching(model: FeedModel, predicate: (entry: FeedEntry) => boolean) {
   const rows: RemovedRow[] = [];
   let next = model;
+  if (model.focused && predicate(model.focused)) {
+    rows.push({ tab: "focused", index: 0, entry: model.focused });
+    next = { ...model, focused: null };
+  }
   for (const tab of tabs) {
     const posts: FeedEntry[] = [];
     next.tabs[tab].posts.forEach((entry, index) => {
@@ -150,6 +158,8 @@ function takeMatching(model: FeedModel, predicate: (entry: FeedEntry) => boolean
 
 function restoreRows(model: FeedModel, rows: RemovedRow[]) {
   let next = model;
+  const focused = rows.find(({ tab }) => tab === "focused");
+  if (!model.focused && focused) next = { ...model, focused: focused.entry };
   for (const tab of tabs) {
     const tabRows = rows.filter((row) => row.tab === tab).sort((left, right) => left.index - right.index);
     if (!tabRows.length) continue;
@@ -178,7 +188,7 @@ function withComment(comments: FeedComment[], comment: FeedComment) {
   return [...comments, comment].sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id));
 }
 
-export function useFeed(client: SupabaseClient | null, accountId: string) {
+export function useFeed(client: SupabaseClient | null, accountId: string, requestedPost?: string) {
   const api = useMemo(() => (client ? createFeedClient(client) : null), [client]);
   const apiRef = useRef(api);
   apiRef.current = api;
@@ -188,6 +198,8 @@ export function useFeed(client: SupabaseClient | null, accountId: string) {
     threads: {},
     posting: false,
     error: "",
+    focused: null,
+    focusStatus: "loading",
   });
   const modelRef = useRef(model);
   const generation = useRef<Record<FeedTab, number>>({ recommended: 0, latest: 0 });
@@ -448,8 +460,9 @@ export function useFeed(client: SupabaseClient | null, accountId: string) {
         });
       }
       return true;
-    } catch {
-      update((current) => ({ ...current, error: "Diskari couldn’t publish that post." }));
+    } catch (cause) {
+      const message = input.comparison && cause instanceof Error ? cause.message : "Diskari couldn’t publish that post.";
+      update((current) => ({ ...current, error: message }));
       return false;
     } finally {
       update((current) => ({ ...current, posting: false }));
@@ -474,6 +487,8 @@ export function useFeed(client: SupabaseClient | null, accountId: string) {
     });
     try {
       await feed.remove(id);
+      update((current) => mapTabs(current, (entry) => entry.sourcePostId === id && entry.sourceAvailable === true,
+        (entry) => ({ ...entry, sourceAvailable: false })));
     } catch {
       update((current) => ({
         ...mapTabs(restoreRows(current, removed), (entry) => touched.has(entry.id), (entry) => entry.viewerRepostId === null ? {
@@ -687,6 +702,27 @@ export function useFeed(client: SupabaseClient | null, accountId: string) {
     }
   }, []);
 
+  const focusToken = useRef(0);
+  const loadFocused = useCallback(async () => {
+    if (!api || !requestedPost) return;
+    const token = ++focusToken.current;
+    update((current) => ({ ...current, focused: null, focusStatus: "loading" }));
+    try {
+      const [post] = await api.postsByIds([requestedPost]);
+      if (focusToken.current !== token) return;
+      update((current) => ({ ...current, focused: post ?? null, focusStatus: "ready" }));
+      if (post) void openThread(feedSourceId(post));
+    } catch {
+      if (focusToken.current !== token) return;
+      update((current) => ({ ...current, focusStatus: "error" }));
+    }
+  }, [api, requestedPost, openThread]);
+
+  useEffect(() => {
+    void loadFocused();
+    return () => { focusToken.current += 1; };
+  }, [loadFocused]);
+
   const loadOlderReplies = useCallback(async (sourceId: string) => {
     const feed = apiRef.current;
     const thread = modelRef.current.threads[sourceId];
@@ -745,6 +781,9 @@ export function useFeed(client: SupabaseClient | null, accountId: string) {
     threads: model.threads,
     posting: model.posting,
     error: model.error,
+    focused: model.focused,
+    focusStatus: model.focusStatus,
+    loadFocused,
     publish,
     remove,
     like,

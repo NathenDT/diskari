@@ -244,7 +244,9 @@ export function Diskari({ accountId, email, plan, beta = false, children }: {
   </div>;
 }
 
-export function WorkspaceScreen({ page, shareBot }: { page: Exclude<Page, "bots">; shareBot?: string }) {
+export function WorkspaceScreen({ page, shareBot, comparisonId, postId }: {
+  page: Exclude<Page, "bots">; shareBot?: string; comparisonId?: string; postId?: string;
+}) {
   const router = useRouter();
   const { model, imports, fork, addImport, accountId, email, plan, beta, betaPaper, betaClient, hosting } = useDiskariWorkspace();
 
@@ -262,7 +264,9 @@ export function WorkspaceScreen({ page, shareBot }: { page: Exclude<Page, "bots"
     </section>
   </div>;
   if (beta) return <PaperBetaScreen paper={betaPaper} client={betaClient} />;
-  if (page === "feed") return <Feed onFork={fork} ready={model.ready} bots={model.state.bots} accountId={accountId} email={email} shareBot={shareBot} paperFor={hosting.returns} />;
+  if (page === "feed") return <Feed onFork={fork} ready={model.ready} bots={model.state.bots} accountId={accountId} email={email}
+    shareBot={shareBot} paperFor={hosting.returns} postId={postId} comparisonId={comparisonId}
+    comparisonShare={model.comparisonShare} clearComparison={() => model.setComparisonShare(null)} />;
   if (!model.ready) return null;
   if (!model.bot) return <section className="panel missing-bot">
     <h2>No bot to replay</h2>
