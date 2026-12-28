@@ -1,12 +1,19 @@
 import { useMemo, useState } from "react";
 import {
-  defaultReplay, formatUtcInput, marketRange, markets, parseUtcInput, priceUnits, replayCharts, runReplay,
+  defaultReplay, formatUtcInput, marketRange, markets, parseUtcInput, priceUnits, replayCharts, runReplay, strategyChanges, toDraft,
   type Market, type ReplayResult, type StrategySpec,
 } from "@diskari/core";
 import { localId, sameDocument, type Bot, type Revision, type RunSummary } from "./persistence";
 
 export { defaultReplay };
 export type RunView = { revision: Revision; result: ReplayResult; market: Market; primary: RunSummary };
+type OriginalComparison = {
+  source: NonNullable<Bot["source"]>;
+  latestVersion: number;
+  changes: ReturnType<typeof strategyChanges>;
+  outdated?: boolean;
+};
+type ReplayView = { runs: RunView[]; original?: OriginalComparison };
 
 export function replayVersionLabel(number: number) {
   return number === 0 ? "Draft" : `Version ${number}`;
@@ -54,49 +61,77 @@ export function useReplaySetup(bot: Bot | undefined, imports: Market[], record: 
   const [collapsed, setCollapsed] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [tool, setTool] = useState<"csv" | "kalshi" | null>(null);
-  const [results, setResults] = useState<RunView[]>([]);
+  const [view, setView] = useState<ReplayView>({ runs: [] });
   const [error, setError] = useState("");
   const selection = onVersion ? selectedVersion : localVersion;
+  const latest = bot?.revisions.at(-1);
+  const savedRevision = bot?.revisions.find((item) => item.number === selection) ?? latest;
   const useDraft = draft !== undefined && (selection === 0 || !bot?.revisions.length);
   const revision = useDraft
     ? (draft ? { number: 0, strategy: draft, savedAt: 0 } : undefined)
-    : bot?.revisions.find((item) => item.number === selection) ?? bot?.revisions.at(-1);
+    : savedRevision;
+  // Copying a published bot saves its source snapshot as version 1. Edits append revisions.
+  const original = bot?.source && bot.revisions.find((item) => item.number === 1);
   const alternate = bot?.revisions.find((item) => item.number === selectedComparison && item !== revision);
   const version = revision?.number ?? 0;
   const comparison = alternate?.number ?? 0;
   const input = replayInput(settings.from, settings.to, settings.cash, settings.fee);
+  const { runs: results, original: originalComparison } = view;
   const previous = results[0];
+  const currentRevision = originalComparison ? savedRevision : revision;
   const previousResult = Boolean(previous && (
-    previous.market !== market || previous.revision.number !== version || !sameDocument(previous.revision.strategy, revision?.strategy)
-    || (results[1]?.revision.number ?? 0) !== comparison
+    previous.primary.botId !== bot?.id || previous.market !== market
+    || previous.revision.number !== currentRevision?.number || !sameDocument(previous.revision.strategy, currentRevision?.strategy)
+    || (originalComparison
+      ? originalComparison.outdated || originalComparison.latestVersion !== latest?.number
+        || !sameDocument(results[1].revision.strategy, original?.strategy)
+      : (results[1]?.revision.number ?? 0) !== comparison)
     || previous.primary.from !== input.from || previous.primary.to !== input.to
     || previous.primary.cash !== input.cash || previous.primary.fee !== input.fee
   ));
   const charts = useMemo(() => replayCharts(results.map(({ primary, result }) => ({ ...primary, points: result.equity }))), [results]);
 
+  function invalidateOriginal() {
+    setView((current) => current.original && !current.original.outdated
+      ? { ...current, original: { ...current.original, outdated: true } } : current);
+  }
+
   function selectMarket(next: Market) {
+    invalidateOriginal();
     setMarketId(next.id);
     setSettings((current) => ({ ...current, ...replayDates(next) }));
     setError("");
   }
 
   function setVersion(next: number) {
+    if (next !== version) invalidateOriginal();
     if (onVersion) onVersion(next);
     else setLocalVersion(next);
     if (next === selectedComparison) setSelectedComparison(0);
   }
 
   function updateSetting(field: keyof typeof settings, value: string) {
+    if (settings[field] !== value) invalidateOriginal();
     setSettings((current) => ({ ...current, [field]: value }));
   }
 
-  function run() {
-    if (!bot || !revision) return;
+  function run(compareOriginal = false) {
+    const primary = compareOriginal ? savedRevision : revision;
+    const baseline = compareOriginal ? original : alternate;
+    if (!bot || !primary || (compareOriginal && !baseline)) return;
     try {
-      const revisions = alternate ? [revision, alternate] : [revision];
-      const next = revisions.map((item) => executeRun(bot.id, item, market, input));
-      record(next.map((item) => item.primary));
-      setResults(next);
+      const revisions = baseline ? [primary, baseline] : [primary];
+      const runs = revisions.map((item) => executeRun(bot.id, item, market, input));
+      record(runs.map((item) => item.primary));
+      if (compareOriginal && version !== primary.number) setVersion(primary.number);
+      setView({
+        runs,
+        original: compareOriginal && original && bot.source && latest ? {
+          source: bot.source,
+          latestVersion: latest.number,
+          changes: strategyChanges(toDraft(original.strategy), primary.strategy),
+        } : undefined,
+      });
       setError("");
       setAdvanced(false);
       setTool(null);
@@ -112,6 +147,7 @@ export function useReplaySetup(bot: Bot | undefined, imports: Market[], record: 
     available, market, selectMarket, settings, updateSetting, version, setVersion, canRun: Boolean(revision), comparison, setComparison: setSelectedComparison,
     collapsed, edit: () => setCollapsed(false), advanced, toggleAdvanced: () => setAdvanced((open) => !open),
     tool, toggleTool: (next: NonNullable<typeof tool>) => setTool((open) => open === next ? null : next), closeTool: () => setTool(null),
-    results, charts, previousResult, error, run,
+    originalComparison, originalVersion: original ? savedRevision?.number : undefined,
+    results, charts, previousResult, error, run: () => run(), runOriginal: () => run(true),
   };
 }

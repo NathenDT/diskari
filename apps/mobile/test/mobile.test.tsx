@@ -732,6 +732,26 @@ it("replies and opens a private fork from the mobile feed", async () => {
   expect(screen.getByText(`Version 1 · ${publishedTarget.title} · ${publishedTarget.ticker}`)).toBeTruthy();
   expect(button("Strategy revision").textContent).toBe("Version 1");
   expect(button("Historical market").textContent).toContain("March rate decision");
+
+  await click(screen.getByRole("tab", { name: "Strategy" }));
+  change("Contracts per entry", "5");
+  await click("Save revision");
+  await click(screen.getByRole("tab", { name: "Replay" }));
+  await click("Compare with original");
+  expect(screen.getByRole("heading", { name: "Version 2 vs original" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Original result" })).toBeTruthy();
+  expect(screen.getByText("Original · 10")).toBeTruthy();
+  expect(screen.getByText("Version 2 · 5")).toBeTruthy();
+  expect(screen.getAllByText("Max drawdown")).toHaveLength(2);
+  expect(screen.getAllByText("Simulated fills")).toHaveLength(2);
+
+  await click("Edit setup");
+  await click("Advanced settings");
+  change("Starting cash (USD)", "75");
+  expect(screen.getByText(/This comparison is out of date/)).toBeTruthy();
+  await click("Compare with original");
+  expect(screen.getByText(/\$75.00 starting cash/)).toBeTruthy();
+  expect(screen.queryByText(/This comparison is out of date/)).toBeNull();
 }, 20_000);
 
 it("prompts for a target when opening a legacy copy on mobile", async () => {

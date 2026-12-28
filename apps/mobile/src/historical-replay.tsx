@@ -92,10 +92,10 @@ function ImportForm({ onImport }: { onImport: (market: Market) => void }) {
   </View>;
 }
 
-function Result({ run, chart }: { run: RunView; chart: ReplayChartData }) {
+function Result({ run, chart, original = false }: { run: RunView; chart: ReplayChartData; original?: boolean }) {
   const { result, revision, market } = run;
   const [limit, setLimit] = useState(10);
-  return <Card title={`${replayVersionLabel(revision.number)} result`} note={`${market.label} · ${marketSourceLabel(market.source)}`}>
+  return <Card title={`${original ? "Original" : replayVersionLabel(revision.number)} result`} note={`${market.label} · ${marketSourceLabel(market.source)}`}>
     <View>
       <Label muted>Simulated net P&L</Label>
       <Text style={[styles.net, { color: result.netPnl < 0 ? colors.error : colors.accent }]}>{formatMoney(result.netPnl, true)}</Text>
@@ -147,11 +147,13 @@ export function HistoricalReplay({ scoped = false, syntheticMarket, editBot }: {
   const recent = scoped ? model.state.runs.filter((run) => run.botId === bot.id) : model.state.runs;
   const missingSuggestedMarket = scoped && !syntheticMarket && !seriesTarget
     && !replay.available.some((market) => market.id === bot.suggestedMarketId);
+  const { originalComparison, originalVersion } = replay;
   const latestRun = replay.results[0];
   const content = <>
     {!scoped && <Button variant="text" icon="arrow-back" onPress={editBot}>Back to bot</Button>}
     {replay.collapsed ? <View style={[layout.panel, layout.between, styles.setupSummary]}>
-      <Text style={styles.setupName}>{bot.draft.name || "Untitled strategy"} · {replayVersionLabel(replay.version)}{replay.comparison > 0 && ` vs ${replay.comparison}`}</Text>
+      <Text style={styles.setupName}>{bot.draft.name || "Untitled strategy"} · {replayVersionLabel(replay.version)}
+        {originalComparison ? " vs original" : replay.comparison > 0 && ` vs ${replay.comparison}`}</Text>
       <Button variant="text" expanded={false} onPress={() => {
         replay.edit();
         scrollRef.current?.scrollTo({ y: 0, animated: false });
@@ -189,6 +191,10 @@ export function HistoricalReplay({ scoped = false, syntheticMarket, editBot }: {
       <Button icon="play-outline" variant="primary" disabled={!model.ready || !replay.canRun} onPress={replay.run}>
         {replay.comparison ? "Compare revisions" : "Run replay"}
       </Button>
+      {originalVersion !== undefined && <>
+        <Button disabled={!model.ready} onPress={replay.runOriginal}>Compare with original</Button>
+        {replay.version === 0 && <Label muted>Uses saved {replayVersionLabel(originalVersion).toLowerCase()}.</Label>}
+      </>}
       {replay.tool === "csv" && <ImportForm onImport={loadMarket} />}
       {replay.tool === "kalshi" && <ReplayKalshi key={seriesTicker} preset={seriesTicker}
         showSignal={bot.id === btc15mBot.id} onLoad={loadMarket} />}
@@ -203,9 +209,27 @@ export function HistoricalReplay({ scoped = false, syntheticMarket, editBot }: {
         AccessibilityInfo.announceForAccessibility?.(replay.results.length === 2
           ? "Replay comparison ready" : `${replayVersionLabel(latestRun.revision.number)} result ready`);
       }}>
-      {replay.previousResult && <InlineMessage>Showing the previous replay. Run the current setup to update these results.</InlineMessage>}
-      {replay.results.length === 2 && <InlineMessage>{replayVersionLabel(latestRun.revision.number)} minus version {replay.results[1].revision.number} in simulated net P&L: {formatMoney(latestRun.result.netPnl - replay.results[1].result.netPnl, true)}.</InlineMessage>}
-      {replay.results.map((item, index) => <Result run={item} chart={replay.charts[index]} key={item.primary.id} />)}
+      {replay.previousResult && <InlineMessage>{originalComparison
+        ? "This comparison is out of date. Compare with original again to update it."
+        : "Showing the previous replay. Run the current setup to update these results."}</InlineMessage>}
+      {originalComparison && <Card title={`${replayVersionLabel(latestRun.revision.number)} vs original`}
+        note={`Original ${originalComparison.source.name} by @${originalComparison.source.creator}`}>
+        <Label muted>{latestRun.market.label} · {marketSourceLabel(latestRun.market.source)}</Label>
+        <Label muted>{formatUtcInput(latestRun.primary.from).replace("T", " ")} – {formatUtcInput(latestRun.primary.to).replace("T", " ")} UTC</Label>
+        <Label muted>{formatMoney(latestRun.primary.cash)} starting cash · {formatMoney(latestRun.primary.fee)} fee per contract fill</Label>
+        <Text style={layout.sectionTitle}>Strategy changes</Text>
+        {originalComparison.changes.length === 0 ? <Label muted>No strategy changes.</Label>
+          : originalComparison.changes.map(({ label, before, after }) => <View key={label} style={layout.inset}>
+            <Label>{label}</Label>
+            <Label muted>Original · {before || "—"}</Label>
+            <Label>{replayVersionLabel(latestRun.revision.number)} · {after || "—"}</Label>
+          </View>)}
+      </Card>}
+      {replay.results.length === 2 && <InlineMessage>
+        {replayVersionLabel(latestRun.revision.number)} minus {originalComparison ? "original" : `version ${replay.results[1].revision.number}`} in simulated net P&L · {formatMoney(latestRun.result.netPnl - replay.results[1].result.netPnl, true)}
+      </InlineMessage>}
+      {replay.results.map((item, index) => <Result run={item} chart={replay.charts[index]} key={item.primary.id}
+        original={Boolean(originalComparison) && index === 1} />)}
     </View>}
     {recent.length > 0 && <Card title="Recent replays" icon="time-outline" note="Summary results saved on this device">
       {recent.slice(0, 12).map((item) => <View key={item.id} style={layout.inset}>

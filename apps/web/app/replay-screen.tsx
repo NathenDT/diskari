@@ -64,11 +64,11 @@ function formatPrice(units: number) {
   return `${(units / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}¢`;
 }
 
-function ResultPanel({ run, chart }: { run: RunView; chart: ReplayChartData }) {
+function ResultPanel({ run, chart, original = false }: { run: RunView; chart: ReplayChartData; original?: boolean }) {
   const { result, revision, market } = run;
   return <section className="panel result-panel">
     <div className="panel-heading">
-      <div><h2 tabIndex={-1}>{replayVersionLabel(revision.number)} result</h2>
+      <div><h2 tabIndex={-1}>{original ? "Original" : replayVersionLabel(revision.number)} result</h2>
         <p>{market.label} · {marketSourceLabel(market.source)}</p></div>
     </div>
     <div className="result-metrics">
@@ -124,6 +124,8 @@ export function ReplayScreen({ model, imports, addImport, editBot, scoped = fals
   const seriesTicker = seriesTarget?.kind === "series" ? seriesTarget.ticker : "";
   const recent = scoped ? model.state.runs.filter((run) => run.botId === bot.id) : model.state.runs;
   const comparisonRevisions = bot.revisions.filter(({ number }) => number !== replay.version);
+  const { originalComparison, originalVersion } = replay;
+  const latestRun = replay.results[0];
   const missingSuggestedMarket = scoped && !syntheticMarket && !seriesTarget
     && !replay.available.some((market) => market.id === bot.suggestedMarketId);
 
@@ -140,7 +142,8 @@ export function ReplayScreen({ model, imports, addImport, editBot, scoped = fals
       {scoped ? <div className="panel-heading"><h2 id="configure-replay">Quote history</h2></div>
         : <h2 className="sr-only" id="configure-replay">Configure replay</h2>}
       {replay.collapsed && <div className="replay-setup-summary">
-        <p><strong>{bot.draft.name || "Untitled strategy"}</strong> · {replayVersionLabel(replay.version)}{replay.comparison > 0 && ` vs ${replay.comparison}`}</p>
+        <p><strong>{bot.draft.name || "Untitled strategy"}</strong> · {replayVersionLabel(replay.version)}
+          {originalComparison ? " vs original" : replay.comparison > 0 && ` vs ${replay.comparison}`}</p>
         <button className="text-button" type="button" aria-controls="replay-editor" aria-expanded={false} onClick={() => {
           replay.edit();
           window.requestAnimationFrame(() => (botSelect.current ?? marketSelect.current)?.focus());
@@ -186,6 +189,10 @@ export function ReplayScreen({ model, imports, addImport, editBot, scoped = fals
               onChange={(event) => replay.updateSetting("fee", event.target.value)} /></label>
           </div>
           {replay.error && <p ref={errorRef} tabIndex={-1} role="alert" className="notice error">{replay.error}</p>}
+          {originalVersion !== undefined && <div className="button-row">
+            <button type="button" className="secondary-button" disabled={!model.ready} onClick={replay.runOriginal}>Compare with original</button>
+            {replay.version === 0 && <span className="text-muted">Uses saved {replayVersionLabel(originalVersion).toLowerCase()}.</span>}
+          </div>}
           <div className="replay-tools">
             <button type="button" className="text-button" aria-expanded={replay.advanced} aria-controls="replay-advanced"
               onClick={replay.toggleAdvanced}>Advanced settings</button>
@@ -201,14 +208,32 @@ export function ReplayScreen({ model, imports, addImport, editBot, scoped = fals
         </div>
       </div>
     </section>
-    {replay.results.length > 0 && <div className="replay-results" ref={resultRef}>
-      {replay.previousResult && <p className="notice">Showing the previous replay. Run the current setup to update these results.</p>}
+    {latestRun && <div className="replay-results" ref={resultRef}>
+      {replay.previousResult && <p className="notice" role="status">{originalComparison
+        ? "This comparison is out of date. Compare with original again to update it."
+        : "Showing the previous replay. Run the current setup to update these results."}</p>}
+      {originalComparison && <section className="panel screen-stack" aria-labelledby="original-comparison">
+        <div className="panel-heading"><div>
+          <h2 id="original-comparison" tabIndex={-1}>{replayVersionLabel(latestRun.revision.number)} vs original</h2>
+          <p>Original {originalComparison.source.name} by @{originalComparison.source.creator}</p>
+          <p>{latestRun.market.label} · {marketSourceLabel(latestRun.market.source)}</p>
+          <p>{formatUtcInput(latestRun.primary.from).replace("T", " ")} – {formatUtcInput(latestRun.primary.to).replace("T", " ")} UTC</p>
+          <p>{formatMoney(latestRun.primary.cash)} starting cash · {formatMoney(latestRun.primary.fee)} fee per contract fill</p>
+        </div></div>
+        <h3>Strategy changes</h3>
+        {originalComparison.changes.length === 0 ? <p className="text-muted">No strategy changes.</p>
+          : <dl className="changes">{originalComparison.changes.map(({ label, before, after }) => <div key={label}>
+            <dt>{label}</dt>
+            <dd><span>Original · {before || "—"}</span><span>{replayVersionLabel(latestRun.revision.number)} · {after || "—"}</span></dd>
+          </div>)}</dl>}
+      </section>}
       {replay.results.length === 2 && <p className="notice comparison-summary">
-        {replayVersionLabel(replay.results[0].revision.number)} minus version {replay.results[1].revision.number} in simulated net P&L
-        <strong>{formatMoney(replay.results[0].result.netPnl - replay.results[1].result.netPnl, true)}</strong>
+        {replayVersionLabel(latestRun.revision.number)} minus {originalComparison ? "original" : `version ${replay.results[1].revision.number}`} in simulated net P&L
+        <strong>{formatMoney(latestRun.result.netPnl - replay.results[1].result.netPnl, true)}</strong>
       </p>}
       <div className={replay.results.length > 1 ? "results-grid" : "screen-stack"}>
-        {replay.results.map((run, index) => <ResultPanel key={run.primary.id} run={run} chart={replay.charts[index]} />)}
+        {replay.results.map((run, index) => <ResultPanel key={run.primary.id} run={run} chart={replay.charts[index]}
+          original={Boolean(originalComparison) && index === 1} />)}
       </div>
     </div>}
     {recent.length > 0 && <section className="panel recent-runs">
