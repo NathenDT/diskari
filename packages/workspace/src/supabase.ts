@@ -84,7 +84,7 @@ export function createSupabaseWorkspaceStore(client: () => SupabaseClient, _acco
   };
 }
 
-const feedColumns = "id, user_id, author_name, body, market_id, strategy, created_at, repost_of, original_author_name, paper_return, revision_number, kalshi_target, source_post_id";
+const feedColumns = "id, user_id, author_name, body, market_id, strategy, created_at, repost_of, original_author_name, paper_return, revision_number, kalshi_target, source_post_id, follow_up";
 
 type FeedRow = {
   id: string;
@@ -100,6 +100,8 @@ type FeedRow = {
   revision_number?: number | null;
   kalshi_target?: unknown;
   source_post_id?: string | null;
+  source_available?: boolean;
+  follow_up?: unknown;
 };
 
 type HydratedRow = FeedRow & {
@@ -133,6 +135,8 @@ function readFeedPost(row: FeedRow) {
     revisionNumber: row.revision_number,
     kalshiTarget: row.kalshi_target,
     sourcePostId: row.source_post_id,
+    sourceAvailable: row.source_available,
+    followUp: row.follow_up,
     ...(row.paper_return ? { paperReturn: row.paper_return } : {}),
   });
   return parsed.success ? parsed.data : null;
@@ -228,12 +232,21 @@ export function createFeedClient(client: SupabaseClient) {
     },
     async create(input: FeedPostInput) {
       const parsed = feedPostInput.parse(input);
-      const { data, error } = await client.rpc("publish_feed_bot", {
+      const args = {
         p_author_name: parsed.authorName, p_body: parsed.body, p_bot_id: parsed.botId,
         p_revision_number: parsed.revisionNumber,
         p_run_id: parsed.returns?.runId, p_through_sequence: parsed.returns?.throughSequence,
-      }).single();
-      if (error) throw error;
+      };
+      const comparison = parsed.comparison;
+      const request = comparison ? client.rpc("publish_feed_comparison", {
+        ...args, p_source_id: comparison.sourceId, p_tested_strategy: comparison.testedStrategy,
+        p_original_strategy: comparison.originalStrategy, p_replay: comparison.replay,
+      }) : client.rpc("publish_feed_bot", args);
+      const { data, error } = await request.single();
+      if (error) {
+        if (comparison && error.code === "22023") throw new Error(error.message);
+        throw error;
+      }
       const post = readFeedPost(data as FeedRow);
       if (!post) throw new Error("Diskari couldn’t read the post it saved.");
       return post;
@@ -247,7 +260,7 @@ export function createFeedClient(client: SupabaseClient) {
       if (error) throw error;
       const post = readFeedPost(data as FeedRow);
       if (!post) throw new Error("Diskari couldn’t read the post it saved.");
-      return post;
+      return { ...post, sourceAvailable: source.sourceAvailable };
     },
     async remove(id: string) {
       const { data, error } = await client.from("feed_posts").delete().eq("id", id).select("id");

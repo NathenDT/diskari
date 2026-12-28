@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronDown, Clock3, Download, FileUp, History, Play } from "lucide-react";
+import { ChevronDown, Clock3, Download, FileUp, History, Play, Send } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   blankImport, csvTemplate, formatMoney, formatUtcInput, importMarket, marketSourceLabel,
@@ -95,6 +96,7 @@ export function ReplayScreen({ model, imports, addImport, editBot, scoped = fals
   model: WorkspaceModel; imports: Market[]; addImport: (market: Market) => void; editBot: () => void;
   scoped?: boolean; syntheticMarket?: Market;
 }) {
+  const router = useRouter();
   const { bot } = model;
   const replay = useReplaySetup(bot, imports, model.record, {
     draft: scoped ? (model.validation.success ? model.validation.data : null) : undefined,
@@ -226,6 +228,15 @@ export function ReplayScreen({ model, imports, addImport, editBot, scoped = fals
             <dt>{label}</dt>
             <dd><span>Original · {before || "—"}</span><span>{replayVersionLabel(latestRun.revision.number)} · {after || "—"}</span></dd>
           </div>)}</dl>}
+        {!syntheticMarket && !replay.previousResult && <div className="button-row">
+          <button className="secondary-button" type="button" onClick={() => {
+            const share = replay.shareComparison();
+            if (!share) return;
+            const id = localId();
+            model.setComparisonShare({ ...share, id });
+            router.push(`/feed?comparison=${id}`);
+          }}><Send size={16} /> Share tested revision</button>
+        </div>}
       </section>}
       {replay.results.length === 2 && <p className="notice comparison-summary">
         {replayVersionLabel(latestRun.revision.number)} minus {originalComparison ? "original" : `version ${replay.results[1].revision.number}`} in simulated net P&L

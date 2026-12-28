@@ -1,5 +1,6 @@
 import * as DocumentPicker from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
+import { useRouter } from "expo-router";
 import { isAvailableAsync, shareAsync } from "expo-sharing";
 import { useRef, useState, type ComponentRef } from "react";
 import { AccessibilityInfo, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -123,6 +124,7 @@ export function HistoricalReplay({ scoped = false, syntheticMarket, editBot }: {
   scoped?: boolean; syntheticMarket?: Market; editBot: () => void;
 }) {
   const { model, imports, addImport } = useMobileWorkspace();
+  const router = useRouter();
   const { bot } = model;
   const replay = useReplaySetup(bot, imports, model.record, {
     draft: scoped ? (model.validation.success ? model.validation.data : null) : undefined,
@@ -224,6 +226,13 @@ export function HistoricalReplay({ scoped = false, syntheticMarket, editBot }: {
             <Label muted>Original · {before || "—"}</Label>
             <Label>{replayVersionLabel(latestRun.revision.number)} · {after || "—"}</Label>
           </View>)}
+        {!syntheticMarket && !replay.previousResult && <Button icon="paper-plane-outline" onPress={() => {
+          const share = replay.shareComparison();
+          if (!share) return;
+          const id = localId();
+          model.setComparisonShare({ ...share, id });
+          router.navigate({ pathname: "/feed", params: { comparison: id } });
+        }}>Share tested revision</Button>}
       </Card>}
       {replay.results.length === 2 && <InlineMessage>
         {replayVersionLabel(latestRun.revision.number)} minus {originalComparison ? "original" : `version ${replay.results[1].revision.number}`} in simulated net P&L · {formatMoney(latestRun.result.netPnl - replay.results[1].result.netPnl, true)}

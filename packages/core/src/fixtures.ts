@@ -24,7 +24,7 @@ function syntheticMarket(
   return { id, label, context, source: "synthetic", closeTime, quotes, settlement: { time: closeTime + 2 * minuteMs, outcome } };
 }
 
-export const markets = [
+export const builtInMarketsV1 = [
   syntheticMarket("rate-decision", "March rate decision", "Economics", "2025-03-19T18:00:00Z",
     [31, 35, 47, 46, 60, 55, 66, 78, 70, 88, 91], "yes"),
   syntheticMarket("nyc-high", "New York daily high", "Weather", "2025-06-11T19:00:00Z",
@@ -32,6 +32,8 @@ export const markets = [
   syntheticMarket("game-total", "Championship game total", "Sports", "2025-05-04T00:00:00Z",
     [49, 47, 57, 61, 51, 49, 58, 44, 52, 43, 49, 28], "no"),
 ] satisfies Market[];
+
+export const markets = builtInMarketsV1;
 
 export const starterStrategy: StrategySpec = {
   schemaVersion: 1,

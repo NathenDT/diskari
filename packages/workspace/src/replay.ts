@@ -1,12 +1,27 @@
 import { useMemo, useState } from "react";
 import {
-  defaultReplay, formatUtcInput, marketRange, markets, parseUtcInput, priceUnits, replayCharts, runReplay, strategyChanges, toDraft,
-  type Market, type ReplayResult, type StrategySpec,
+  builtInMarketsV1, defaultReplay, feedReplayInputs, formatUtcInput, marketRange, markets, parseUtcInput, priceUnits, replayCharts,
+  runReplay, strategyChanges, toDraft, type FeedFollowUp, type FeedPostInput, type Market, type ReplayResult, type StrategySpec,
 } from "@diskari/core";
 import { localId, sameDocument, type Bot, type Revision, type RunSummary } from "./persistence";
 
 export { defaultReplay };
 export type RunView = { revision: Revision; result: ReplayResult; market: Market; primary: RunSummary };
+export type ReplayShare = {
+  botId: string;
+  revision: Revision;
+  sourceId: string;
+  followUp: FeedFollowUp;
+};
+
+export function comparisonToPublish(share: ReplayShare, includeReplay: boolean): NonNullable<FeedPostInput["comparison"]> {
+  return {
+    sourceId: share.sourceId,
+    originalStrategy: share.followUp.originalStrategy,
+    testedStrategy: share.revision.strategy,
+    replay: includeReplay ? share.followUp.replay : undefined,
+  };
+}
 type OriginalComparison = {
   source: NonNullable<Bot["source"]>;
   latestVersion: number;
@@ -84,12 +99,28 @@ export function useReplaySetup(bot: Bot | undefined, imports: Market[], record: 
     || previous.revision.number !== currentRevision?.number || !sameDocument(previous.revision.strategy, currentRevision?.strategy)
     || (originalComparison
       ? originalComparison.outdated || originalComparison.latestVersion !== latest?.number
+        || !sameDocument(originalComparison.source, bot?.source)
         || !sameDocument(results[1].revision.strategy, original?.strategy)
       : (results[1]?.revision.number ?? 0) !== comparison)
     || previous.primary.from !== input.from || previous.primary.to !== input.to
     || previous.primary.cash !== input.cash || previous.primary.fee !== input.fee
   ));
   const charts = useMemo(() => replayCharts(results.map(({ primary, result }) => ({ ...primary, points: result.equity }))), [results]);
+
+  function shareComparison(): ReplayShare | undefined {
+    if (previousResult || !previous || !originalComparison) return;
+    const { from, to, cash, fee, botId } = previous.primary;
+    const replay = builtInMarketsV1.some((fixture) => fixture === previous.market)
+      ? feedReplayInputs.safeParse({ dataset: "sample-v1", marketId: previous.market.id, from, to, cash, fee }) : undefined;
+    return {
+      botId, revision: previous.revision, sourceId: originalComparison.source.exampleId,
+      followUp: {
+        sourceCreator: originalComparison.source.creator,
+        originalStrategy: results[1].revision.strategy,
+        ...(replay?.success ? { replay: replay.data } : {}),
+      },
+    };
+  }
 
   function invalidateOriginal() {
     setView((current) => current.original && !current.original.outdated
@@ -148,6 +179,6 @@ export function useReplaySetup(bot: Bot | undefined, imports: Market[], record: 
     collapsed, edit: () => setCollapsed(false), advanced, toggleAdvanced: () => setAdvanced((open) => !open),
     tool, toggleTool: (next: NonNullable<typeof tool>) => setTool((open) => open === next ? null : next), closeTool: () => setTool(null),
     originalComparison, originalVersion: original ? savedRevision?.number : undefined,
-    results, charts, previousResult, error, run: () => run(), runOriginal: () => run(true),
+    results, charts, previousResult, error, run: () => run(), runOriginal: () => run(true), shareComparison,
   };
 }

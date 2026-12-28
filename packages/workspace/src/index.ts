@@ -7,6 +7,7 @@ import {
   type Bot, type ChatMessage, type ReplayHistoryStore, type RunSummary, type WorkspaceStore,
 } from "./persistence";
 import { proposalErrorMessage, requestBotProposal, type ProposalState } from "./proposal";
+import type { ReplayShare } from "./replay";
 
 export { botKalshiTarget, btc15mBot, localId } from "./persistence";
 export type { Bot, ChatMessage, Revision, RunSummary } from "./persistence";
@@ -17,7 +18,7 @@ export { useBotChatSession } from "./bot-chat-session";
 export { useBotChatReplay } from "./bot-chat-replay";
 export { useChatReplays, type ChatReplayState, type ReplayInput } from "./chat-replay";
 export { proposalErrorMessage, requestBotProposal, type ProposalState } from "./proposal";
-export { defaultReplay, defaultRange, executeRun, replayInput, replayVersionLabel, useReplaySetup, type RunView } from "./replay";
+export { comparisonToPublish, defaultReplay, defaultRange, executeRun, replayInput, replayVersionLabel, useReplaySetup, type ReplayShare, type RunView } from "./replay";
 export { kalshiMarketChoices, kalshiQuotePreview, requestKalshiMarket } from "./kalshi-history";
 
 type Feedback = { author: string; text: string };
@@ -35,6 +36,7 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
   const [aiError, setAiError] = useState("");
   const [pending, setPending] = useState<Bot | null>(null);
   const [replayVersions, setReplayVersions] = useState<Record<string, number>>({});
+  const [comparisonShare, setComparisonShare] = useState<(ReplayShare & { id: string }) | null>(null);
   const request = useRef<ActiveRequest | null>(null);
   const pendingRef = useRef<Bot | null>(null);
   const editingRef = useRef(false);
@@ -307,7 +309,7 @@ export function useWorkspace(store: WorkspaceStore, replayStorage: ReplayHistory
     state, bot, subject, target, ready, syncStatus, storageError, retrySync, reloadWorkspace,
     validation, latest, dirty, select, create, beginNew, commitNew, startChat, nameChat, remove, fork, updateDraft, setChat, setKalshiTarget, save, savePaperTarget, dismissPaperPrompt,
     prompt, setPrompt, feedback, setFeedback, proposal, setProposal, busy, aiError, generate, stale, isProposalStale, apply, applyProposal, record,
-    replayVersions, setReplayVersion,
+    replayVersions, setReplayVersion, comparisonShare, setComparisonShare,
   };
 }
 
