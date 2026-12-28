@@ -11,7 +11,7 @@ import { Button, Card, Page } from "../../../src/ui";
 import { WorkspaceSync } from "../../../src/workspace-sync";
 
 export default function BotDetail() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, postId, replyId } = useLocalSearchParams<{ id: string; postId?: string; replyId?: string }>();
   const pathname = usePathname();
   const router = useRouter();
   const { model, hosting, beta } = useMobileWorkspace();
@@ -30,7 +30,8 @@ export default function BotDetail() {
   </Page>;
   if (model.subject?.id !== bot.id) return null;
 
-  return <BotChat key={bot.id} onSave={() => model.save()}
+  const suggestion = !beta && typeof postId === "string" && typeof replyId === "string" ? { postId, replyId } : undefined;
+  return <BotChat key={JSON.stringify([id, suggestion])} suggestion={suggestion} onSave={() => model.save()}
     hosting={!beta && <BotHosting status={hosting.status(bot.id)} />}
     paper={active && (beta ? <BetaEnrollment /> : <PaperDeployment model={model} onDeploymentChange={hosting.refresh} />)}
     toolbar={<>{!beta && <BotShare bot={bot} />}<DeleteBot id={bot.id} name={bot.draft.name.trim() || "Untitled strategy"} onDeleted={() => router.dismissTo("/bots")} /></>} />;
