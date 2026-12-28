@@ -533,6 +533,42 @@ it("publishes a saved bot and uses discussion, like, repost, and fork actions", 
   expect(screen.getByText(`Version 1 · ${publishedTarget.title} · ${publishedTarget.ticker}`)).toBeTruthy();
   expect(field("Strategy revision")).toHaveProperty("value", "1");
   expect(field("Historical market")).toHaveProperty("value", "rate-decision");
+
+  openTab("Strategy");
+  change("Contracts / entry", "5");
+  click("Save revision");
+  openTab("Replay");
+  change("Strategy revision", "0");
+  click("Compare with original");
+  expect(field("Strategy revision")).toHaveProperty("value", "2");
+  expect(screen.getByRole("heading", { name: "Version 2 vs original" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Original result" })).toBeTruthy();
+  expect(screen.getByText("Original · 10")).toBeTruthy();
+  expect(screen.getByText("Version 2 · 5")).toBeTruthy();
+  for (const metric of ["Simulated net P&L", "Max drawdown", "Simulated fills"]) {
+    expect(screen.getAllByText(metric)).toHaveLength(2);
+  }
+  expect(screen.getByText("2025-03-19 18:00:00 – 2025-03-19 20:03:00 UTC")).toBeTruthy();
+
+  openTab("Strategy");
+  change("Contracts / entry", "3");
+  click("Save revision");
+  openTab("Replay");
+  expect(screen.getByText(/This comparison is out of date/)).toBeTruthy();
+  click("Compare with original");
+  expect(screen.getByText("Version 2 · 5")).toBeTruthy();
+  expect(screen.queryByText(/This comparison is out of date/)).toBeNull();
+
+  click("Advanced settings");
+  change("From (UTC)", "2025-03-20T18:00");
+  change("To (UTC)", "2025-03-20T20:03");
+  click("Compare with original");
+  expect(screen.getByRole("alert").textContent).toBe("The selected range has no quotes.");
+  expect(screen.getByText(/This comparison is out of date/)).toBeTruthy();
+  change("Historical market", "nyc-high");
+  click("Compare with original");
+  expect(screen.getByText("2025-06-11 19:00:00 – 2025-06-11 21:03:00 UTC")).toBeTruthy();
+  expect(screen.queryByText(/This comparison is out of date/)).toBeNull();
 });
 
 it("prompts for a target when opening a legacy copy on web", async () => {
