@@ -45,6 +45,7 @@ export const feedPost = feedMessage.extend({
   sourcePostId: z.uuid().nullish(),
   sourceAvailable: z.boolean().optional(),
   lineageId: z.uuid().nullish(),
+  publicPreview: z.boolean().optional(),
   followUp: feedFollowUp.nullish(),
   id: z.uuid(),
   userId: z.uuid(),
@@ -80,6 +81,27 @@ export type FeedComment = z.infer<typeof feedComment>;
 
 export function parseFeedPostId(value: unknown) {
   return z.uuid().safeParse(value).data;
+}
+
+export const publicFeedPreview = z.strictObject({
+  id: z.uuid(),
+  authorName: z.string().trim().min(1).max(40),
+  body: z.string().max(feedBodyMax),
+  marketId: z.string().min(1).max(80),
+  strategy: strategySpec,
+  revisionNumber: z.number().int().positive().nullable(),
+  kalshiTarget: kalshiTarget.nullable(),
+  paperReturn: paperReturnSnapshot.nullable(),
+  followUp: feedFollowUp.nullable(),
+});
+export type PublicFeedPreview = z.infer<typeof publicFeedPreview>;
+
+export function sharedPostPath(postId: string) {
+  return `/share/${postId}` as const;
+}
+
+export function sharedPostQuery(postId: string | undefined) {
+  return postId ? `?sharedPost=${postId}` : "";
 }
 
 export function feedSourceId(post: { id: string; repostOf: string | null }) {

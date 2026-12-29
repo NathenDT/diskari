@@ -8,9 +8,10 @@ import {
   authorNameFromEmail, centUnits, conditionLabel, describeFeedFollowUp, exampleFromPost, feedBodyMax, feedCommentBodyMax, feedSourceId,
   formatFeedTime, formatMoney, sideLabel, type CommunityExample, type FeedComment, type FeedPost,
 } from "@diskari/core";
-import { comparisonToPublish, feedTabLabels, feedTabs, replayVersionLabel, savedBotSnapshots, useDemoDiscussion, useFeed,
+import { comparisonToPublish, feedTabLabels, feedTabs, replayVersionLabel, savedBotSnapshots, useDemoDiscussion, useFeed, useOpenFeedSuggestion,
   type Bot, type FeedEntry, type FeedTab, type FeedThread, type ReplayShare, type useBotHosting } from "@diskari/workspace";
 import { PaperReturnMini } from "./chart";
+import { FeedPublicLink } from "./feed-public-link";
 import { createClient } from "../utils/supabase/client";
 
 export function Feed({ onFork, ready, bots, accountId, email, shareBot, paperFor, postId, comparisonId, comparisonShare, clearComparison }: {
@@ -51,6 +52,7 @@ export function Feed({ onFork, ready, bots, accountId, email, shareBot, paperFor
   const attachment = paper && paper.snapshot.revisionNumber === selected?.revisionNumber ? paper : null;
   const openedPost = postId ? feed.focused : openPostId === demo.post?.id ? demo.post
     : feed.findPost(openPostId);
+  const suggestion = useOpenFeedSuggestion(client, openedPost?.id);
   const canPost = ready && selected && (body.trim() || share) && !feed.posting && (!includeReturns || attachment);
   const timelineDone = feed.status === "ready" && !feed.hasMore && !feed.loadingMore && feed.pageError === null;
 
@@ -151,6 +153,8 @@ export function Feed({ onFork, ready, bots, accountId, email, shareBot, paperFor
       thread={open && !isDemo ? feed.threads[sourceId] : undefined}
       onOpen={() => openPost(post.id)} onBack={closePost} ready={ready}
       onFork={isDemo ? undefined : () => onFork(exampleFromPost(post))}
+      onPublicPreview={!isDemo && !post.repostOf && post.userId === accountId
+        ? (enabled) => feed.setPublicPreview(post.id, enabled) : undefined}
       onDelete={post.userId === accountId ? () => { void feed.remove(post.id); if (open) closePost(); } : undefined}
       onLike={isDemo ? demo.like : () => void feed.like(sourceId)}
       onRepost={isDemo ? undefined : () => void feed.repost(post, author)}
@@ -158,6 +162,12 @@ export function Feed({ onFork, ready, bots, accountId, email, shareBot, paperFor
       followPending={Boolean(post.lineageId && feed.changingFollows.has(post.lineageId))}
       onComment={isDemo ? demo.comment : (value) => feed.comment(sourceId, author, value)}
       onDeleteComment={isDemo ? demo.removeComment : (id) => void feed.removeComment(sourceId, id)}
+      onTrySuggestion={!isDemo && !post.repostOf && post.userId === accountId ? (replyId) => {
+        void suggestion.open(replyId, (bot, { postId, replyId }) => {
+          router.push(`/bots/${encodeURIComponent(bot)}?${new URLSearchParams({ postId, replyId })}`);
+        });
+      } : undefined}
+      suggestionOpening={suggestion.opening} suggestionError={suggestion.error}
       onLoadOlder={!isDemo ? () => void feed.loadOlderReplies(sourceId) : undefined}
       onRetryReplies={!isDemo ? () => void feed.openThread(sourceId) : undefined} />;
   }
@@ -270,8 +280,9 @@ function Avatar({ name }: { name: string }) {
   return <span className="feed-avatar" aria-hidden="true">{(initials || "?").toUpperCase()}</span>;
 }
 
-function PostCard({ post, accountId, authorName, open, demo, thread, ready, onOpen, onBack, onFork, onDelete, onLike, onRepost,
-  onFollow, followPending, onComment, onDeleteComment, onLoadOlder, onRetryReplies }: {
+function PostCard({ post, accountId, authorName, open, demo, thread, ready, onOpen, onBack, onFork, onPublicPreview, onDelete,
+  onLike, onRepost, onFollow, followPending, onComment, onDeleteComment, onTrySuggestion, suggestionOpening, suggestionError,
+  onLoadOlder, onRetryReplies }: {
   post: FeedEntry;
   accountId: string;
   authorName: string;
@@ -282,6 +293,7 @@ function PostCard({ post, accountId, authorName, open, demo, thread, ready, onOp
   onOpen: () => void;
   onBack: () => void;
   onFork?: () => void;
+  onPublicPreview?: (enabled: boolean) => Promise<boolean>;
   onDelete?: () => void;
   onLike: () => void;
   onRepost?: () => void;
@@ -289,6 +301,9 @@ function PostCard({ post, accountId, authorName, open, demo, thread, ready, onOp
   followPending: boolean;
   onComment: (body: string) => Promise<boolean>;
   onDeleteComment: (id: string) => void;
+  onTrySuggestion?: (id: string) => void;
+  suggestionOpening?: boolean;
+  suggestionError?: string;
   onLoadOlder?: () => void;
   onRetryReplies?: () => void;
 }) {
@@ -327,6 +342,7 @@ function PostCard({ post, accountId, authorName, open, demo, thread, ready, onOp
       {post.body && <p className="feed-body">{post.body}</p>}
       <BotCard post={post} ready={ready} onFork={onFork} />
       <FollowUpDetails post={post} />
+      {onPublicPreview && <FeedPublicLink postId={post.id} enabled={Boolean(post.publicPreview)} onChange={onPublicPreview} />}
       <div className="feed-actions">
         <button className="feed-action" type="button" onClick={open ? () => reply.current?.focus() : onOpen}>
           <MessageCircle size={16} aria-hidden="true" /> {commentCount ? commentsLabel : "Reply"}
@@ -360,7 +376,10 @@ function PostCard({ post, accountId, authorName, open, demo, thread, ready, onOp
         <button className="secondary-button" type="button" onClick={onLoadOlder}>Retry</button>
       </div>}
       {replies.map((comment) => <Reply key={comment.id} comment={comment}
+        onTrySuggestion={onTrySuggestion ? () => onTrySuggestion(comment.id) : undefined}
+        suggestionDisabled={!ready || suggestionOpening}
         onDelete={comment.userId === accountId ? () => onDeleteComment(comment.id) : undefined} />)}
+      {suggestionError && <p className="notice error" role="alert">{suggestionError}</p>}
       <form className="feed-reply" onSubmit={sendComment}>
         <Avatar name={authorName} />
         <label>
@@ -374,7 +393,9 @@ function PostCard({ post, accountId, authorName, open, demo, thread, ready, onOp
   </article>;
 }
 
-function Reply({ comment, onDelete }: { comment: FeedComment; onDelete?: () => void }) {
+function Reply({ comment, onDelete, onTrySuggestion, suggestionDisabled }: {
+  comment: FeedComment; onDelete?: () => void; onTrySuggestion?: () => void; suggestionDisabled?: boolean;
+}) {
   return <div className="feed-comment">
     <Avatar name={comment.authorName} />
     <div>
@@ -386,6 +407,7 @@ function Reply({ comment, onDelete }: { comment: FeedComment; onDelete?: () => v
         </button>}
       </header>
       <p>{comment.body}</p>
+      {onTrySuggestion && <button className="feed-action" type="button" disabled={suggestionDisabled} onClick={onTrySuggestion}>Try this suggestion</button>}
     </div>
   </div>;
 }

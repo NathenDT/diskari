@@ -63,7 +63,8 @@ it("renders a confirmation warning and preserves the entered email on sign-in fa
 
 it("displays confirmation after sign-up and reports when account access is unavailable", async () => {
   mocks.signUp.mockResolvedValue({ confirmation: true });
-  const view = render(await AuthPanel(SignUpPage().props));
+  const signup = await SignUpPage({ searchParams: Promise.resolve({}), params: Promise.resolve({}) });
+  const view = render(await AuthPanel(signup.props));
   expect(screen.getByText("Use at least 8 characters.")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "tester@example.test" } });
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: "long-password" } });

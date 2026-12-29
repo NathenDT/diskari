@@ -255,6 +255,20 @@ it("exchanges a deep-link code once and switches to the feed on sign-in", async 
   expect(native.redirect).toHaveBeenLastCalledWith("/feed");
 });
 
+it("resumes the shared snapshot after confirming an account", async () => {
+  const postId = "f2900000-0000-4000-8000-000000000001";
+  const { client, authenticate } = connect(null);
+  native.readStorage.mockResolvedValue(postId);
+  native.params.code = "confirmation-code";
+  const exchange = vi.spyOn(client.auth, "exchangeCodeForSession")
+    .mockResolvedValue({ data: { user: session.user, session }, error: null });
+  render(<SessionProvider><AuthCallback /></SessionProvider>);
+  await waitFor(() => expect(exchange).toHaveBeenCalledWith("confirmation-code"));
+  authenticate();
+  await waitFor(() => expect(native.redirect).toHaveBeenLastCalledWith({ pathname: "/share/[id]", params: { id: postId } }));
+  expect(native.removeStorage).toHaveBeenCalledWith("diskari-shared-post");
+});
+
 it("returns to sign-in when a confirmation exchange fails", async () => {
   const { client } = connect(null);
   vi.spyOn(client.auth, "exchangeCodeForSession").mockRejectedValue(new Error("Invalid code"));

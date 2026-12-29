@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(23);
+select plan(24);
 
 insert into auth.users (id) values
   ('a3000000-0000-4000-8000-000000000001'),
@@ -45,6 +45,7 @@ select set_config('diskari.first_post', (public.publish_feed_bot('original autho
 select set_config('diskari.lineage', (select lineage_id::text from public.feed_posts
   where id = current_setting('diskari.first_post')::uuid), true);
 select ok(current_setting('diskari.lineage') is not null, 'Publishing a saved bot assigns a lineage');
+select public.set_feed_public_preview(current_setting('diskari.first_post')::uuid, true);
 
 select pg_temp.use_account(2);
 select is(jsonb_array_length(public.feed_following_page() -> 'posts'), 0, 'Following starts empty for a new account');
@@ -53,6 +54,7 @@ insert into public.feed_follows (user_id, lineage_id) values (auth.uid(), curren
 select is((select count(*) from public.feed_follows), 1::bigint, 'Following the same lineage is idempotent');
 select is(public.feed_following_page() -> 'posts' -> 0 ->> 'id', current_setting('diskari.first_post'), 'Following shows its published posts');
 select is(public.feed_following_page() -> 'posts' -> 0 ->> 'viewer_following', 'true', 'Following state is hydrated for the viewer');
+select is(public.feed_following_page() -> 'posts' -> 0 ->> 'public_preview', 'true', 'Following retains public preview state');
 
 insert into public.feed_posts (author_name, repost_of) values ('reader', current_setting('diskari.first_post')::uuid);
 select is(jsonb_array_length(public.feed_following_page() -> 'posts'), 1, 'A repost does not create a Following entry');

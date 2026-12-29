@@ -1,11 +1,13 @@
 "use server";
 
+import { parseFeedPostId, sharedPostPath } from "@diskari/core";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { isSupabaseConfigured } from "../../utils/supabase/config";
 import { createClient } from "../../utils/supabase/server";
 import { workspaceHome } from "../../utils/trading-profile";
+import { sharedPostCookie } from "./shared-post";
 
 const credentialsSchema = z.object({
   email: z.string().trim().pipe(z.email()),
@@ -27,8 +29,10 @@ export async function signUp(_previousState: AuthState, formData: FormData): Pro
   if (!credentials.success) return { error: "Enter a valid email address and a password of at least 8 characters." };
   if (!isSupabaseConfigured) return { error: "Sign-up is unavailable. Supabase isn’t configured." };
 
+  const sharedPost = parseFeedPostId(formData.get("sharedPost"));
   const callbackUrl = new URL("/auth/callback", process.env.AUTH_SITE_URL || "http://localhost:3000");
-  const supabase = createClient(await cookies());
+  const cookieStore = await cookies();
+  const supabase = createClient(cookieStore);
   const { data, error } = await supabase.auth.signUp({
     ...credentials.data,
     options: { emailRedirectTo: callbackUrl.href },
@@ -44,7 +48,12 @@ export async function signUp(_previousState: AuthState, formData: FormData): Pro
     return { error: "Couldn’t create your account. Try again shortly." };
   }
 
-  if (data.session) redirect(workspaceHome());
+  if (data.session) redirect(sharedPost ? sharedPostPath(sharedPost) : workspaceHome());
+  if (sharedPost) cookieStore.set(sharedPostCookie, sharedPost, {
+    path: "/auth/callback", httpOnly: true, sameSite: "lax",
+    secure: callbackUrl.protocol === "https:", maxAge: 86400,
+  });
+  else cookieStore.set(sharedPostCookie, "", { path: "/auth/callback", maxAge: 0 });
   return { confirmation: true };
 }
 
@@ -66,7 +75,8 @@ export async function signIn(_previousState: AuthState, formData: FormData): Pro
     return { error: "Couldn’t sign in. Check your email and password and try again." };
   }
 
-  redirect(workspaceHome());
+  const sharedPost = parseFeedPostId(formData.get("sharedPost"));
+  redirect(sharedPost ? sharedPostPath(sharedPost) : workspaceHome());
 }
 
 export async function signOut() {

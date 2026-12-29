@@ -1,3 +1,4 @@
+import { sharedPostPath } from "@diskari/core";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -8,13 +9,14 @@ import { workspaceHome } from "../../utils/trading-profile";
 import { Brand } from "../brand";
 import styles from "./auth.module.css";
 
-export async function AuthPanel({ title, description, children, accountPrompt }: {
+export async function AuthPanel({ title, description, children, accountPrompt, sharedPost }: {
   title: string;
   description?: string;
   children: ReactNode;
   accountPrompt: ReactNode;
+  sharedPost?: string;
 }) {
-  if (await isSignedIn()) redirect(workspaceHome());
+  if (await isSignedIn()) redirect(sharedPost ? sharedPostPath(sharedPost) : workspaceHome());
 
   return (
     <main className={styles.page}>

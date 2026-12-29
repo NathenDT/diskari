@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(32);
+select plan(40);
 
 insert into auth.users (id) values ('e1000000-0000-4000-8000-000000000001'), ('e1000000-0000-4000-8000-000000000002');
 insert into diskari_private.account_plans (user_id, role) values
@@ -44,6 +44,8 @@ select is((select revision_number from public.feed_posts where id = current_sett
 select is((select kalshi_target from public.feed_posts where id = current_setting('diskari.test_post')::uuid),
   '{"kind":"series","ticker":"KXBTC15M","title":"Bitcoin"}'::jsonb, 'Publishing uses the saved target even after the draft target changes');
 select set_config('diskari.plain_post', (public.publish_feed_bot('owner', 'Rules', 'shared-test', 1)).id::text, true);
+select is((select bot_id from public.feed_suggestion(current_setting('diskari.test_post')::uuid)), 'shared-test',
+  'Publication with returns links to the author’s bot');
 select is((select revision_number from public.feed_posts where id = current_setting('diskari.plain_post')::uuid),
   1, 'Publishing without returns also records the strategy revision');
 select is((select kalshi_target from public.feed_posts where id = current_setting('diskari.plain_post')::uuid),
@@ -73,6 +75,13 @@ update public.bots set messages = '[{"id":"private","role":"user","text":"Privat
   where user_id = 'e1000000-0000-4000-8000-000000000001' and id = 'shared-test';
 set local role authenticated;
 select set_config('request.jwt.claim.sub', 'e1000000-0000-4000-8000-000000000002', true);
+with reply as (
+  insert into public.feed_comments (post_id, author_name, body)
+  values (current_setting('diskari.plain_post')::uuid, 'Reader', 'Try a lower entry price.') returning id
+)
+select set_config('diskari.test_reply', id::text, true) from reply;
+select is((select count(*) from public.feed_suggestion(current_setting('diskari.plain_post')::uuid, current_setting('diskari.test_reply')::uuid)),
+  0::bigint, 'A reply author cannot look up another account’s private bot');
 select is((select count(*) from public.bots where id = 'shared-test'), 0::bigint, 'Feed readers cannot read the private bot or chat');
 select is((select count(*) from public.bot_revisions where bot_id = 'shared-test'), 0::bigint, 'Feed readers cannot read private revisions');
 select is((select count(*) from public.paper_runs where bot_id = 'shared-test'), 0::bigint, 'Feed readers cannot read the private runs');
@@ -101,6 +110,8 @@ select is(current_setting('diskari.public_snapshot')::jsonb ->> 'market_id',
   'kxbtc15m', 'A repost derives its market from the original snapshot');
 select is(current_setting('diskari.public_snapshot')::jsonb -> 'strategy' ->> 'name',
   'Buy YES', 'The original rules are available to another account through the feed');
+select is((select count(*) from public.feed_suggestion(current_setting('diskari.repost')::uuid, current_setting('diskari.test_reply')::uuid)),
+  0::bigint, 'A repost cannot be used to resolve its original author’s bot');
 
 select is(public.save_bot(0, jsonb_build_object(
   'id', 'private-copy', 'draft', '{}'::jsonb,
@@ -117,7 +128,22 @@ select is((public.publish_feed_bot('other', 'My copy', 'private-copy', 1)).sourc
   current_setting('diskari.test_post'), 'Publishing a legacy copy of a repost resolves its source to the original post');
 
 select set_config('request.jwt.claim.sub', 'e1000000-0000-4000-8000-000000000001', true);
+select is((select to_jsonb(suggestion) from public.feed_suggestion(current_setting('diskari.plain_post')::uuid,
+  current_setting('diskari.test_reply')::uuid) as suggestion),
+  '{"bot_id":"shared-test","revision_number":1,"author_name":"Reader","body":"Try a lower entry price."}'::jsonb,
+  'The post author resolves the exact bot, published revision, reply text, and attribution');
+select is((select body from public.feed_suggestion(current_setting('diskari.test_post')::uuid,
+  current_setting('diskari.test_reply')::uuid)), null::text, 'A reply on a different post is unavailable');
+select set_config('request.jwt.claim.sub', 'e1000000-0000-4000-8000-000000000002', true);
+delete from public.feed_comments where id = current_setting('diskari.test_reply')::uuid;
+select set_config('request.jwt.claim.sub', 'e1000000-0000-4000-8000-000000000001', true);
+select is((select bot_id from public.feed_suggestion(current_setting('diskari.plain_post')::uuid,
+  current_setting('diskari.test_reply')::uuid)), 'shared-test', 'A removed reply still routes to the right bot');
+select is((select body from public.feed_suggestion(current_setting('diskari.plain_post')::uuid,
+  current_setting('diskari.test_reply')::uuid)), null::text, 'A removed reply supplies no context');
 select public.delete_bot('shared-test');
+select is((select count(*) from public.feed_suggestion(current_setting('diskari.plain_post')::uuid)),
+  0::bigint, 'Deleting a bot removes its private publication link');
 select is((select kalshi_target from public.feed_posts where id = current_setting('diskari.plain_post')::uuid),
   '{"kind":"series","ticker":"KXBTC15M","title":"Bitcoin"}'::jsonb, 'Deleting the private bot leaves the published target intact');
 select set_config('request.jwt.claim.sub', 'e1000000-0000-4000-8000-000000000002', true);

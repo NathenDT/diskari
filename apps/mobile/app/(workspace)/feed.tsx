@@ -7,9 +7,10 @@ import {
   authorNameFromEmail, centUnits, conditionLabel, describeFeedFollowUp, exampleFromPost, feedBodyMax, feedCommentBodyMax,
   feedSourceId, formatFeedTime, formatMoney, parseFeedPostId, type FeedPost,
 } from "@diskari/core";
-import { comparisonToPublish, feedTabLabels, feedTabs, replayVersionLabel, savedBotSnapshots, useDemoDiscussion, useFeed,
+import { comparisonToPublish, feedTabLabels, feedTabs, replayVersionLabel, savedBotSnapshots, useDemoDiscussion, useFeed, useOpenFeedSuggestion,
   type FeedEntry, type FeedTab, type FeedTabState, type FeedThread } from "@diskari/workspace";
 import { useMobileWorkspace } from "../../src/context";
+import { FeedPublicLink } from "../../src/feed-public-link";
 import { useSession } from "../../src/session";
 import { supabase } from "../../src/supabase";
 import { WorkspaceSync } from "../../src/workspace-sync";
@@ -108,6 +109,7 @@ function CommunityFeed({ preselected, comparisonId, postId }: { preselected?: st
 
   const openedPost = postId ? feed.focused : openPostId === demo.post?.id ? demo.post
     : feed.findPost(openPostId);
+  const suggestion = useOpenFeedSuggestion(supabase, openedPost?.id);
   const inDiscussion = Boolean(openedPost || postId);
 
   function openDiscussion(id: string) {
@@ -128,12 +130,18 @@ function CommunityFeed({ preselected, comparisonId, postId }: { preselected?: st
         router.push({ pathname: "/bots/[id]", params: { id: bot.id } });
       }}
       onDelete={post.userId === accountId ? () => { void feed.remove(post.id); if (open) closeDiscussion(); } : undefined}
+      onPublicPreview={!isDemo && !post.repostOf && post.userId === accountId
+        ? (enabled) => feed.setPublicPreview(post.id, enabled) : undefined}
       onLike={isDemo ? demo.like : () => void feed.like(sourceId)}
       onRepost={isDemo ? undefined : () => void feed.repost(post, author)}
       onFollow={accountId && post.lineageId ? () => void feed.toggleFollow(post) : undefined}
       followPending={Boolean(post.lineageId && feed.changingFollows.has(post.lineageId))}
       onComment={isDemo ? demo.comment : (text) => feed.comment(sourceId, author, text)}
       onDeleteComment={isDemo ? demo.removeComment : (id) => void feed.removeComment(sourceId, id)}
+      onTrySuggestion={!isDemo && !post.repostOf && post.userId === accountId ? (replyId) => {
+        void suggestion.open(replyId, (id, link) => router.push({ pathname: "/bots/[id]", params: { id, ...link } }));
+      } : undefined}
+      suggestionOpening={suggestion.opening} suggestionError={suggestion.error}
       onLoadOlder={!isDemo ? () => void feed.loadOlderReplies(sourceId) : undefined}
       onRetryReplies={!isDemo ? () => void feed.openThread(sourceId) : undefined} />;
   }
@@ -283,8 +291,8 @@ function Timeline({ tab, active, hidden, cache, error, demo, renderPost, listRef
     </View>} />;
 }
 
-function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUse, onDelete, onLike, onRepost,
-  onFollow, followPending, onComment, onDeleteComment, onLoadOlder, onRetryReplies }: {
+function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUse, onPublicPreview, onDelete, onLike, onRepost,
+  onFollow, followPending, onComment, onDeleteComment, onTrySuggestion, suggestionOpening, suggestionError, onLoadOlder, onRetryReplies }: {
   post: FeedEntry;
   accountId: string;
   ready: boolean;
@@ -293,6 +301,7 @@ function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUs
   thread?: FeedThread;
   onOpen: () => void;
   onUse?: () => void;
+  onPublicPreview?: (enabled: boolean) => Promise<boolean>;
   onDelete?: () => void;
   onLike: () => void;
   onRepost?: () => void;
@@ -300,6 +309,9 @@ function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUs
   followPending: boolean;
   onComment: (body: string) => Promise<boolean>;
   onDeleteComment: (commentId: string) => void;
+  onTrySuggestion?: (commentId: string) => void;
+  suggestionOpening?: boolean;
+  suggestionError?: string;
   onLoadOlder?: () => void;
   onRetryReplies?: () => void;
 }) {
@@ -335,6 +347,7 @@ function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUs
       {post.body ? <Text style={styles.body}>{post.body}</Text> : null}
       <FeedBot post={post} ready={ready} onUse={onUse} />
       <FollowUpDetails post={post} />
+      {onPublicPreview && <FeedPublicLink postId={post.id} enabled={Boolean(post.publicPreview)} onChange={onPublicPreview} />}
       <View style={styles.actions}>
         {!open && <Button icon="chatbubble-outline" variant="text" onPress={onOpen}>{count ? replies : "Reply"}</Button>}
         <Pressable accessibilityRole="togglebutton" accessibilityState={{ checked: post.liked }} onPress={onLike}
@@ -372,9 +385,13 @@ function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUs
             <Label muted>{formatFeedTime(comment.createdAt)}</Label>
           </View>
           <Label>{comment.body}</Label>
-          {comment.userId === accountId && <Button variant="text" onPress={() => onDeleteComment(comment.id)}>Delete reply</Button>}
+          <View style={layout.row}>
+            {onTrySuggestion && <Button variant="text" disabled={!ready || suggestionOpening} onPress={() => onTrySuggestion(comment.id)}>Try this suggestion</Button>}
+            {comment.userId === accountId && <Button variant="text" onPress={() => onDeleteComment(comment.id)}>Delete reply</Button>}
+          </View>
         </View>
       </View>)}
+      {!!suggestionError && <InlineMessage error>{suggestionError}</InlineMessage>}
       <Field label={demo ? "Write a practice reply" : "Write a reply"} multiline maxLength={feedCommentBodyMax}
         value={draft} onChangeText={setDraft} />
       <Button variant="primary" disabled={!draft.trim() || sending} onPress={() => void sendComment()}>{sending ? "Sending…" : "Reply"}</Button>

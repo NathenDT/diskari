@@ -1,9 +1,11 @@
 alter table public.feed_posts add column lineage_id uuid;
 alter table public.bots add column published_lineage_id uuid;
 
--- Older snapshots have no publishing bot ID. Bind an exact snapshot to a
--- saved bot only when the author's matching revisions identify a single bot.
-create temporary table feed_legacy_bot_matches as
+-- Use the publishing bot recorded for reply suggestions. For older snapshots,
+-- match saved revisions only when they identify a single bot.
+create temporary table feed_post_bot_matches as
+select link.post_id, link.bot_id from diskari_private.feed_post_bots as link
+union all
 select post.id as post_id, min(bot.id) as bot_id
 from public.feed_posts as post
 join public.bot_revisions as revision on revision.user_id = post.user_id
@@ -17,6 +19,7 @@ join public.bots as bot on (bot.user_id, bot.id) = (revision.user_id, revision.b
   and bot.suggested_market_id = post.market_id
   and (post.revision_number is null or post.source_post_id::text is not distinct from bot.source_example_id)
 where post.repost_of is null
+  and not exists (select 1 from diskari_private.feed_post_bots as link where link.post_id = post.id)
 group by post.id
 having count(distinct bot.id) = 1;
 
@@ -28,7 +31,7 @@ with recursive links as (
     order by post.created_at, post.id
   ), post.id)) as parent_id
   from public.feed_posts as post
-  left join feed_legacy_bot_matches as matched on matched.post_id = post.id
+  left join feed_post_bot_matches as matched on matched.post_id = post.id
   left join public.feed_posts as source on source.id = post.source_post_id
   where post.repost_of is null
 ), lineages as (
@@ -48,12 +51,12 @@ update public.bots as bot
 set published_lineage_id = first_post.lineage_id
 from (
   select distinct on (post.user_id, matched.bot_id) post.user_id, matched.bot_id, post.lineage_id
-  from feed_legacy_bot_matches as matched join public.feed_posts as post on post.id = matched.post_id
+  from feed_post_bot_matches as matched join public.feed_posts as post on post.id = matched.post_id
   order by post.user_id, matched.bot_id, post.created_at, post.id
 ) as first_post
 where (bot.user_id, bot.id) = (first_post.user_id, first_post.bot_id);
 
-drop table feed_legacy_bot_matches;
+drop table feed_post_bot_matches;
 
 alter table public.feed_posts add constraint feed_original_has_lineage
   check ((repost_of is null) = (lineage_id is not null));
@@ -84,8 +87,8 @@ create trigger remember_removed_feed_lineage after delete on public.feed_posts
 
 -- A lineage is assigned only on publication. Concurrent publications of the
 -- same saved bot all use the ID chosen by the first one.
-create function diskari_private.published_bot_lineage(p_user_id uuid, p_bot_id text, p_source_post_id uuid)
-returns uuid language plpgsql set search_path = ''
+create function diskari_private.assign_published_feed_lineage(p_post public.feed_posts, p_bot_id text)
+returns public.feed_posts language plpgsql set search_path = ''
 as $$
 declare
   lineage uuid;
@@ -95,16 +98,23 @@ begin
     (select original.lineage_id
       from public.feed_posts as post
       join public.feed_posts as original on original.id = coalesce(post.repost_of, post.id)
-      where post.id = p_source_post_id),
+      where post.id = p_post.source_post_id),
     (select removed.lineage_id from diskari_private.removed_feed_post_lineages as removed
-      where removed.post_id = p_source_post_id),
-    gen_random_uuid()
+      where removed.post_id = p_post.source_post_id),
+    p_post.lineage_id
   )
-  where (bot.user_id, bot.id) = (p_user_id, p_bot_id) and bot.published_lineage_id is null
+  where (bot.user_id, bot.id) = (p_post.user_id, p_bot_id) and bot.published_lineage_id is null
   returning bot.published_lineage_id into lineage;
 
-  return coalesce(lineage, (select bot.published_lineage_id from public.bots as bot
-    where (bot.user_id, bot.id) = (p_user_id, p_bot_id)));
+  if lineage is null then
+    select bot.published_lineage_id into lineage
+    from public.bots as bot where (bot.user_id, bot.id) = (p_post.user_id, p_bot_id);
+  end if;
+  if p_post.lineage_id is distinct from lineage then
+    update public.feed_posts as post set lineage_id = lineage where post.id = p_post.id
+    returning post.* into p_post;
+  end if;
+  return p_post;
 end;
 $$;
 
@@ -123,7 +133,7 @@ create trigger default_feed_lineage before insert on public.feed_posts
 
 revoke all on table diskari_private.removed_feed_post_lineages from public, anon, authenticated;
 revoke all on function diskari_private.remember_removed_feed_lineage(),
-  diskari_private.published_bot_lineage(uuid, text, uuid), diskari_private.default_feed_lineage()
+  diskari_private.assign_published_feed_lineage(public.feed_posts, text), diskari_private.default_feed_lineage()
   from public, anon, authenticated;
 
 create or replace function public.publish_feed_bot(
@@ -136,57 +146,11 @@ security definer
 set search_path = ''
 as $$
 declare
-  account_id uuid := (select auth.uid());
-  saved record;
-  returns_snapshot jsonb;
   post public.feed_posts;
 begin
-  if account_id is null then
-    raise exception 'Sign in to post to the Feed.' using errcode = '42501';
-  end if;
-
-  select revision.number, revision.strategy, bot.suggested_market_id,
-    case when revision.kalshi_kind is not null then jsonb_build_object(
-      'kind', revision.kalshi_kind, 'ticker', revision.kalshi_ticker, 'title', revision.kalshi_title
-    ) end as target,
-    coalesce(source.repost_of, source.id, attribution.post_id) as source_post_id
-  into saved
-  from public.bots as bot
-  join lateral (
-    select item.number, item.strategy, item.kalshi_kind, item.kalshi_ticker, item.kalshi_title
-    from public.bot_revisions as item
-    where item.user_id = bot.user_id and item.bot_id = bot.id
-    order by item.number desc
-    limit 1
-  ) as revision on true
-  cross join lateral (
-    select case when bot.source_example_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
-      then bot.source_example_id::uuid end as post_id
-  ) as attribution
-  left join public.feed_posts as source on source.id = attribution.post_id
-  where bot.user_id = account_id and bot.id = p_bot_id;
-
-  if not found or saved.number is distinct from p_revision_number then
-    raise exception 'Sync the latest saved strategy before posting.' using errcode = '22023';
-  end if;
-
-  if p_run_id is not null or p_through_sequence is not null then
-    returns_snapshot := public.paper_return_snapshot(p_bot_id, p_run_id, p_through_sequence);
-    if p_run_id is null or p_through_sequence is null
-      or returns_snapshot ->> 'revisionNumber' is distinct from saved.number::text
-      or returns_snapshot -> 'points' -> -1 ->> 2 is distinct from p_through_sequence::text then
-      raise exception 'These paper returns are unavailable for the latest saved revision.' using errcode = '22023';
-    end if;
-  end if;
-
-  insert into public.feed_posts (
-    user_id, author_name, body, market_id, strategy, revision_number, kalshi_target, source_post_id, lineage_id, paper_return
-  ) values (
-    account_id, btrim(p_author_name), btrim(p_body), saved.suggested_market_id, saved.strategy,
-    saved.number, saved.target, saved.source_post_id,
-    diskari_private.published_bot_lineage(account_id, p_bot_id, saved.source_post_id), returns_snapshot
-  ) returning * into post;
-  return post;
+  post := diskari_private.publish_feed_bot(p_author_name, p_body, p_bot_id, p_revision_number, p_run_id, p_through_sequence);
+  insert into diskari_private.feed_post_bots (post_id, user_id, bot_id) values (post.id, post.user_id, p_bot_id);
+  return diskari_private.assign_published_feed_lineage(post, p_bot_id);
 end;
 $$;
 
@@ -201,76 +165,12 @@ security definer
 set search_path = ''
 as $$
 declare
-  account_id uuid := (select auth.uid());
-  saved record;
-  follow_up jsonb;
-  returns_snapshot jsonb;
   post public.feed_posts;
 begin
-  if account_id is null then
-    raise exception 'Sign in to post to the Feed.' using errcode = '42501';
-  end if;
-
-  select tested.strategy, bot.suggested_market_id,
-    case when tested.kalshi_kind is not null then jsonb_build_object(
-      'kind', tested.kalshi_kind, 'ticker', tested.kalshi_ticker, 'title', tested.kalshi_title
-    ) end as target,
-    coalesce(source.id, attribution.post_id) as source_post_id,
-    coalesce(nullif(btrim(source.author_name), ''), nullif(btrim(bot.source_creator), '')) as source_creator,
-    jsonb_build_object('agent', null) || original.strategy as original_strategy,
-    jsonb_build_object('agent', null) || source.strategy as source_strategy
-  into saved
-  from public.bots as bot
-  join public.bot_revisions as tested
-    on (tested.user_id, tested.bot_id, tested.number) = (bot.user_id, bot.id, p_revision_number)
-  join public.bot_revisions as original
-    on (original.user_id, original.bot_id, original.number) = (bot.user_id, bot.id, 1)
-  cross join lateral (
-    select case when bot.source_example_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
-      then bot.source_example_id::uuid end as post_id
-  ) as attribution
-  left join public.feed_posts as requested on requested.id = attribution.post_id
-  left join public.feed_posts as source on source.id = coalesce(requested.repost_of, requested.id)
-  where bot.user_id = account_id and bot.id = p_bot_id and bot.source_example_id = p_source_id;
-
-  if not found
-    or saved.source_creator is null
-    or (jsonb_build_object('agent', null) || saved.strategy) is distinct from p_tested_strategy
-    or saved.original_strategy is distinct from p_original_strategy
-    or (saved.source_strategy is not null and saved.source_strategy is distinct from saved.original_strategy) then
-    raise exception 'Sync the tested revision and rerun the comparison before posting.' using errcode = '22023';
-  end if;
-
-  follow_up := jsonb_build_object('sourceCreator', saved.source_creator, 'originalStrategy', saved.original_strategy);
-  if p_replay is not null then
-    if not diskari_private.valid_feed_replay(p_replay) then
-      raise exception 'Choose a valid replay on Diskari’s built-in data.' using errcode = '22023';
-    end if;
-    follow_up := follow_up || jsonb_build_object('replay', p_replay);
-  end if;
-
-  if p_run_id is not null or p_through_sequence is not null then
-    returns_snapshot := public.paper_return_snapshot(p_bot_id, p_run_id, p_through_sequence);
-    if p_run_id is null or p_through_sequence is null
-      or returns_snapshot ->> 'revisionNumber' is distinct from p_revision_number::text
-      or returns_snapshot -> 'points' -> -1 ->> 2 is distinct from p_through_sequence::text
-      or not exists (
-        select 1 from public.paper_runs as run
-        where run.id = p_run_id and run.user_id = account_id and run.bot_id = p_bot_id
-          and (jsonb_build_object('agent', null) || run.strategy) = p_tested_strategy
-      ) then
-      raise exception 'These paper returns are unavailable for the tested revision.' using errcode = '22023';
-    end if;
-  end if;
-
-  insert into public.feed_posts (
-    user_id, author_name, body, market_id, strategy, revision_number, kalshi_target, source_post_id, lineage_id, paper_return, follow_up
-  ) values (
-    account_id, btrim(p_author_name), btrim(p_body), saved.suggested_market_id, saved.strategy,
-    p_revision_number, saved.target, saved.source_post_id,
-    diskari_private.published_bot_lineage(account_id, p_bot_id, saved.source_post_id), returns_snapshot, follow_up
-  ) returning * into post;
-  return post;
+  post := diskari_private.publish_feed_comparison(p_author_name, p_body, p_bot_id, p_revision_number,
+    p_source_id, p_tested_strategy, p_original_strategy, p_replay, p_run_id, p_through_sequence);
+  insert into diskari_private.feed_post_bots (post_id, user_id, bot_id) values (post.id, post.user_id, p_bot_id);
+  return diskari_private.assign_published_feed_lineage(post, p_bot_id);
 end;
 $$;
 
@@ -327,6 +227,7 @@ begin
       'source_post_id', snapshot.source_post_id,
       'source_available', exists (select 1 from public.feed_posts as source where source.id = snapshot.source_post_id),
       'follow_up', snapshot.follow_up,
+      'public_preview', snapshot.public_preview,
       'lineage_id', snapshot.lineage_id,
       'viewer_following', exists (
         select 1 from public.feed_follows as follow

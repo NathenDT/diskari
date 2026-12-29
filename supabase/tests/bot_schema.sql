@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(17);
+select plan(18);
 
 select hasnt_table('public', 'todos', 'The connection demo table is gone');
 select hasnt_table('public', 'paper_sessions', 'Synthetic paper sessions are gone');
@@ -39,15 +39,19 @@ select is(public.save_bot(0, '{
 select is(public.save_bot(1, '{
   "id":"alpha","suggestedMarketId":"kxbtc15m","draft":{"schemaVersion":1,"name":"edited"},
   "kalshiTarget":{"kind":"series","ticker":"KXBTC15M","title":"Bitcoin"},
+  "messages":[{"id":"one","role":"user","text":"Update the entry rule."}],
   "revisions":[{"number":1,"savedAt":0,"strategy":{
     "schemaVersion":1,"name":"Buy YES","description":"","side":"yes","contracts":5,"maxEntryCostCents":510,"cooldownMinutes":0,
     "entry":{"match":"all","conditions":[{"signal":"midpoint","operator":"gte","value":5}]},"exit":null
   }}]
 }'::jsonb), 2, 'Editing one bot leaves the other revision alone');
+select is((select messages -> 0 ->> 'text' from public.bots where id = 'alpha'), 'Update the entry rule.',
+  'Saving a bot with revisions validates and persists its chat history');
 select is((select revision from public.bots where id = 'beta'), 1, 'The untouched bot stays at revision 1');
 select is(public.save_bot(1, '{
   "id":"alpha","suggestedMarketId":"kxbtc15m","draft":{"schemaVersion":1,"name":"edited"},
   "kalshiTarget":{"kind":"series","ticker":"KXBTC15M","title":"Bitcoin"},
+  "messages":[{"id":"one","role":"user","text":"Update the entry rule."}],
   "revisions":[{"number":1,"savedAt":0,"strategy":{
     "schemaVersion":1,"name":"Buy YES","description":"","side":"yes","contracts":5,"maxEntryCostCents":510,"cooldownMinutes":0,
     "entry":{"match":"all","conditions":[{"signal":"midpoint","operator":"gte","value":5}]},"exit":null

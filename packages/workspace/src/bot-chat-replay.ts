@@ -76,7 +76,7 @@ export function useBotChatReplay(
     if (lookup.current || !botId || !turn?.proposal || turn.turnId !== id) return;
     const applied = status === "applied" ? model.applyProposal(turn.proposal) : undefined;
     if (status === "applied" && !applied) return;
-    const replayTarget = beta ? undefined : applied?.target;
+    const replayTarget = beta || turn.fromFeed ? undefined : applied?.target;
     chat.clearTurn(botId);
     model.setChat((current) => current.map((message) => message.id === id && message.role === "assistant" && message.kind === "proposal"
       ? { ...message, status, ...(applied ? { replay: Boolean(replayTarget) } : {}) } : message), botId);
