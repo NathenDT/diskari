@@ -30,6 +30,7 @@ function createDiscussion(now: number): FeedEntry {
     reposted: false,
     replyCount: replies.length,
     viewerRepostId: null,
+    following: false,
     comments: replies.map(({ authorName, body, minutes }, index) => ({
       id: `demo-reply-${index}`,
       userId: `demo-${authorName}`,

@@ -101,6 +101,7 @@ type FeedRow = {
   kalshi_target?: unknown;
   source_post_id?: string | null;
   source_available?: boolean;
+  lineage_id?: string | null;
   follow_up?: unknown;
 };
 
@@ -110,6 +111,7 @@ type HydratedRow = FeedRow & {
   repost_count?: number;
   reply_count?: number;
   viewer_repost_id?: string | null;
+  viewer_following?: boolean;
 };
 
 type CommentRow = {
@@ -136,6 +138,7 @@ function readFeedPost(row: FeedRow) {
     kalshiTarget: row.kalshi_target,
     sourcePostId: row.source_post_id,
     sourceAvailable: row.source_available,
+    lineageId: row.lineage_id,
     followUp: row.follow_up,
     ...(row.paper_return ? { paperReturn: row.paper_return } : {}),
   });
@@ -154,6 +157,7 @@ function readFeedEntry(row: HydratedRow): FeedEntry | null {
     replyCount: Number(row.reply_count ?? 0),
     viewerRepostId,
     reposted: viewerRepostId !== null,
+    following: row.viewer_following === true,
     comments: [],
   };
 }
@@ -185,6 +189,7 @@ export type FeedEntry = FeedPost & {
   reposted: boolean;
   replyCount: number;
   viewerRepostId: string | null;
+  following: boolean;
   comments: FeedComment[];
 };
 
@@ -192,8 +197,8 @@ export type FeedPageCursor = { createdAt: string; id: string };
 
 export function createFeedClient(client: SupabaseClient) {
   return {
-    async latestPage(cursor: FeedPageCursor | null) {
-      const { data, error } = await client.rpc("feed_latest_page", {
+    async timelinePage(tab: "latest" | "following", cursor: FeedPageCursor | null) {
+      const { data, error } = await client.rpc(tab === "latest" ? "feed_latest_page" : "feed_following_page", {
         p_before_created_at: cursor?.createdAt ?? null,
         p_before_id: cursor?.id ?? null,
       });
@@ -215,6 +220,13 @@ export function createFeedClient(client: SupabaseClient) {
       const { data, error } = await client.rpc("feed_posts_by_ids", { p_ids: ids.slice(0, feedPageSize) });
       if (error) throw error;
       return readEntries((data as { posts?: unknown } | null)?.posts);
+    },
+    async setFollowing(userId: string, lineageId: string, following: boolean) {
+      const follows = client.from("feed_follows");
+      const { error } = following
+        ? await follows.upsert({ user_id: userId, lineage_id: lineageId }, { ignoreDuplicates: true })
+        : await follows.delete().eq("user_id", userId).eq("lineage_id", lineageId);
+      if (error) throw error;
     },
     async replyPage(postId: string, cursor: FeedPageCursor | null) {
       const { data, error } = await client.rpc("feed_reply_page", {
@@ -260,7 +272,7 @@ export function createFeedClient(client: SupabaseClient) {
       if (error) throw error;
       const post = readFeedPost(data as FeedRow);
       if (!post) throw new Error("Diskari couldn’t read the post it saved.");
-      return { ...post, sourceAvailable: source.sourceAvailable };
+      return { ...post, sourceAvailable: source.sourceAvailable, lineageId: source.lineageId };
     },
     async remove(id: string) {
       const { data, error } = await client.from("feed_posts").delete().eq("id", id).select("id");

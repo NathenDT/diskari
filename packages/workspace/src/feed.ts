@@ -4,7 +4,13 @@ import { feedPageSize, feedSourceId, type FeedComment, type FeedPost, type FeedP
 import type { Bot } from "./persistence";
 import { createFeedClient, type FeedEntry, type FeedPageCursor } from "./supabase";
 
-export type FeedTab = "recommended" | "latest";
+export const feedTabs = ["recommended", "latest", "following"] as const;
+export type FeedTab = typeof feedTabs[number];
+export const feedTabLabels: Record<FeedTab, string> = {
+  recommended: "Recommended",
+  latest: "Latest",
+  following: "Following",
+};
 export type FeedPageError = "load" | "more" | null;
 
 export type FeedTabState = {
@@ -41,7 +47,6 @@ type FeedModel = {
 
 type RemovedRow = { tab: FeedTab | "focused"; index: number; entry: FeedEntry };
 
-const tabs = ["recommended", "latest"] as const;
 const feedLoadError = "Diskari couldn’t load the feed.";
 
 function withoutLoadError(error: string) {
@@ -70,6 +75,7 @@ function blankEntry(post: FeedPost): FeedEntry {
     reposted: false,
     replyCount: 0,
     viewerRepostId: null,
+    following: false,
     comments: [],
   };
 }
@@ -104,7 +110,7 @@ function publicTab(cache: TabCache): FeedTabState {
 
 function findEntry(model: FeedModel, matches: (entry: FeedEntry) => boolean) {
   if (model.focused && matches(model.focused)) return model.focused;
-  for (const tab of tabs) {
+  for (const tab of feedTabs) {
     const found = model.tabs[tab].posts.find(matches);
     if (found) return found;
   }
@@ -126,7 +132,7 @@ function mapTabs(model: FeedModel, include: (entry: FeedEntry) => boolean, updat
   const focused = model.focused && include(model.focused) ? update(model.focused) : model.focused;
   let changed = focused !== model.focused;
   const nextTabs = { ...model.tabs };
-  for (const tab of tabs) {
+  for (const tab of feedTabs) {
     const posts = mapPosts(model.tabs[tab].posts, update, include);
     if (posts !== model.tabs[tab].posts) {
       changed = true;
@@ -143,7 +149,7 @@ function takeMatching(model: FeedModel, predicate: (entry: FeedEntry) => boolean
     rows.push({ tab: "focused", index: 0, entry: model.focused });
     next = { ...model, focused: null };
   }
-  for (const tab of tabs) {
+  for (const tab of feedTabs) {
     const posts: FeedEntry[] = [];
     next.tabs[tab].posts.forEach((entry, index) => {
       if (predicate(entry)) rows.push({ tab, index, entry });
@@ -160,7 +166,7 @@ function restoreRows(model: FeedModel, rows: RemovedRow[]) {
   let next = model;
   const focused = rows.find(({ tab }) => tab === "focused");
   if (!model.focused && focused) next = { ...model, focused: focused.entry };
-  for (const tab of tabs) {
+  for (const tab of feedTabs) {
     const tabRows = rows.filter((row) => row.tab === tab).sort((left, right) => left.index - right.index);
     if (!tabRows.length) continue;
     const posts = next.tabs[tab].posts.slice();
@@ -194,7 +200,7 @@ export function useFeed(client: SupabaseClient | null, accountId: string, reques
   apiRef.current = api;
   const [model, setModel] = useState<FeedModel>({
     tab: "recommended",
-    tabs: { recommended: emptyTab("loading"), latest: emptyTab() },
+    tabs: { recommended: emptyTab("loading"), latest: emptyTab(), following: emptyTab() },
     threads: {},
     posting: false,
     error: "",
@@ -202,9 +208,10 @@ export function useFeed(client: SupabaseClient | null, accountId: string, reques
     focusStatus: "loading",
   });
   const modelRef = useRef(model);
-  const generation = useRef<Record<FeedTab, number>>({ recommended: 0, latest: 0 });
+  const generation = useRef<Record<FeedTab, number>>({ recommended: 0, latest: 0, following: 0 });
   const threadToken = useRef<Record<string, number>>({});
   const busy = useRef(new Set<string>());
+  const [changingFollows, setChangingFollows] = useState<ReadonlySet<string>>(() => new Set());
 
   function update(recipe: (current: FeedModel) => FeedModel) {
     const next = recipe(modelRef.current);
@@ -234,16 +241,16 @@ export function useFeed(client: SupabaseClient | null, accountId: string, reques
       };
     });
     try {
-      if (tab === "latest") {
-        const page = await feed.latestPage(null);
-        if (generation.current.latest !== token) return;
+      if (tab !== "recommended") {
+        const page = await feed.timelinePage(tab, null);
+        if (generation.current[tab] !== token) return;
         update((current) => ({
           ...current,
           error: withoutLoadError(current.error),
           tabs: {
             ...current.tabs,
-            latest: {
-              ...current.tabs.latest,
+            [tab]: {
+              ...current.tabs[tab],
               posts: page.posts,
               cursor: page.cursor,
               hasMore: page.hasMore,
@@ -341,20 +348,20 @@ export function useFeed(client: SupabaseClient | null, accountId: string, reques
     }));
   }, []);
 
-  const appendLatest = useCallback(async (token: number) => {
+  const appendTimeline = useCallback(async (tab: "latest" | "following", token: number) => {
     const feed = apiRef.current;
     if (!feed) return;
-    const page = await feed.latestPage(modelRef.current.tabs.latest.cursor);
-    if (generation.current.latest !== token) return;
+    const page = await feed.timelinePage(tab, modelRef.current.tabs[tab].cursor);
+    if (generation.current[tab] !== token) return;
     update((current) => ({
       ...current,
       error: withoutLoadError(current.error),
       tabs: {
         ...current.tabs,
-        latest: {
-          ...current.tabs.latest,
-          posts: appendUnique(current.tabs.latest.posts, page.posts),
-          cursor: page.cursor ?? current.tabs.latest.cursor,
+        [tab]: {
+          ...current.tabs[tab],
+          posts: appendUnique(current.tabs[tab].posts, page.posts),
+          cursor: page.cursor ?? current.tabs[tab].cursor,
           hasMore: page.hasMore,
           loadingMore: false,
           pageError: null,
@@ -375,7 +382,7 @@ export function useFeed(client: SupabaseClient | null, accountId: string, reques
     }));
     try {
       if (tab === "recommended") await appendRecommended(token);
-      else await appendLatest(token);
+      else await appendTimeline(tab, token);
     } catch {
       if (generation.current[tab] !== token) return;
       update((current) => ({
@@ -384,7 +391,7 @@ export function useFeed(client: SupabaseClient | null, accountId: string, reques
         tabs: { ...current.tabs, [tab]: { ...current.tabs[tab], loadingMore: false, pageError: "more" } },
       }));
     }
-  }, [appendLatest, appendRecommended]);
+  }, [appendTimeline, appendRecommended]);
 
   const reload = useCallback(() => {
     const tab = modelRef.current.tab;
@@ -393,9 +400,44 @@ export function useFeed(client: SupabaseClient | null, accountId: string, reques
   }, [loadFirst]);
 
   const selectTab = useCallback((tab: FeedTab) => {
+    const changed = modelRef.current.tab !== tab;
     update((current) => current.tab === tab ? current : { ...current, tab });
-    if (modelRef.current.tabs[tab].status === "idle") void loadFirst(tab, false);
+    if (changed && tab === "following") void loadFirst(tab, true);
+    else if (modelRef.current.tabs[tab].status === "idle") void loadFirst(tab, false);
   }, [loadFirst]);
+
+  async function toggleFollow(entry: FeedEntry) {
+    const feed = apiRef.current;
+    const { lineageId } = entry;
+    if (!feed || !accountId || !lineageId) return;
+    const key = `follow:${lineageId}`;
+    if (busy.current.has(key)) return;
+    const following = !entry.following;
+    busy.current.add(key);
+    setChangingFollows((current) => new Set(current).add(lineageId));
+    update((current) => ({ ...current, error: "" }));
+    try {
+      await feed.setFollowing(accountId, lineageId, following);
+      update((current) => {
+        const next = mapTabs(current, (post) => post.lineageId === lineageId, (post) => ({ ...post, following }));
+        if (following) return next;
+        const cache = next.tabs.following;
+        return { ...next, tabs: { ...next.tabs, following: {
+          ...cache, posts: cache.posts.filter((post) => post.lineageId !== lineageId),
+        } } };
+      });
+      if (modelRef.current.tabs.following.status !== "idle") void loadFirst("following", true);
+    } catch {
+      update((current) => ({ ...current, error: "Diskari couldn’t update that follow." }));
+    } finally {
+      busy.current.delete(key);
+      setChangingFollows((current) => {
+        const next = new Set(current);
+        next.delete(lineageId);
+        return next;
+      });
+    }
+  }
 
   async function publish(input: FeedPostInput) {
     const feed = apiRef.current;
@@ -421,7 +463,7 @@ export function useFeed(client: SupabaseClient | null, accountId: string, reques
         },
       }));
       try {
-        const page = await feed.latestPage(null);
+        const page = await feed.timelinePage("latest", null);
         if (generation.current.latest !== token) return true;
         update((current) => ({
           ...current,
@@ -487,8 +529,10 @@ export function useFeed(client: SupabaseClient | null, accountId: string, reques
     });
     try {
       await feed.remove(id);
-      update((current) => mapTabs(current, (entry) => entry.sourcePostId === id && entry.sourceAvailable === true,
+      update((current) => mapTabs(takeMatching(current, (entry) => entry.id === id || entry.repostOf === id).model,
+        (entry) => entry.sourcePostId === id && entry.sourceAvailable === true,
         (entry) => ({ ...entry, sourceAvailable: false })));
+      if (!sourceId && modelRef.current.tabs.following.status !== "idle") void loadFirst("following", true);
     } catch {
       update((current) => ({
         ...mapTabs(restoreRows(current, removed), (entry) => touched.has(entry.id), (entry) => entry.viewerRepostId === null ? {
@@ -650,6 +694,7 @@ export function useFeed(client: SupabaseClient | null, accountId: string, reques
         reposted: true,
         viewerRepostId: created.id,
         replyCount: entry.replyCount,
+        following: entry.following,
       };
       update((current) => {
         const patched = mapTabs(current, (item) => feedSourceId(item) === sourceId, (item) => ({
@@ -778,6 +823,7 @@ export function useFeed(client: SupabaseClient | null, accountId: string, reques
     hasMore: active.hasMore,
     recommended: publicTab(model.tabs.recommended),
     latest: publicTab(model.tabs.latest),
+    following: publicTab(model.tabs.following),
     threads: model.threads,
     posting: model.posting,
     error: model.error,
@@ -790,6 +836,10 @@ export function useFeed(client: SupabaseClient | null, accountId: string, reques
     comment,
     removeComment,
     repost,
+    toggleFollow,
+    changingFollows,
+    findPost: (id: string | null) => active.posts.find((entry) => entry.id === id)
+      ?? findEntry(model, (entry) => entry.id === id),
     reload,
     loadMore: useCallback(() => fetchMore(false), [fetchMore]),
     retryPage: useCallback(() => fetchMore(true), [fetchMore]),

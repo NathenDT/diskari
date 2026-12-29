@@ -262,6 +262,49 @@ describe("account feed", () => {
     expect(String(fetch.mock.calls.at(-1)?.[0])).toContain(repostId);
   });
 
+  it("shares follow state across cached cards and ignores an older Following page after unfollowing", async () => {
+    const { client, fetch } = fakeServer();
+    const initial = hydrated(post, { lineage_id: postId });
+    const related = hydrated({ ...post, id: separateId }, { lineage_id: postId });
+    fetch.mockResolvedValueOnce(Response.json({ posts: [initial, related], ids: [] }));
+    const { result } = renderHook(() => useFeed(client, accountId));
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+
+    fetch.mockResolvedValueOnce(unavailable());
+    await act(() => result.current.toggleFollow(result.current.posts[0]));
+    expect(result.current.posts.every((entry) => !entry.following)).toBe(true);
+    expect(result.current.error).toMatch(/update that follow/);
+
+    fetch.mockResolvedValueOnce(new Response(null, { status: 201 }));
+    await act(() => result.current.toggleFollow(result.current.posts[0]));
+    expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body))).toEqual({ user_id: accountId, lineage_id: postId });
+    expect(result.current.posts.every((entry) => entry.following)).toBe(true);
+
+    const firstPage = { posts: [{ ...initial, viewer_following: true }], has_more: true, cursor: { created_at: createdAt, id: postId } };
+    fetch.mockResolvedValueOnce(Response.json(firstPage));
+    act(() => result.current.selectTab("following"));
+    await waitFor(() => expect(result.current.following.status).toBe("ready"));
+    const olderPage = deferred<Response>();
+    fetch.mockReturnValueOnce(olderPage.promise);
+    let loading: ReturnType<typeof result.current.loadMore>;
+    act(() => { loading = result.current.loadMore(); });
+    await waitFor(() => {
+      expect(String(fetch.mock.calls.at(-1)?.[0])).toContain("/rpc/feed_following_page");
+      expect(JSON.parse(String(fetch.mock.calls.at(-1)?.[1]?.body)))
+        .toEqual({ p_before_created_at: createdAt, p_before_id: postId });
+    });
+
+    fetch.mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json({ posts: [], has_more: false }));
+    await act(() => result.current.toggleFollow(result.current.posts[0]));
+    await act(async () => {
+      olderPage.resolve(Response.json({ posts: [{ ...related, viewer_following: true }], has_more: false }));
+      await loading;
+    });
+    expect(result.current.following.posts).toEqual([]);
+    expect(result.current.recommended.posts.every((entry) => !entry.following)).toBe(true);
+  });
+
   it("recovers a failed load and opens Latest after publishing", async () => {
     const { client, fetch } = fakeServer();
     fetch.mockResolvedValueOnce(unavailable()).mockResolvedValueOnce(Response.json({ posts: [], ids: [] }));
@@ -315,7 +358,7 @@ describe("account feed", () => {
     fetch.mockResolvedValueOnce(unavailable());
     await expect(api.recommendations()).rejects.toMatchObject({ message: "Unavailable" });
     fetch.mockResolvedValueOnce(unavailable());
-    await expect(api.latestPage(null)).rejects.toMatchObject({ message: "Unavailable" });
+    await expect(api.timelinePage("latest", null)).rejects.toMatchObject({ message: "Unavailable" });
     fetch.mockResolvedValueOnce(unavailable());
     await expect(api.postsByIds([postId])).rejects.toMatchObject({ message: "Unavailable" });
     fetch.mockResolvedValueOnce(unavailable());
