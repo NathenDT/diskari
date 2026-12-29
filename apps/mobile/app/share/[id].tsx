@@ -2,7 +2,7 @@ import { describeFeedFollowUp, parseFeedPostId, strategyFields, type PublicFeedP
 import { readPublicFeedPreview } from "@diskari/workspace/public-preview";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
-import { Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { AuthScreen } from "../../src/auth-screen";
 import { SessionLoading, useSession } from "../../src/session";
 import { supabase } from "../../src/supabase";
@@ -79,7 +79,7 @@ function SharedBotPreview({ postId, signedIn, confirmationFailed }: {
       if (signedIn) router.push({ pathname: "/feed", params: { post: post.id } });
       else setMode("sign-in");
     }}>Use this bot</Button>
-    <View style={[layout.panel, layout.stack]}>
+    <View style={[layout.panel, layout.stack, styles.section]}>
       <Text accessibilityRole="header" style={layout.sectionTitle}>Published rules</Text>
       {post.strategy.description ? <Label>{post.strategy.description}</Label> : null}
       {post.kalshiTarget && <Label muted>{post.kalshiTarget.title} · {post.kalshiTarget.ticker}</Label>}
@@ -87,11 +87,11 @@ function SharedBotPreview({ postId, signedIn, confirmationFailed }: {
         <Label muted>{label}</Label><Label>{value}</Label>
       </View>)}
     </View>
-    {post.paperReturn && <View style={[layout.panel, layout.stack]}>
+    {post.paperReturn && <View style={[layout.panel, layout.stack, styles.section]}>
       <Text accessibilityRole="header" style={layout.sectionTitle}>Shared paper returns</Text>
       <PaperReturnMini snapshot={post.paperReturn} wide />
     </View>}
-    {followUp?.evidence && <View style={[layout.panel, layout.stack]}>
+    {followUp?.evidence && <View style={[layout.panel, layout.stack, styles.section]}>
       <Text accessibilityRole="header" style={layout.sectionTitle}>Historical replay comparison</Text>
       <Label muted>{followUp.evidence.dataset}</Label>
       <Label muted>{followUp.evidence.dates}</Label>
@@ -101,3 +101,7 @@ function SharedBotPreview({ postId, signedIn, confirmationFailed }: {
     </View>}
   </Page>;
 }
+
+const styles = StyleSheet.create({
+  section: { padding: 16 },
+});
