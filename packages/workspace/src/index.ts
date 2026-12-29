@@ -17,6 +17,7 @@ export { useDemoDiscussion } from "./demo-discussion";
 export { useBotChatSession } from "./bot-chat-session";
 export { useBotChatReplay } from "./bot-chat-replay";
 export { useChatReplays, type ChatReplayState, type ReplayInput } from "./chat-replay";
+export { useSeriesReplay, seriesReplayCoverage, seriesReplayMetrics, seriesReplayRange, type SeriesReplaySetup } from "./series-replay";
 export { proposalErrorMessage, requestBotProposal, type ProposalState } from "./proposal";
 export { comparisonToPublish, defaultReplay, defaultRange, executeRun, replayInput, replayVersionLabel, useReplaySetup, type ReplayShare, type RunView } from "./replay";
 export { kalshiMarketChoices, kalshiQuotePreview, requestKalshiMarket } from "./kalshi-history";

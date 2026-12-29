@@ -1,4 +1,4 @@
-import { newStrategy, type KalshiReplaySummary, type KalshiTarget, type StrategySpec } from "@diskari/core";
+import { newStrategy, seriesReplayResult, type KalshiReplaySummary, type KalshiTarget, type StrategySpec } from "@diskari/core";
 import { constants, generateKeyPairSync, verify } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { OPTIONS as replayOptions, POST as replayPost } from "../app/api/kalshi/replay/route";
@@ -325,6 +325,58 @@ describe("Kalshi chat targets and replay", () => {
     const tickers = [...result.markets, ...result.skipped].map(({ ticker }) => ticker).sort();
     expect(tickers).toEqual(["KXBTC15M-0", "KXBTC15M-1", "KXBTC15M-2", "KXBTC15M-3", "KXBTC15M-4"]);
     expect(source.mock.calls.filter(([input]) => String(input).includes("/historical/markets/"))).toHaveLength(5);
+  });
+
+  it("replays a six-hour window with one shared candle batch for both strategies", async () => {
+    vi.stubEnv("KALSHI_ACCESS_KEY_ID", "");
+    vi.spyOn(Date, "now").mockReturnValue(quoteTime(2));
+    const listings = Array.from({ length: 8 }, (_, index) => record(`KXBTC15M-${index}`, true, index * 15));
+    const source = vi.fn<typeof fetch>(async (input) => {
+      const { pathname, searchParams } = new URL(String(input));
+      if (pathname.endsWith("/markets")) {
+        expect(Object.fromEntries(searchParams)).toMatchObject({
+          series_ticker: btc.ticker, status: "settled", min_close_ts: String(quoteTime(2 - 360) / 1000 + 1),
+          max_close_ts: String(quoteTime(2) / 1000),
+        });
+        return Response.json({ cursor: "", markets: [
+          ...listings, listings[0], record("KXBTC15M-OUTSIDE", true, 360), record("KXBTC15M-UNSETTLED", false),
+        ] });
+      }
+      expect(pathname).toMatch(/\/markets\/candlesticks$/);
+      expect(searchParams.get("market_tickers")?.split(",")).toEqual(listings.map(({ ticker }) => ticker).reverse());
+      expect(searchParams.get("period_interval")).toBe("1");
+      return Response.json({ markets: listings.slice(0, 7).map(({ ticker }, index) => ({
+        market_ticker: ticker, ...candles(false, index * 15),
+      })) });
+    });
+    vi.stubGlobal("fetch", source);
+    const body = { hours: 6, strategy: simulated, original: { ...simulated, maxEntryCostCents: 1 } };
+    const first = await replayPost(request("/api/kalshi/replay", "POST", body));
+    expect(first.status).toBe(200);
+    const summary = seriesReplayResult.parse(await first.json());
+    expect(source).toHaveBeenCalledTimes(2);
+    expect(summary.window).toEqual({ from: quoteTime(2 - 360), to: quoteTime(2) });
+    expect(summary.assumptions).toMatchObject({ cash: 10_000_000, fee: 200, candleMinutes: 1 });
+    expect(summary.skipped).toEqual([{ ticker: "KXBTC15M-7", reason: expect.stringMatching(/enough quotes/) }]);
+    expect(summary.markets).toHaveLength(7);
+    expect(summary.markets.at(-1)).toEqual({
+      ticker: "KXBTC15M-0", quotes: { from: quoteTime(-2), to: quoteTime(-1) }, candles: 2, expectedCandles: 14,
+      volume: 6, edited: { netPnl: 11600, fills: 1, drawdown: 800 }, original: { netPnl: 0, fills: 0, drawdown: 0 },
+    });
+    expect(await (await replayPost(request("/api/kalshi/replay", "POST", body))).json()).toEqual(summary);
+    expect((await replayPost(request("/api/kalshi/replay", "POST", { ...body, hours: 24 }))).status).toBe(400);
+  });
+
+  it("distinguishes an empty close window from an incomplete market listing", async () => {
+    const source = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ markets: [] }))
+      .mockResolvedValueOnce(Response.json({ markets: [], cursor: "next" }));
+    vi.stubGlobal("fetch", source);
+    const body = { hours: 3, strategy: simulated };
+    const empty = await replayPost(request("/api/kalshi/replay", "POST", body));
+    expect(empty.status).toBe(200);
+    expect(await empty.json()).toMatchObject({ markets: [], skipped: [] });
+    expect(source).toHaveBeenCalledTimes(1);
+    expect((await replayPost(request("/api/kalshi/replay", "POST", body))).status).toBe(502);
   });
 
   it("rejects unauthorized, malformed, or unconfigured requests and maps upstream failures", async () => {

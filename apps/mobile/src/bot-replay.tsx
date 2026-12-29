@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { View } from "react-native";
 import { Button, Card, colors, InlineMessage, Label, layout, Metric } from "./ui";
 
-function Details({ label, children }: { label: string; children: ReactNode }) {
+export function Details({ label, children }: { label: string; children: ReactNode }) {
   const [expanded, setExpanded] = useState(false);
   return <View style={layout.inset}>
     <Button variant="text" icon={expanded ? "chevron-up" : "chevron-down"} expanded={expanded}

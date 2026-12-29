@@ -1,13 +1,14 @@
-import { kalshiTarget, strategySpec } from "@diskari/core";
+import { kalshiTarget, seriesReplayInput, strategySpec } from "@diskari/core";
 import { z } from "zod";
 import { readAppKey } from "../../../../utils/kalshi/app-key";
 import { runKalshiReplay } from "../../../../utils/kalshi/replay";
+import { runSeriesReplay } from "../../../../utils/kalshi/series-replay";
 import { allowsApiOrigin, apiBearer, bearerCors, readApiAccount } from "../../../../utils/supabase/api-access";
 import { publicTradingAvailable, webTradingProfile } from "../../../../utils/trading-profile";
 
 export const runtime = "nodejs";
 
-const input = z.strictObject({ target: kalshiTarget, strategy: strategySpec });
+const input = z.union([seriesReplayInput, z.strictObject({ target: kalshiTarget, strategy: strategySpec })]);
 const headers = bearerCors("POST, OPTIONS");
 
 function error(message: string, status: number) {
@@ -34,7 +35,14 @@ export async function POST(request: Request) {
   } catch {
     return error("The request is not valid JSON.", 400);
   }
-  if (!parsed.success) return error("Check the strategy rules and Kalshi target.", 400);
+  if (!parsed.success) return error("Check the strategy rules and Kalshi replay inputs.", 400);
+  if ("hours" in parsed.data) {
+    try {
+      return Response.json(await runSeriesReplay(parsed.data), { headers });
+    } catch {
+      return error("Kalshi series history is temporarily unavailable. Try again.", 502);
+    }
+  }
   let credential;
   try {
     credential = readAppKey();
