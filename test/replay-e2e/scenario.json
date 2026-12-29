@@ -1,0 +1,33 @@
+{
+  "account": {
+    "email": "replay@example.test",
+    "password": "local-replay-fixture-42"
+  },
+  "bot": {
+    "id": "replay-e2e",
+    "suggestedMarketId": "rate-decision",
+    "draft": {
+      "schemaVersion": 1,
+      "name": "Replay test bot",
+      "description": "Buy one YES contract and hold to settlement.",
+      "side": "yes",
+      "contracts": "1",
+      "maxEntryCostCents": "100",
+      "cooldownMinutes": "0",
+      "entry": {
+        "match": "all",
+        "conditions": [{ "signal": "midpoint", "operator": "lte", "value": "45" }]
+      },
+      "exit": null,
+      "agent": null
+    },
+    "revisions": []
+  },
+  "expected": {
+    "market": "March rate decision",
+    "netPnl": "+$0.6412",
+    "fills": "1",
+    "entry": { "time": "2025-03-19 18:01:00", "price": "33.88¢", "fee": "$0.02" },
+    "settlement": { "time": "2025-03-19 20:03:00", "price": "100¢", "fee": "$0.00" }
+  }
+}

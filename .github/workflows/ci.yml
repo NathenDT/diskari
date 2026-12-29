@@ -56,6 +56,26 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Install Supabase CLI for replay smoke test
+        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: 3.8.0
+
+      - name: Install Chromium for replay smoke test
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+
+      - name: Verify web replay against local Supabase
+        run: pnpm test:replay:e2e web
+
+      - name: Upload web replay diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-replay-diagnostics-${{ github.sha }}
+          path: output/playwright/
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Upload web build
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v7
@@ -64,6 +84,7 @@ jobs:
           path: |
             apps/web/.next
             !apps/web/.next/cache
+            !apps/web/.next/dev
           include-hidden-files: true
           retention-days: 14
           if-no-files-found: error

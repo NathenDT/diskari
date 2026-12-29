@@ -1,0 +1,50 @@
+appId: com.diskari.app
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    text: "^Sign in$"
+- tapOn: "Email address"
+- inputText: "${REPLAY_EMAIL}"
+- tapOn: "Password"
+- inputText: "${REPLAY_PASSWORD}"
+- hideKeyboard
+- tapOn:
+    text: "^Sign in$"
+    below:
+      text: "^Password$"
+- tapOn:
+    text: "^My bots$"
+- tapOn: "${REPLAY_BOT}"
+- tapOn: "Save revision"
+- assertVisible: "Current rules · Version 1"
+- assertVisible: "Synced to your account"
+- tapOn:
+    text: "^Replay$"
+    rightOf:
+      text: "^Strategy$"
+- scrollUntilVisible:
+    element: "Strategy revision"
+- tapOn: "Strategy revision"
+- tapOn:
+    text: "^Version 1$"
+- scrollUntilVisible:
+    element: "^Run replay$"
+- tapOn:
+    text: "^Run replay$"
+- scrollUntilVisible:
+    element: "Version 1 result"
+- assertVisible: "${REPLAY_MARKET} · Sample data"
+- assertVisible: "Simulated net P&L"
+- assertVisible: "${REPLAY_PNL}"
+- assertVisible:
+    text: "^${REPLAY_FILLS}$"
+    below:
+      text: "Simulated fills"
+- scrollUntilVisible:
+    element: "${REPLAY_ENTRY_TIME} · entry"
+- assertVisible: "1 YES at ${REPLAY_ENTRY_PRICE} · Fee ${REPLAY_ENTRY_FEE}"
+- scrollUntilVisible:
+    element: "${REPLAY_SETTLEMENT_TIME} · settlement"
+- assertVisible: "1 YES at ${REPLAY_SETTLEMENT_PRICE} · Fee ${REPLAY_SETTLEMENT_FEE}"
+- assertVisible: "Realized P&L ${REPLAY_PNL}"

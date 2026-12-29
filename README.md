@@ -77,3 +77,21 @@ pnpm build
 ```
 
 Coverage includes production TypeScript in both apps and both shared packages. The CI gate requires 80% line, statement, and function coverage and 70% branch coverage. Open `coverage/index.html` after a coverage run for the file breakdown. To run just the replay and core suites, use `pnpm --filter @diskari/core test`.
+
+### Replay smoke tests
+
+Both tests sign in to a disposable local Supabase project, save a seeded draft as version 1, and replay the built-in **March rate decision** quotes. They check the same entry, settlement, and simulated net P&L. The runner also verifies the saved revision in Supabase. Each run needs Docker and Supabase CLI 3.8.0 and uses the local Supabase ports in the 59300 range.
+
+```sh
+pnpm exec playwright install --only-shell chromium
+pnpm test:replay:e2e web
+```
+
+For mobile, use macOS with Xcode, CocoaPods, and Maestro 2.14.0. Use a dedicated iOS simulator because the test clears Diskari’s app data on it.
+
+```sh
+xcrun simctl list devices available
+pnpm test:replay:e2e ios <simulator-udid>
+```
+
+Required CI runs the web test. Run the iOS test on a simulator and find failure diagnostics in `output/maestro/`. Web failure traces are in `output/playwright/`.
