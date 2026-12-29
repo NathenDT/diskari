@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { CommunityExample } from "./fixtures";
+import { feedFollowUp, feedReplayInputs } from "./feed-comparison";
 import { kalshiTarget } from "./kalshi-target";
 import { strategySpec } from "./strategy";
 
@@ -20,20 +21,30 @@ const feedMessage = z.strictObject({
 });
 
 export const feedPostInput = feedMessage.extend({
+  body: z.string().trim().max(feedBodyMax),
   botId: z.string().regex(/^[A-Za-z0-9-]{1,80}$/),
   revisionNumber: z.number().int().positive(),
   returns: z.strictObject({
     runId: z.uuid(),
     throughSequence: z.number().int().positive(),
   }).optional(),
-});
+  comparison: z.strictObject({
+    sourceId: z.string().min(1).max(80),
+    originalStrategy: strategySpec,
+    testedStrategy: strategySpec,
+    replay: feedReplayInputs.optional(),
+  }).optional(),
+}).refine((post) => post.body.length > 0 || post.comparison, { message: "Add a note to the post.", path: ["body"] });
 
 export const feedPost = feedMessage.extend({
+  body: z.string().trim().max(feedBodyMax),
   marketId: z.string().trim().min(1).max(80),
   strategy: strategySpec,
   revisionNumber: z.number().int().positive().nullish(),
   kalshiTarget: kalshiTarget.nullish(),
   sourcePostId: z.uuid().nullish(),
+  sourceAvailable: z.boolean().optional(),
+  followUp: feedFollowUp.nullish(),
   id: z.uuid(),
   userId: z.uuid(),
   createdAt: z.string().min(1),
@@ -43,6 +54,9 @@ export const feedPost = feedMessage.extend({
 }).superRefine((post, context) => {
   if ((post.repostOf === null) !== (post.originalAuthorName === null)) {
     context.addIssue({ code: "custom", message: "A repost needs the original author.", path: ["repostOf"] });
+  }
+  if (!post.body && !post.followUp) {
+    context.addIssue({ code: "custom", message: "Add a note to the post.", path: ["body"] });
   }
 });
 
@@ -62,6 +76,10 @@ export type FeedPostInput = z.infer<typeof feedPostInput>;
 export type FeedPost = z.infer<typeof feedPost>;
 export type FeedCommentInput = z.infer<typeof feedCommentInput>;
 export type FeedComment = z.infer<typeof feedComment>;
+
+export function parseFeedPostId(value: unknown) {
+  return z.uuid().safeParse(value).data;
+}
 
 export function feedSourceId(post: { id: string; repostOf: string | null }) {
   return post.repostOf ?? post.id;

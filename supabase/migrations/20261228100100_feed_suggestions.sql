@@ -8,7 +8,10 @@ create table diskari_private.feed_post_bots (
 create index feed_post_bots_bot_idx on diskari_private.feed_post_bots (user_id, bot_id);
 
 alter function public.publish_feed_bot(text, text, text, integer, uuid, integer) set schema diskari_private;
-revoke all on function diskari_private.publish_feed_bot(text, text, text, integer, uuid, integer)
+alter function public.publish_feed_comparison(text, text, text, integer, text, jsonb, jsonb, jsonb, uuid, integer)
+  set schema diskari_private;
+revoke all on function diskari_private.publish_feed_bot(text, text, text, integer, uuid, integer),
+  diskari_private.publish_feed_comparison(text, text, text, integer, text, jsonb, jsonb, jsonb, uuid, integer)
   from public, anon, authenticated;
 
 create function public.publish_feed_bot(
@@ -29,6 +32,26 @@ begin
 end;
 $$;
 
+create function public.publish_feed_comparison(
+  p_author_name text, p_body text, p_bot_id text, p_revision_number integer,
+  p_source_id text, p_tested_strategy jsonb, p_original_strategy jsonb,
+  p_replay jsonb default null, p_run_id uuid default null, p_through_sequence integer default null
+)
+returns public.feed_posts
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  post public.feed_posts;
+begin
+  post := diskari_private.publish_feed_comparison(p_author_name, p_body, p_bot_id, p_revision_number,
+    p_source_id, p_tested_strategy, p_original_strategy, p_replay, p_run_id, p_through_sequence);
+  insert into diskari_private.feed_post_bots (post_id, user_id, bot_id) values (post.id, post.user_id, p_bot_id);
+  return post;
+end;
+$$;
+
 create function public.feed_suggestion(p_post_id uuid, p_reply_id uuid default null)
 returns table (bot_id text, revision_number integer, author_name text, body text)
 language sql
@@ -44,7 +67,9 @@ as $$
     and link.user_id = (select auth.uid()) and (select public.has_workspace_access());
 $$;
 
-revoke all on function public.publish_feed_bot(text, text, text, integer, uuid, integer), public.feed_suggestion(uuid, uuid)
+revoke all on function public.publish_feed_bot(text, text, text, integer, uuid, integer),
+  public.publish_feed_comparison(text, text, text, integer, text, jsonb, jsonb, jsonb, uuid, integer), public.feed_suggestion(uuid, uuid)
   from public, anon, authenticated;
-grant execute on function public.publish_feed_bot(text, text, text, integer, uuid, integer), public.feed_suggestion(uuid, uuid)
+grant execute on function public.publish_feed_bot(text, text, text, integer, uuid, integer),
+  public.publish_feed_comparison(text, text, text, integer, text, jsonb, jsonb, jsonb, uuid, integer), public.feed_suggestion(uuid, uuid)
   to authenticated;

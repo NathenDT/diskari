@@ -543,7 +543,7 @@ input::file-selector-button { background: var(--raised); color: var(--ink); bord
   .feed-reply .primary-button { margin-left: auto; }
 }
 @media (min-width: 820px) {
-  .feed-post-content > :is(.feed-body, .feed-bot, .feed-actions) { margin-inline-start: 52px; }
+  .feed-post-content > :is(.feed-body, .feed-bot, .feed-follow-up, .feed-actions) { margin-inline-start: 52px; }
   .feed-bot.has-paper-return { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); }
   .feed-paper-return { border-top: 0; border-inline-start: 1px solid var(--line); padding: 0 0 0 16px; align-content: stretch; }
   .feed-paper-return .paper-mini { align-content: space-between; }
@@ -979,6 +979,12 @@ input::file-selector-button { background: var(--raised); color: var(--ink); bord
 .feed-returns { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding: 10px 0; }
 .feed-returns label { display: inline-flex; gap: 6px; align-items: center; }
 .feed-returns input { accent-color: var(--accent); }
+.feed-follow-up { min-width: 0; display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.feed-follow-up p { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.feed-follow-up a { color: var(--accent); text-decoration: underline; }
+.feed-follow-up h2 { font-size: 16px; }
+.feed-returns > .feed-follow-up { flex: 0 0 100%; }
+.feed-follow-up [aria-label="Historical replay comparison"] .changes dd { display: block; }
 .bot-dialog {
   position: fixed;
   inset: 0;

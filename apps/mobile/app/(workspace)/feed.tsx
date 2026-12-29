@@ -1,13 +1,14 @@
-import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
+import { Link, Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { SafeAreaView as TabSafeAreaView } from "react-native-screens/experimental";
 import {
-  authorNameFromEmail, centUnits, conditionLabel, exampleFromPost, feedBodyMax, feedCommentBodyMax, feedSourceId,
-  formatFeedTime, formatMoney,
+  authorNameFromEmail, centUnits, conditionLabel, describeFeedFollowUp, exampleFromPost, feedBodyMax, feedCommentBodyMax,
+  feedSourceId, formatFeedTime, formatMoney, parseFeedPostId, type FeedPost,
 } from "@diskari/core";
-import { savedBotSnapshots, useDemoDiscussion, useFeed, useOpenFeedSuggestion, type FeedEntry, type FeedTab, type FeedTabState, type FeedThread } from "@diskari/workspace";
+import { comparisonToPublish, replayVersionLabel, savedBotSnapshots, useDemoDiscussion, useFeed, useOpenFeedSuggestion,
+  type FeedEntry, type FeedTab, type FeedTabState, type FeedThread } from "@diskari/workspace";
 import { useMobileWorkspace } from "../../src/context";
 import { useSession } from "../../src/session";
 import { supabase } from "../../src/supabase";
@@ -16,32 +17,40 @@ import { Brand, Button, Choice, Field, InlineMessage, Icon, Label, colors, fonts
 
 export default function Feed() {
   const { beta } = useMobileWorkspace();
-  const { bot, compose } = useLocalSearchParams<{ bot?: string; compose?: string }>();
+  const { bot, compose, comparison, post } = useLocalSearchParams<{ bot?: string; compose?: string; comparison?: string; post?: string }>();
   const preselected = typeof bot === "string" ? bot : undefined;
-  return beta ? <Redirect href="/replay" /> : <CommunityFeed key={preselected ? `${preselected}:${compose ?? ""}` : undefined} preselected={preselected} />;
+  const comparisonId = typeof comparison === "string" ? comparison : undefined;
+  const postId = parseFeedPostId(post);
+  return beta ? <Redirect href="/replay" /> : <CommunityFeed key={JSON.stringify([preselected, compose, comparisonId, postId])}
+    preselected={preselected} comparisonId={comparisonId} postId={postId} />;
 }
 
-function CommunityFeed({ preselected }: { preselected?: string }) {
+function CommunityFeed({ preselected, comparisonId, postId }: { preselected?: string; comparisonId?: string; postId?: string }) {
   const { model, hosting } = useMobileWorkspace();
   const { session } = useSession();
   const router = useRouter();
   const accountId = session?.user.id ?? "";
   const email = session?.user.email ?? "";
   const author = authorNameFromEmail(email);
-  const feed = useFeed(supabase, accountId);
+  const feed = useFeed(supabase, accountId, postId);
   const demo = useDemoDiscussion(accountId, author);
   const saved = useMemo(() => savedBotSnapshots(model.state.bots), [model.state.bots]);
   const [body, setBody] = useState("");
-  const [composing, setComposing] = useState(Boolean(preselected));
+  const [composing, setComposing] = useState(Boolean(preselected || comparisonId));
+  const [sharingComparison, setSharingComparison] = useState(Boolean(comparisonId));
+  const [includeReplay, setIncludeReplay] = useState(false);
   const [botId, setBotId] = useState(preselected ?? "");
   const [includeReturns, setIncludeReturns] = useState(false);
   const [openPostId, setOpenPostId] = useState<string | null>(null);
   const [seen, setSeen] = useState<Record<FeedTab, boolean>>({ recommended: true, latest: false });
   const lists = useRef<Partial<Record<FeedTab, FlatList<FeedEntry>>>>({});
   const scrollTop = useRef<FeedTab | null>(null);
-  const selected = saved.find((bot) => bot.id === botId) ?? saved[0];
+  const share = sharingComparison && model.comparisonShare?.id === comparisonId ? model.comparisonShare : undefined;
+  const selected = share ? { id: share.botId, name: share.revision.strategy.name, revisionNumber: share.revision.number }
+    : sharingComparison ? undefined : saved.find((bot) => bot.id === botId) ?? saved[0];
   const paper = selected && hosting.returns(selected.id);
   const attachment = paper && paper.snapshot.revisionNumber === selected?.revisionNumber ? paper : null;
+  const canPost = model.ready && selected && (body.trim() || share) && !feed.posting && (!includeReturns || attachment);
 
   useEffect(() => {
     setSeen((current) => current[feed.tab] ? current : { ...current, [feed.tab]: true });
@@ -55,13 +64,14 @@ function CommunityFeed({ preselected }: { preselected?: string }) {
   }, [feed.tab, feed.recommended.posts, feed.latest.posts]);
 
   async function publish() {
-    if (!model.ready || !selected || !body.trim() || feed.posting || (includeReturns && !attachment)) return;
+    if (!canPost || !selected) return;
     scrollTop.current = "latest";
     const posted = await feed.publish({
       authorName: author,
       body,
       botId: selected.id,
       revisionNumber: selected.revisionNumber,
+      comparison: share ? comparisonToPublish(share, includeReplay) : undefined,
       returns: includeReturns && attachment ? {
         runId: attachment.runId, throughSequence: attachment.snapshot.points.at(-1)![2],
       } : undefined,
@@ -69,7 +79,7 @@ function CommunityFeed({ preselected }: { preselected?: string }) {
     if (posted) {
       setBody("");
       setIncludeReturns(false);
-      setComposing(false);
+      closeComposer();
     } else scrollTop.current = null;
   }
 
@@ -80,12 +90,26 @@ function CommunityFeed({ preselected }: { preselected?: string }) {
   }
 
   function closeComposer() {
-    if (!feed.posting) setComposing(false);
+    if (feed.posting) return;
+    setComposing(false);
+    if (sharingComparison) {
+      setSharingComparison(false);
+      setIncludeReplay(false);
+      setIncludeReturns(false);
+      setBody("");
+      model.setComparisonShare(null);
+    }
   }
 
-  const openedPost = openPostId === demo.post?.id ? demo.post
+  function closeDiscussion() {
+    if (postId) router.replace("/feed");
+    else setOpenPostId(null);
+  }
+
+  const openedPost = postId ? feed.focused : openPostId === demo.post?.id ? demo.post
     : feed.recommended.posts.find((post) => post.id === openPostId) ?? feed.latest.posts.find((post) => post.id === openPostId);
   const suggestion = useOpenFeedSuggestion(supabase, openedPost?.id);
+  const inDiscussion = Boolean(openedPost || postId);
 
   function openDiscussion(id: string) {
     setOpenPostId(id);
@@ -104,7 +128,7 @@ function CommunityFeed({ preselected }: { preselected?: string }) {
         const bot = model.fork(exampleFromPost(post));
         router.push({ pathname: "/bots/[id]", params: { id: bot.id } });
       }}
-      onDelete={post.userId === accountId ? () => { void feed.remove(post.id); if (open) setOpenPostId(null); } : undefined}
+      onDelete={post.userId === accountId ? () => { void feed.remove(post.id); if (open) closeDiscussion(); } : undefined}
       onLike={isDemo ? demo.like : () => void feed.like(sourceId)}
       onRepost={isDemo ? undefined : () => void feed.repost(post, author)}
       onComment={isDemo ? demo.comment : (text) => feed.comment(sourceId, author, text)}
@@ -120,7 +144,7 @@ function CommunityFeed({ preselected }: { preselected?: string }) {
   const feedPage = <View style={layout.page}>
     <SafeAreaView edges={["top", "left", "right"]} style={layout.page}>
       <WorkspaceSync />
-      {!openedPost && <View style={styles.toolbar}>
+      {!inDiscussion && <View style={styles.toolbar}>
         <View accessibilityRole="tablist" style={styles.tabs}>
           {(["recommended", "latest"] as const).map((tab) => <Pressable key={tab} accessibilityRole="tab"
             accessibilityState={{ selected: feed.tab === tab }} onPress={() => feed.selectTab(tab)}
@@ -130,25 +154,29 @@ function CommunityFeed({ preselected }: { preselected?: string }) {
         </View>
       </View>}
       <View style={layout.flex}>
-        {seen.recommended && <Timeline tab="recommended" active={feed.tab === "recommended" && !openedPost} hidden={feed.tab !== "recommended" || Boolean(openedPost)}
+        {seen.recommended && <Timeline tab="recommended" active={feed.tab === "recommended" && !inDiscussion} hidden={feed.tab !== "recommended" || inDiscussion}
           posts={feed.recommended.posts} cache={feed.recommended} error={feed.error} demo={demo.post} renderPost={renderPost}
           listRef={(node) => { lists.current.recommended = node ?? undefined; }}
           onRefresh={refresh} onLoadMore={() => void feed.loadMore()} onRetry={() => void feed.retryPage()} onViewLatest={() => feed.selectTab("latest")} />}
-        {seen.latest && <Timeline tab="latest" active={feed.tab === "latest" && !openedPost} hidden={feed.tab !== "latest" || Boolean(openedPost)}
+        {seen.latest && <Timeline tab="latest" active={feed.tab === "latest" && !inDiscussion} hidden={feed.tab !== "latest" || inDiscussion}
           posts={feed.latest.posts} cache={feed.latest} error={feed.error} demo={demo.post} renderPost={renderPost}
           listRef={(node) => { lists.current.latest = node ?? undefined; }}
           onRefresh={refresh} onLoadMore={() => void feed.loadMore()} onRetry={() => void feed.retryPage()} />}
-        {openedPost && <KeyboardAvoidingView style={layout.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        {inDiscussion && <KeyboardAvoidingView style={layout.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={layout.content}>
             <Brand />
             {feed.error !== "" && feed.pageError === null && <InlineMessage error>{feed.error}</InlineMessage>}
-            <Button icon="arrow-back" variant="text" style={styles.back} onPress={() => setOpenPostId(null)}>Back to discussions</Button>
-            {renderPost(openedPost, true)}
+            <Button icon="arrow-back" variant="text" style={styles.back} onPress={closeDiscussion}>Back to discussions</Button>
+            {openedPost ? renderPost(openedPost, true) : <View style={layout.stack}>
+              <Label muted>{feed.focusStatus === "loading" ? "Loading discussion…"
+                : feed.focusStatus === "error" ? "Diskari couldn’t load the discussion." : "This post is unavailable."}</Label>
+              {feed.focusStatus === "error" && <Button onPress={() => void feed.loadFocused()}>Retry</Button>}
+            </View>}
           </ScrollView>
         </KeyboardAvoidingView>}
       </View>
     </SafeAreaView>
-    {!openedPost && <View pointerEvents="box-none" style={styles.composeDock}>
+    {!inDiscussion && <View pointerEvents="box-none" style={styles.composeDock}>
       <Pressable accessibilityRole="button" accessibilityLabel="Share a bot" onPress={() => setComposing(true)}
         style={({ pressed }) => [styles.composeButton, pressed && styles.composePressed]}>
         <Icon name="add" size={24} color={colors.accentInk} />
@@ -164,15 +192,17 @@ function CommunityFeed({ preselected }: { preselected?: string }) {
           <KeyboardAvoidingView style={layout.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
             <View style={styles.composeHeader}>
               <Button variant="text" disabled={feed.posting} onPress={closeComposer}>Cancel</Button>
-              <Button variant="primary" disabled={!model.ready || !selected || !body.trim() || feed.posting || (includeReturns && !attachment)}
+              <Button variant="primary" disabled={!canPost}
                 onPress={() => void publish()}>{feed.posting ? "Posting…" : "Post"}</Button>
             </View>
             <ScrollView contentContainerStyle={layout.content} keyboardShouldPersistTaps="handled">
-              <Text style={styles.composeTitle} accessibilityRole="header">Share a bot</Text>
+              <Text style={styles.composeTitle} accessibilityRole="header">{sharingComparison ? "Share tested revision" : "Share a bot"}</Text>
               <TextInput accessibilityLabel="Post text" multiline maxLength={feedBodyMax} value={body}
-                onChangeText={setBody} editable={!feed.posting} placeholder="What are you testing?"
+                onChangeText={setBody} editable={!feed.posting} placeholder={sharingComparison ? "Add a note (optional)" : "What are you testing?"}
                 placeholderTextColor={colors.dim} style={styles.caption} />
-              {selected ? <Choice label="Bot to show" value={selected.id} choices={saved.map((bot) => ({ value: bot.id, label: bot.name }))}
+              {share ? <Label>{share.revision.strategy.name} · {replayVersionLabel(share.revision.number)}</Label>
+                : sharingComparison ? <Label muted>Run the comparison again to share it.</Label>
+                : selected ? <Choice label="Bot to show" value={selected.id} choices={saved.map((bot) => ({ value: bot.id, label: bot.name }))}
                 onChange={(value) => { setBotId(value); setIncludeReturns(false); }} />
                 : <Label muted>{model.ready ? "Save a bot to share it here" : "Loading saved bots…"}</Label>}
               {(attachment || includeReturns) && <View style={layout.stack}>
@@ -181,11 +211,27 @@ function CommunityFeed({ preselected }: { preselected?: string }) {
                   <Switch accessibilityLabel="Include paper returns" value={includeReturns} onValueChange={setIncludeReturns}
                     trackColor={{ false: colors.control, true: colors.accent }} disabled={feed.posting} />
                 </View>
-                {includeReturns && (attachment ? <View style={layout.inset}>
+                {includeReturns && !share && (attachment ? <View style={layout.inset}>
                   <Text style={styles.author}>{selected?.name}</Text>
                   <PaperReturnMini snapshot={attachment.snapshot} wide />
                 </View> : <Label muted>Paper returns are unavailable.</Label>)}
               </View>}
+              {share && <>
+                {share.followUp.replay ? <View style={layout.between}>
+                  <Label>Include historical replay comparison</Label>
+                  <Switch accessibilityLabel="Include historical replay comparison" value={includeReplay} onValueChange={setIncludeReplay}
+                    trackColor={{ false: colors.control, true: colors.accent }} disabled={feed.posting} />
+                </View> : <Label muted>Only comparisons on Diskari’s built-in sample quotes can be attached.</Label>}
+                <View style={layout.inset}>
+                  <Text accessibilityRole="header" style={layout.sectionTitle}>Post preview</Text>
+                  <Label>{author}</Label>
+                  {body.trim() ? <Text style={styles.body}>{body.trim()}</Text> : null}
+                  <FeedBot post={{ strategy: share.revision.strategy, kalshiTarget: share.revision.kalshiTarget,
+                    paperReturn: includeReturns ? attachment?.snapshot : undefined }} ready={false} />
+                  <FollowUpDetails post={{ strategy: share.revision.strategy, revisionNumber: share.revision.number,
+                    followUp: { ...share.followUp, replay: includeReplay ? share.followUp.replay : undefined } }} />
+                </View>
+              </>}
               {feed.error !== "" && <InlineMessage error>{feed.error}</InlineMessage>}
             </ScrollView>
           </KeyboardAvoidingView>
@@ -264,7 +310,6 @@ function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUs
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const author = post.originalAuthorName ?? post.authorName;
-  const { strategy, kalshiTarget } = post;
 
   async function sendComment() {
     if (!draft.trim() || sending) return;
@@ -291,22 +336,9 @@ function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUs
         </View>
         {onDelete && <Button variant="text" onPress={onDelete}>{post.repostOf ? "Undo" : "Delete"}</Button>}
       </View>
-      <Text style={styles.body}>{post.body}</Text>
-      <View style={layout.inset}>
-        <View style={layout.between}>
-          <Text style={styles.author}>{strategy.name}</Text>
-          <SideTag side={strategy.side} />
-        </View>
-        {Boolean(strategy.description) && <Label muted>{strategy.description}</Label>}
-        {kalshiTarget && <Label muted>{kalshiTarget.title} · {kalshiTarget.ticker}</Label>}
-        <Text style={styles.author}>Entry rules</Text>
-        {strategy.entry.conditions.map((condition, index) => <Label muted key={index}>{conditionLabel(condition)}</Label>)}
-        <View style={layout.stack}>
-          <Label muted>{strategy.contracts} {strategy.contracts === 1 ? "contract" : "contracts"} · {formatMoney(strategy.maxEntryCostCents * centUnits)} cap</Label>
-          {onUse && <Button disabled={!ready} onPress={onUse}>Use this bot</Button>}
-        </View>
-        {post.paperReturn && <View style={layout.divider}><PaperReturnMini snapshot={post.paperReturn} wide /></View>}
-      </View>
+      {post.body ? <Text style={styles.body}>{post.body}</Text> : null}
+      <FeedBot post={post} ready={ready} onUse={onUse} />
+      <FollowUpDetails post={post} />
       <View style={styles.actions}>
         {!open && <Button icon="chatbubble-outline" variant="text" onPress={onOpen}>{count ? replies : "Reply"}</Button>}
         <Pressable accessibilityRole="togglebutton" accessibilityState={{ checked: post.liked }} onPress={onLike}
@@ -354,6 +386,50 @@ function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUs
   </View>;
 }
 
+function FeedBot({ post, ready, onUse }: {
+  post: Pick<FeedPost, "strategy" | "kalshiTarget" | "paperReturn">; ready: boolean; onUse?: () => void;
+}) {
+  const { strategy, kalshiTarget } = post;
+  return <View style={layout.inset}>
+    <View style={layout.between}>
+      <Text style={styles.author}>{strategy.name}</Text>
+      <SideTag side={strategy.side} />
+    </View>
+    {Boolean(strategy.description) && <Label muted>{strategy.description}</Label>}
+    {kalshiTarget && <Label muted>{kalshiTarget.title} · {kalshiTarget.ticker}</Label>}
+    <Text style={styles.author}>Entry rules</Text>
+    {strategy.entry.conditions.map((condition, index) => <Label muted key={index}>{conditionLabel(condition)}</Label>)}
+    <View style={layout.stack}>
+      <Label muted>{strategy.contracts} {strategy.contracts === 1 ? "contract" : "contracts"} · {formatMoney(strategy.maxEntryCostCents * centUnits)} cap</Label>
+      {onUse && <Button disabled={!ready} onPress={onUse}>Use this bot</Button>}
+    </View>
+    {post.paperReturn && <View style={layout.divider}><PaperReturnMini snapshot={post.paperReturn} wide /></View>}
+  </View>;
+}
+
+function FollowUpDetails({ post }: {
+  post: Pick<FeedPost, "strategy" | "revisionNumber" | "followUp" | "sourcePostId" | "sourceAvailable">;
+}) {
+  if (!post.followUp) return null;
+  const { credit, changes, evidence } = describeFeedFollowUp(post.followUp, post.strategy);
+  const version = replayVersionLabel(post.revisionNumber ?? 0);
+  return <View style={layout.stack}>
+    <Label muted>{credit}</Label>
+    {post.sourceAvailable && post.sourcePostId && <Link style={styles.sourceLink} href={{ pathname: "/feed", params: { post: post.sourcePostId } }}>
+      View source post
+    </Link>}
+    <Text style={styles.author}>{version} strategy changes</Text>
+    {changes.length ? changes.map(({ label, before, after }) => <View style={layout.inset} key={label}>
+      <Label>{label}</Label><Label muted>Original · {before || "—"}</Label><Label>{version} · {after || "—"}</Label>
+    </View>) : <Label muted>No strategy changes.</Label>}
+    {evidence && <View style={layout.inset}>
+      <Text accessibilityRole="header" style={layout.sectionTitle}>Historical replay comparison</Text>
+      <Label muted>{evidence.dataset}</Label><Label muted>{evidence.dates}</Label><Label muted>{evidence.assumptions}</Label>
+      <Label>Original · {evidence.original}</Label><Label>{version} · {evidence.tested}</Label>
+    </View>}
+  </View>;
+}
+
 function Avatar({ name, small = false }: { name: string; small?: boolean }) {
   const initials = name.trim().split(/[._\-\s]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("");
   return <View accessible={false} importantForAccessibility="no" style={[styles.avatar, small && styles.smallAvatar]}>
@@ -362,6 +438,7 @@ function Avatar({ name, small = false }: { name: string; small?: boolean }) {
 }
 
 const styles = StyleSheet.create({
+  sourceLink: { color: colors.accent, fontFamily: fonts.strong, textDecorationLine: "underline", alignSelf: "flex-start", paddingVertical: 8 },
   toolbar: { paddingHorizontal: 16, paddingTop: 8, width: "100%", maxWidth: 680, alignSelf: "center" },
   tabs: { flexDirection: "row", gap: 4, padding: 4, borderWidth: 1, borderColor: colors.control, borderRadius: 8, backgroundColor: colors.inset },
   tab: { flex: 1, minHeight: 36, borderRadius: 6, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "transparent" },
