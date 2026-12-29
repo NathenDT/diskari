@@ -26,7 +26,12 @@ function run(command, args, { capture = false, env } = {}) {
 async function request(path, key, body, token = key) {
   const response = await fetch(new URL(path, supabaseUrl), {
     method: "POST",
-    headers: { apikey: key, Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    headers: {
+      apikey: key,
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      Connection: "close",
+    },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(10_000),
   });

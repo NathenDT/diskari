@@ -26,6 +26,10 @@ appId: com.diskari.app
           text: "^Sign in$"
           below:
             text: "^Password$"
+- extendedWaitUntil:
+    visible:
+      text: "^(Save Password\\?|My bots)$"
+    timeout: 20000
 - runFlow:
     when:
       visible: "Save Password\\?"
@@ -39,11 +43,14 @@ appId: com.diskari.app
 - assertVisible: "Synced to your account"
 - tapOn:
     text: "^Replay$"
-    rightOf:
-      text: "^Strategy$"
+    above:
+      text: "^Synced to your account$"
 - scrollUntilVisible:
     element: "Strategy revision"
-- tapOn: "Strategy revision"
+- tapOn:
+    text: "^Strategy revision$"
+    below:
+      text: "^Strategy revision$"
 - tapOn:
     text: "^Version 1$"
 - scrollUntilVisible:
