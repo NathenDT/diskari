@@ -4,6 +4,7 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { SessionLoading, useSession } from "./session";
+import { storeAuthSharedPost } from "./shared-post-auth";
 import { nativeConfirmationUrl, supabase } from "./supabase";
 import { mobileTradingProfile } from "./trading-profile";
 import { Button, Field, Heading, InlineMessage, Label, layout, Page } from "./ui";
@@ -17,7 +18,11 @@ function authErrorMessage(error: AuthError, signingUp: boolean) {
   return signingUp ? "Couldn’t create your account. Try again shortly." : "Sign-in is temporarily unavailable. Try again shortly.";
 }
 
-export function AuthScreen({ mode, confirmationFailed = false }: { mode: "sign-up" | "sign-in"; confirmationFailed?: boolean }) {
+export function AuthScreen({ mode, confirmationFailed = false, preview }: {
+  mode: "sign-up" | "sign-in";
+  confirmationFailed?: boolean;
+  preview?: { postId: string; switchMode: () => void; goBack: () => void };
+}) {
   const { loading } = useSession();
   const router = useRouter();
   const signingUp = mode === "sign-up";
@@ -44,6 +49,7 @@ export function AuthScreen({ mode, confirmationFailed = false }: { mode: "sign-u
         if (authError && authError.code !== "user_already_exists" && authError.code !== "email_exists") {
           setError(authErrorMessage(authError, true));
         } else if (!data.session) {
+          if (!authError) await storeAuthSharedPost(preview?.postId).catch(() => {});
           setPassword("");
           setConfirmation(true);
         }
@@ -82,12 +88,14 @@ export function AuthScreen({ mode, confirmationFailed = false }: { mode: "sign-u
       )}
       <View style={layout.row}>
         <Label muted>{signingUp ? "Already have an account?" : "New to Diskari?"}</Label>
-        <Button variant="text" onPress={() => router.replace(signingUp ? "/sign-in" : "/sign-up")}>
+        <Button variant="text" onPress={preview?.switchMode ?? (() => router.replace(signingUp ? "/sign-in" : "/sign-up"))}>
           {signingUp ? "Sign in" : "Create an account"}
         </Button>
       </View>
     </View>
-    <Button variant="text" icon="arrow-back" style={styles.back} onPress={() => router.dismissTo("/")}>Back to home</Button>
+    <Button variant="text" icon="arrow-back" style={styles.back} onPress={preview?.goBack ?? (() => router.dismissTo("/"))}>
+      {preview ? "Back to shared bot" : "Back to home"}
+    </Button>
   </Page>;
 }
 

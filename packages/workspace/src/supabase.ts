@@ -101,6 +101,7 @@ type FeedRow = {
   kalshi_target?: unknown;
   source_post_id?: string | null;
   source_available?: boolean;
+  public_preview?: boolean;
   follow_up?: unknown;
 };
 
@@ -136,6 +137,7 @@ function readFeedPost(row: FeedRow) {
     kalshiTarget: row.kalshi_target,
     sourcePostId: row.source_post_id,
     sourceAvailable: row.source_available,
+    publicPreview: row.public_preview,
     followUp: row.follow_up,
     ...(row.paper_return ? { paperReturn: row.paper_return } : {}),
   });
@@ -192,6 +194,10 @@ export type FeedPageCursor = { createdAt: string; id: string };
 
 export function createFeedClient(client: SupabaseClient) {
   return {
+    async setPublicPreview(postId: string, enabled: boolean) {
+      const { error } = await client.rpc("set_feed_public_preview", { p_post_id: postId, p_enabled: enabled });
+      if (error) throw error;
+    },
     async latestPage(cursor: FeedPageCursor | null) {
       const { data, error } = await client.rpc("feed_latest_page", {
         p_before_created_at: cursor?.createdAt ?? null,

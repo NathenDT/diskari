@@ -35,5 +35,6 @@ function RootStack() {
       <Stack.Screen name="(workspace)" />
     </Stack.Protected>
     <Stack.Screen name="auth/callback" />
+    <Stack.Screen name="share/[id]" />
   </Stack>;
 }

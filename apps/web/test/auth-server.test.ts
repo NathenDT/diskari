@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   exchange: vi.fn(),
   createServer: vi.fn(),
   createBrowser: vi.fn(),
-  cookies: { getAll: vi.fn(), set: vi.fn() },
+  cookies: { get: vi.fn(), getAll: vi.fn(), set: vi.fn() },
   configured: true,
 }));
 vi.mock("../utils/supabase/config", () => ({
@@ -115,6 +115,31 @@ it("exchanges a confirmation code and sends incomplete confirmations to sign-in"
   mocks.configured = false;
   await expect(GET(request)).rejects.toMatchObject(redirected("/sign-in?confirmation=failed"));
   expect(mocks.exchange).toHaveBeenCalledTimes(2);
+});
+
+it("returns to the same shared post after sign-in or email confirmation", async () => {
+  const sharedPost = "f2900000-0000-4000-8000-000000000001";
+  const form = credentials();
+  form.set("sharedPost", sharedPost);
+  mocks.signIn.mockResolvedValue({ error: null });
+  await expect(signIn(null, form)).rejects.toMatchObject(redirected(`/share/${sharedPost}`));
+
+  mocks.signUp.mockResolvedValue({ data: { session: null }, error: null });
+  expect(await signUp(null, form)).toEqual({ confirmation: true });
+  expect(mocks.signUp).toHaveBeenCalledWith(expect.objectContaining({
+    options: { emailRedirectTo: "http://localhost:3000/auth/callback" },
+  }));
+  expect(mocks.cookies.set).toHaveBeenCalledWith("diskari-shared-post", sharedPost, expect.objectContaining({ httpOnly: true }));
+
+  mocks.cookies.get.mockReturnValue({ value: sharedPost });
+  const callback = new NextRequest("https://diskari.test/auth/callback?code=test");
+  mocks.exchange.mockResolvedValueOnce({ error: {} }).mockResolvedValueOnce({ error: null });
+  await expect(GET(callback)).rejects.toMatchObject(redirected(`/sign-in?confirmation=failed&sharedPost=${sharedPost}`));
+  await expect(GET(callback)).rejects.toMatchObject(redirected(`/share/${sharedPost}`));
+  expect(mocks.cookies.set).toHaveBeenLastCalledWith("diskari-shared-post", "", { path: "/auth/callback", maxAge: 0 });
+
+  form.set("sharedPost", "//example.com");
+  await expect(signIn(null, form)).rejects.toMatchObject(redirected("/feed"));
 });
 
 it("requires account claims on protected workspace requests", async () => {
