@@ -19,6 +19,8 @@ Copy `apps/mobile/.env.example` to `apps/mobile/.env.local` and set `EXPO_PUBLIC
 
 Run `pnpm dev:mobile` to start Expo. If testing the Expo app in a browser, add that Expo origin’s `/auth/callback` to Supabase Redirect URLs. Point `EXPO_PUBLIC_API_URL` at the Next.js origin for AI chat, voice input, and Kalshi features. Deploy the Next.js API before releasing an updated Expo build that uses these endpoints.
 
+Shared Feed previews use `/share/<post-id>` on the public Next.js origin. Set `EXPO_PUBLIC_API_URL` to that origin for native sharing. To let the operating system open HTTPS links directly in Diskari, set `DISKARI_IOS_APP_ID` to the signed app ID (for example, `TEAMID.com.diskari.app`) and `DISKARI_ANDROID_CERT_SHA256` to the release signing certificate fingerprints (comma-separated). Deploy the web app to serve the matching `/.well-known` files and rebuild the mobile app against that HTTPS origin. See the Expo setup guides for [iOS Universal Links](https://docs.expo.dev/linking/ios-universal-links/) and [Android App Links](https://docs.expo.dev/linking/android-app-links/).
+
 For the floating Liquid Glass workspace tab bar, press `Shift+i` in the Expo terminal and choose a simulator running iOS 26 or later. Expo opens the existing simulator when you press `i`, and earlier iOS versions render their standard native tab bar.
 
 | Client | Example API origin |

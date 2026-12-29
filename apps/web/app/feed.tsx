@@ -11,6 +11,7 @@ import {
 import { comparisonToPublish, replayVersionLabel, savedBotSnapshots, useDemoDiscussion, useFeed, useOpenFeedSuggestion,
   type Bot, type FeedEntry, type FeedTab, type FeedThread, type ReplayShare, type useBotHosting } from "@diskari/workspace";
 import { PaperReturnMini } from "./chart";
+import { FeedPublicLink } from "./feed-public-link";
 import { createClient } from "../utils/supabase/client";
 
 export function Feed({ onFork, ready, bots, accountId, email, shareBot, paperFor, postId, comparisonId, comparisonShare, clearComparison }: {
@@ -152,6 +153,8 @@ export function Feed({ onFork, ready, bots, accountId, email, shareBot, paperFor
       thread={open && !isDemo ? feed.threads[sourceId] : undefined}
       onOpen={() => openPost(post.id)} onBack={closePost} ready={ready}
       onFork={isDemo ? undefined : () => onFork(exampleFromPost(post))}
+      onPublicPreview={!isDemo && !post.repostOf && post.userId === accountId
+        ? (enabled) => feed.setPublicPreview(post.id, enabled) : undefined}
       onDelete={post.userId === accountId ? () => { void feed.remove(post.id); if (open) closePost(); } : undefined}
       onLike={isDemo ? demo.like : () => void feed.like(sourceId)}
       onRepost={isDemo ? undefined : () => void feed.repost(post, author)}
@@ -273,7 +276,7 @@ function Avatar({ name }: { name: string }) {
   return <span className="feed-avatar" aria-hidden="true">{(initials || "?").toUpperCase()}</span>;
 }
 
-function PostCard({ post, accountId, authorName, open, demo, thread, ready, onOpen, onBack, onFork, onDelete, onLike, onRepost, onComment, onDeleteComment, onTrySuggestion, suggestionOpening, suggestionError, onLoadOlder, onRetryReplies }: {
+function PostCard({ post, accountId, authorName, open, demo, thread, ready, onOpen, onBack, onFork, onPublicPreview, onDelete, onLike, onRepost, onComment, onDeleteComment, onTrySuggestion, suggestionOpening, suggestionError, onLoadOlder, onRetryReplies }: {
   post: FeedEntry;
   accountId: string;
   authorName: string;
@@ -284,6 +287,7 @@ function PostCard({ post, accountId, authorName, open, demo, thread, ready, onOp
   onOpen: () => void;
   onBack: () => void;
   onFork?: () => void;
+  onPublicPreview?: (enabled: boolean) => Promise<boolean>;
   onDelete?: () => void;
   onLike: () => void;
   onRepost?: () => void;
@@ -330,6 +334,7 @@ function PostCard({ post, accountId, authorName, open, demo, thread, ready, onOp
       {post.body && <p className="feed-body">{post.body}</p>}
       <BotCard post={post} ready={ready} onFork={onFork} />
       <FollowUpDetails post={post} />
+      {onPublicPreview && <FeedPublicLink postId={post.id} enabled={Boolean(post.publicPreview)} onChange={onPublicPreview} />}
       <div className="feed-actions">
         <button className="feed-action" type="button" onClick={open ? () => reply.current?.focus() : onOpen}>
           <MessageCircle size={16} aria-hidden="true" /> {commentCount ? commentsLabel : "Reply"}

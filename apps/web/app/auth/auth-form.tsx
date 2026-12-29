@@ -1,5 +1,6 @@
 "use client";
 
+import { sharedPostQuery } from "@diskari/core";
 import { ArrowRight } from "lucide-react";
 import { useActionState, useState } from "react";
 import { signIn, signUp } from "./actions";
@@ -10,9 +11,9 @@ const formModes = {
   signUp: { title: "Create account", pending: "Creating account…", action: signUp, path: "/sign-up" },
 };
 
-export function AuthForm({ mode }: { mode: keyof typeof formModes }) {
+export function AuthForm({ mode, sharedPost }: { mode: keyof typeof formModes; sharedPost?: string }) {
   const { title, pending: pendingLabel, action, path } = formModes[mode];
-  const [state, submit, pending] = useActionState(action, null, path);
+  const [state, submit, pending] = useActionState(action, null, path + sharedPostQuery(sharedPost));
   const [email, setEmail] = useState("");
   const creatingAccount = mode === "signUp";
 
@@ -27,6 +28,7 @@ export function AuthForm({ mode }: { mode: keyof typeof formModes }) {
 
   return (
     <form action={submit} className={styles.form} aria-busy={pending}>
+      {sharedPost && <input type="hidden" name="sharedPost" value={sharedPost} />}
       <label className="field-label">
         Email address
         <input name="email" type="email" autoComplete="username" autoCapitalize="none" spellCheck={false}

@@ -13,6 +13,7 @@ export const native = {
   appState: "active", onAppStateChange: vi.fn(), removeAppStateListener: vi.fn(),
   pick: vi.fn(), readFile: vi.fn(), writeFile: vi.fn(), deleteFile: vi.fn(),
   sharingAvailable: vi.fn(), share: vi.fn(), readStorage: vi.fn(), writeStorage: vi.fn(),
+  removeStorage: vi.fn(),
   redirect: vi.fn(),
   voiceGranted: true,
   voiceUri: "",
@@ -48,7 +49,7 @@ vi.mock("react-native-screens/experimental", async () => {
 });
 vi.mock("@expo/vector-icons/Ionicons", () => ({ default: () => null }));
 vi.mock("@react-native-async-storage/async-storage", () => ({
-  default: { getItem: native.readStorage, setItem: native.writeStorage },
+  default: { getItem: native.readStorage, setItem: native.writeStorage, removeItem: native.removeStorage },
 }));
 vi.mock("expo-router", () => ({
   DarkTheme: { dark: true },
@@ -123,6 +124,7 @@ export function resetNative() {
   native.voiceUri = "";
   native.readStorage.mockResolvedValue(null);
   native.writeStorage.mockResolvedValue(undefined);
+  native.removeStorage.mockResolvedValue(undefined);
   native.onAppStateChange.mockReturnValue({ remove: native.removeAppStateListener });
   vi.stubGlobal("ResizeObserver", class {
     observe() {}

@@ -469,6 +469,23 @@ export function useFeed(client: SupabaseClient | null, accountId: string, reques
     }
   }
 
+  async function setPublicPreview(id: string, enabled: boolean) {
+    const feed = apiRef.current;
+    const key = `public-preview:${id}`;
+    if (!feed || busy.current.has(key)) return false;
+    busy.current.add(key);
+    try {
+      await feed.setPublicPreview(id, enabled);
+      update((current) => mapTabs(current, (entry) => feedSourceId(entry) === id,
+        (entry) => ({ ...entry, publicPreview: enabled })));
+      return true;
+    } catch {
+      return false;
+    } finally {
+      busy.current.delete(key);
+    }
+  }
+
   async function remove(id: string) {
     const feed = apiRef.current;
     if (!feed) return;
@@ -786,6 +803,7 @@ export function useFeed(client: SupabaseClient | null, accountId: string, reques
     loadFocused,
     publish,
     remove,
+    setPublicPreview,
     like,
     comment,
     removeComment,

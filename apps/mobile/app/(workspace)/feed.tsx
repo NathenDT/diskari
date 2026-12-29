@@ -10,6 +10,7 @@ import {
 import { comparisonToPublish, replayVersionLabel, savedBotSnapshots, useDemoDiscussion, useFeed, useOpenFeedSuggestion,
   type FeedEntry, type FeedTab, type FeedTabState, type FeedThread } from "@diskari/workspace";
 import { useMobileWorkspace } from "../../src/context";
+import { FeedPublicLink } from "../../src/feed-public-link";
 import { useSession } from "../../src/session";
 import { supabase } from "../../src/supabase";
 import { WorkspaceSync } from "../../src/workspace-sync";
@@ -129,6 +130,8 @@ function CommunityFeed({ preselected, comparisonId, postId }: { preselected?: st
         router.push({ pathname: "/bots/[id]", params: { id: bot.id } });
       }}
       onDelete={post.userId === accountId ? () => { void feed.remove(post.id); if (open) closeDiscussion(); } : undefined}
+      onPublicPreview={!isDemo && !post.repostOf && post.userId === accountId
+        ? (enabled) => feed.setPublicPreview(post.id, enabled) : undefined}
       onLike={isDemo ? demo.like : () => void feed.like(sourceId)}
       onRepost={isDemo ? undefined : () => void feed.repost(post, author)}
       onComment={isDemo ? demo.comment : (text) => feed.comment(sourceId, author, text)}
@@ -287,7 +290,7 @@ function Timeline({ tab, active, hidden, posts, cache, error, demo, renderPost, 
     </View>} />;
 }
 
-function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUse, onDelete, onLike, onRepost, onComment, onDeleteComment, onTrySuggestion, suggestionOpening, suggestionError, onLoadOlder, onRetryReplies }: {
+function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUse, onPublicPreview, onDelete, onLike, onRepost, onComment, onDeleteComment, onTrySuggestion, suggestionOpening, suggestionError, onLoadOlder, onRetryReplies }: {
   post: FeedEntry;
   accountId: string;
   ready: boolean;
@@ -296,6 +299,7 @@ function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUs
   thread?: FeedThread;
   onOpen: () => void;
   onUse?: () => void;
+  onPublicPreview?: (enabled: boolean) => Promise<boolean>;
   onDelete?: () => void;
   onLike: () => void;
   onRepost?: () => void;
@@ -339,6 +343,7 @@ function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUs
       {post.body ? <Text style={styles.body}>{post.body}</Text> : null}
       <FeedBot post={post} ready={ready} onUse={onUse} />
       <FollowUpDetails post={post} />
+      {onPublicPreview && <FeedPublicLink postId={post.id} enabled={Boolean(post.publicPreview)} onChange={onPublicPreview} />}
       <View style={styles.actions}>
         {!open && <Button icon="chatbubble-outline" variant="text" onPress={onOpen}>{count ? replies : "Reply"}</Button>}
         <Pressable accessibilityRole="togglebutton" accessibilityState={{ checked: post.liked }} onPress={onLike}

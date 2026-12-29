@@ -1,0 +1,15 @@
+.preview {
+  display: grid;
+  gap: 24px;
+  overflow-wrap: anywhere;
+}
+
+.preview > header { margin-bottom: 0; }
+.preview > :global(.button-row) { justify-content: flex-start; }
+.preview :global(.changes) dd { display: block; }
+.caption { white-space: pre-wrap; }
+a.appLink { display: none; }
+
+@media (hover: none) and (pointer: coarse) {
+  a.appLink { display: inline-flex; }
+}

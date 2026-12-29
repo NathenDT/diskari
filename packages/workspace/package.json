@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./account-plan": "./src/account-plan.ts"
+    "./account-plan": "./src/account-plan.ts",
+    "./public-preview": "./src/public-preview.ts"
   },
   "scripts": { "typecheck": "tsc" },
   "dependencies": { "@diskari/core": "workspace:*", "@supabase/supabase-js": "^2.119.2", "react": "19.3.0" },
