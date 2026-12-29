@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, GitFork, Heart, MessageCircle, Repeat2, SquarePen, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, GitFork, Heart, MessageCircle, Plus, Repeat2, SquarePen, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -8,7 +8,7 @@ import {
   authorNameFromEmail, centUnits, conditionLabel, describeFeedFollowUp, exampleFromPost, feedBodyMax, feedCommentBodyMax, feedSourceId,
   formatFeedTime, formatMoney, sideLabel, type CommunityExample, type FeedComment, type FeedPost,
 } from "@diskari/core";
-import { comparisonToPublish, replayVersionLabel, savedBotSnapshots, useDemoDiscussion, useFeed, useOpenFeedSuggestion,
+import { comparisonToPublish, feedTabLabels, feedTabs, replayVersionLabel, savedBotSnapshots, useDemoDiscussion, useFeed, useOpenFeedSuggestion,
   type Bot, type FeedEntry, type FeedTab, type FeedThread, type ReplayShare, type useBotHosting } from "@diskari/workspace";
 import { PaperReturnMini } from "./chart";
 import { FeedPublicLink } from "./feed-public-link";
@@ -39,7 +39,7 @@ export function Feed({ onFork, ready, bots, accountId, email, shareBot, paperFor
   const [botId, setBotId] = useState(shareBot ?? "");
   const [includeReturns, setIncludeReturns] = useState(false);
   const [openPostId, setOpenPostId] = useState<string | null>(null);
-  const positions = useRef<Record<FeedTab, number>>({ recommended: 0, latest: 0 });
+  const positions = useRef<Record<FeedTab, number>>({ recommended: 0, latest: 0, following: 0 });
   const pendingScroll = useRef<number | null>(null);
   const forceTop = useRef(false);
   const sentinel = useRef<HTMLDivElement>(null);
@@ -51,7 +51,7 @@ export function Feed({ onFork, ready, bots, accountId, email, shareBot, paperFor
   const paper = selected && paperFor?.(selected.id);
   const attachment = paper && paper.snapshot.revisionNumber === selected?.revisionNumber ? paper : null;
   const openedPost = postId ? feed.focused : openPostId === demo.post?.id ? demo.post
-    : feed.recommended.posts.find((post) => post.id === openPostId) ?? feed.latest.posts.find((post) => post.id === openPostId);
+    : feed.findPost(openPostId);
   const suggestion = useOpenFeedSuggestion(client, openedPost?.id);
   const canPost = ready && selected && (body.trim() || share) && !feed.posting && (!includeReturns || attachment);
   const timelineDone = feed.status === "ready" && !feed.hasMore && !feed.loadingMore && feed.pageError === null;
@@ -93,7 +93,7 @@ export function Feed({ onFork, ready, bots, accountId, email, shareBot, paperFor
     positions.current[feed.tab] = window.scrollY;
     setOpenPostId(id);
     const post = id === demo.post?.id ? demo.post
-      : feed.recommended.posts.find((item) => item.id === id) ?? feed.latest.posts.find((item) => item.id === id);
+      : feed.findPost(id);
     if (post && id !== demo.post?.id) void feed.openThread(feedSourceId(post));
     window.scrollTo(0, 0);
   }
@@ -158,6 +158,8 @@ export function Feed({ onFork, ready, bots, accountId, email, shareBot, paperFor
       onDelete={post.userId === accountId ? () => { void feed.remove(post.id); if (open) closePost(); } : undefined}
       onLike={isDemo ? demo.like : () => void feed.like(sourceId)}
       onRepost={isDemo ? undefined : () => void feed.repost(post, author)}
+      onFollow={accountId && post.lineageId ? () => void feed.toggleFollow(post) : undefined}
+      followPending={Boolean(post.lineageId && feed.changingFollows.has(post.lineageId))}
       onComment={isDemo ? demo.comment : (value) => feed.comment(sourceId, author, value)}
       onDeleteComment={isDemo ? demo.removeComment : (id) => void feed.removeComment(sourceId, id)}
       onTrySuggestion={!isDemo && !post.repostOf && post.userId === accountId ? (replyId) => {
@@ -235,9 +237,9 @@ export function Feed({ onFork, ready, bots, accountId, email, shareBot, paperFor
       </button>}
 
       <div className="feed-toolbar">
-        <div className="segmented" role="tablist" aria-label="Discussion order">
-          <button type="button" role="tab" aria-selected={feed.tab === "recommended"} onClick={() => switchTab("recommended")}>Recommended</button>
-          <button type="button" role="tab" aria-selected={feed.tab === "latest"} onClick={() => switchTab("latest")}>Latest</button>
+        <div className="segmented" role="tablist" aria-label="Feed">
+          {feedTabs.map((tab) => <button key={tab} type="button" role="tab" aria-selected={feed.tab === tab}
+            onClick={() => switchTab(tab)}>{feedTabLabels[tab]}</button>)}
         </div>
         <button className="secondary-button" type="button" onClick={refresh} disabled={feed.refreshing || (feed.status === "loading" && feed.posts.length === 0)}>
           {feed.refreshing ? "Refreshing…" : "Refresh"}
@@ -247,7 +249,9 @@ export function Feed({ onFork, ready, bots, accountId, email, shareBot, paperFor
       <section className="feed-timeline" aria-labelledby="feed-timeline-heading">
         <h2 id="feed-timeline-heading" className="sr-only">Discussions</h2>
         {feed.status === "loading" && feed.posts.length === 0 && <p className="feed-status" role="status">Loading discussions…</p>}
-        {timelineDone && feed.posts.length === 0 && <p className="feed-status">No community posts yet</p>}
+        {timelineDone && feed.posts.length === 0 && <p className="feed-status">
+          {feed.tab === "following" ? "Follow a bot to see its published revisions and comparisons here." : "No community posts yet"}
+        </p>}
         {feed.posts.map((post) => renderPost(post))}
         {feed.loadingMore && <p className="feed-status" role="status">Loading discussions…</p>}
         {feed.pageError === "more" && <div className="feed-more">
@@ -261,7 +265,7 @@ export function Feed({ onFork, ready, bots, accountId, email, shareBot, paperFor
         {feed.hasMore && !feed.loadingMore && feed.pageError !== "more" && <div className="feed-more">
           <button className="secondary-button" type="button" onClick={() => void feed.loadMore()}>Load more</button>
         </div>}
-        {timelineDone && demo.post && renderPost(demo.post)}
+        {timelineDone && feed.tab !== "following" && demo.post && renderPost(demo.post)}
         {timelineDone && feed.tab === "recommended" && <div className="feed-more">
           <button className="secondary-button" type="button" onClick={() => switchTab("latest")}>View latest</button>
         </div>}
@@ -276,7 +280,9 @@ function Avatar({ name }: { name: string }) {
   return <span className="feed-avatar" aria-hidden="true">{(initials || "?").toUpperCase()}</span>;
 }
 
-function PostCard({ post, accountId, authorName, open, demo, thread, ready, onOpen, onBack, onFork, onPublicPreview, onDelete, onLike, onRepost, onComment, onDeleteComment, onTrySuggestion, suggestionOpening, suggestionError, onLoadOlder, onRetryReplies }: {
+function PostCard({ post, accountId, authorName, open, demo, thread, ready, onOpen, onBack, onFork, onPublicPreview, onDelete,
+  onLike, onRepost, onFollow, followPending, onComment, onDeleteComment, onTrySuggestion, suggestionOpening, suggestionError,
+  onLoadOlder, onRetryReplies }: {
   post: FeedEntry;
   accountId: string;
   authorName: string;
@@ -291,6 +297,8 @@ function PostCard({ post, accountId, authorName, open, demo, thread, ready, onOp
   onDelete?: () => void;
   onLike: () => void;
   onRepost?: () => void;
+  onFollow?: () => void;
+  followPending: boolean;
   onComment: (body: string) => Promise<boolean>;
   onDeleteComment: (id: string) => void;
   onTrySuggestion?: (id: string) => void;
@@ -345,6 +353,10 @@ function PostCard({ post, accountId, authorName, open, demo, thread, ready, onOp
         </button>
         {onRepost && <button className="feed-action" type="button" aria-pressed={post.reposted} onClick={onRepost}>
           <Repeat2 size={16} aria-hidden="true" /> {post.repostCount ? `${post.repostCount} ${post.repostCount === 1 ? "repost" : "reposts"}` : "Repost"}
+        </button>}
+        {onFollow && <button className="feed-action" type="button" onClick={onFollow} disabled={followPending}>
+          {post.following ? <Check size={16} aria-hidden="true" /> : <Plus size={16} aria-hidden="true" />}
+          {post.following ? "Unfollow bot" : "Follow bot"}
         </button>}
       </div>
     </div>

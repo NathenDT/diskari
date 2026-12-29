@@ -7,7 +7,7 @@ import {
   authorNameFromEmail, centUnits, conditionLabel, describeFeedFollowUp, exampleFromPost, feedBodyMax, feedCommentBodyMax,
   feedSourceId, formatFeedTime, formatMoney, parseFeedPostId, type FeedPost,
 } from "@diskari/core";
-import { comparisonToPublish, replayVersionLabel, savedBotSnapshots, useDemoDiscussion, useFeed, useOpenFeedSuggestion,
+import { comparisonToPublish, feedTabLabels, feedTabs, replayVersionLabel, savedBotSnapshots, useDemoDiscussion, useFeed, useOpenFeedSuggestion,
   type FeedEntry, type FeedTab, type FeedTabState, type FeedThread } from "@diskari/workspace";
 import { useMobileWorkspace } from "../../src/context";
 import { FeedPublicLink } from "../../src/feed-public-link";
@@ -43,7 +43,7 @@ function CommunityFeed({ preselected, comparisonId, postId }: { preselected?: st
   const [botId, setBotId] = useState(preselected ?? "");
   const [includeReturns, setIncludeReturns] = useState(false);
   const [openPostId, setOpenPostId] = useState<string | null>(null);
-  const [seen, setSeen] = useState<Record<FeedTab, boolean>>({ recommended: true, latest: false });
+  const [seen, setSeen] = useState<Partial<Record<FeedTab, boolean>>>({ recommended: true });
   const lists = useRef<Partial<Record<FeedTab, FlatList<FeedEntry>>>>({});
   const scrollTop = useRef<FeedTab | null>(null);
   const share = sharingComparison && model.comparisonShare?.id === comparisonId ? model.comparisonShare : undefined;
@@ -62,7 +62,7 @@ function CommunityFeed({ preselected, comparisonId, postId }: { preselected?: st
     if (!tab || feed.tab !== tab) return;
     scrollTop.current = null;
     requestAnimationFrame(() => lists.current[tab]?.scrollToOffset({ offset: 0, animated: false }));
-  }, [feed.tab, feed.recommended.posts, feed.latest.posts]);
+  }, [feed.tab, feed.posts]);
 
   async function publish() {
     if (!canPost || !selected) return;
@@ -108,14 +108,14 @@ function CommunityFeed({ preselected, comparisonId, postId }: { preselected?: st
   }
 
   const openedPost = postId ? feed.focused : openPostId === demo.post?.id ? demo.post
-    : feed.recommended.posts.find((post) => post.id === openPostId) ?? feed.latest.posts.find((post) => post.id === openPostId);
+    : feed.findPost(openPostId);
   const suggestion = useOpenFeedSuggestion(supabase, openedPost?.id);
   const inDiscussion = Boolean(openedPost || postId);
 
   function openDiscussion(id: string) {
     setOpenPostId(id);
     const post = id === demo.post?.id ? demo.post
-      : feed.recommended.posts.find((item) => item.id === id) ?? feed.latest.posts.find((item) => item.id === id);
+      : feed.findPost(id);
     if (post && id !== demo.post?.id) void feed.openThread(feedSourceId(post));
   }
 
@@ -134,6 +134,8 @@ function CommunityFeed({ preselected, comparisonId, postId }: { preselected?: st
         ? (enabled) => feed.setPublicPreview(post.id, enabled) : undefined}
       onLike={isDemo ? demo.like : () => void feed.like(sourceId)}
       onRepost={isDemo ? undefined : () => void feed.repost(post, author)}
+      onFollow={accountId && post.lineageId ? () => void feed.toggleFollow(post) : undefined}
+      followPending={Boolean(post.lineageId && feed.changingFollows.has(post.lineageId))}
       onComment={isDemo ? demo.comment : (text) => feed.comment(sourceId, author, text)}
       onDeleteComment={isDemo ? demo.removeComment : (id) => void feed.removeComment(sourceId, id)}
       onTrySuggestion={!isDemo && !post.repostOf && post.userId === accountId ? (replyId) => {
@@ -149,22 +151,19 @@ function CommunityFeed({ preselected, comparisonId, postId }: { preselected?: st
       <WorkspaceSync />
       {!inDiscussion && <View style={styles.toolbar}>
         <View accessibilityRole="tablist" style={styles.tabs}>
-          {(["recommended", "latest"] as const).map((tab) => <Pressable key={tab} accessibilityRole="tab"
+          {feedTabs.map((tab) => <Pressable key={tab} accessibilityRole="tab"
             accessibilityState={{ selected: feed.tab === tab }} onPress={() => feed.selectTab(tab)}
             style={[styles.tab, feed.tab === tab && styles.tabSelected]}>
-            <Text style={[styles.tabLabel, feed.tab === tab && styles.tabLabelSelected]}>{tab === "recommended" ? "Recommended" : "Latest"}</Text>
+            <Text style={[styles.tabLabel, feed.tab === tab && styles.tabLabelSelected]}>{feedTabLabels[tab]}</Text>
           </Pressable>)}
         </View>
       </View>}
       <View style={layout.flex}>
-        {seen.recommended && <Timeline tab="recommended" active={feed.tab === "recommended" && !inDiscussion} hidden={feed.tab !== "recommended" || inDiscussion}
-          posts={feed.recommended.posts} cache={feed.recommended} error={feed.error} demo={demo.post} renderPost={renderPost}
-          listRef={(node) => { lists.current.recommended = node ?? undefined; }}
-          onRefresh={refresh} onLoadMore={() => void feed.loadMore()} onRetry={() => void feed.retryPage()} onViewLatest={() => feed.selectTab("latest")} />}
-        {seen.latest && <Timeline tab="latest" active={feed.tab === "latest" && !inDiscussion} hidden={feed.tab !== "latest" || inDiscussion}
-          posts={feed.latest.posts} cache={feed.latest} error={feed.error} demo={demo.post} renderPost={renderPost}
-          listRef={(node) => { lists.current.latest = node ?? undefined; }}
-          onRefresh={refresh} onLoadMore={() => void feed.loadMore()} onRetry={() => void feed.retryPage()} />}
+        {feedTabs.map((tab) => seen[tab] && <Timeline key={tab} tab={tab} active={feed.tab === tab && !inDiscussion} hidden={feed.tab !== tab || inDiscussion}
+          cache={feed[tab]} error={feed.error} demo={tab === "following" ? null : demo.post} renderPost={renderPost}
+          listRef={(node) => { lists.current[tab] = node ?? undefined; }}
+          onRefresh={refresh} onLoadMore={() => void feed.loadMore()} onRetry={() => void feed.retryPage()}
+          onViewLatest={tab === "recommended" ? () => feed.selectTab("latest") : undefined} />)}
         {inDiscussion && <KeyboardAvoidingView style={layout.flex} behavior={Platform.OS === "ios" ? "padding" : undefined}>
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={layout.content}>
             <Brand />
@@ -244,11 +243,10 @@ function CommunityFeed({ preselected, comparisonId, postId }: { preselected?: st
   </>;
 }
 
-function Timeline({ tab, active, hidden, posts, cache, error, demo, renderPost, listRef, onRefresh, onLoadMore, onRetry, onViewLatest }: {
+function Timeline({ tab, active, hidden, cache, error, demo, renderPost, listRef, onRefresh, onLoadMore, onRetry, onViewLatest }: {
   tab: FeedTab;
   active: boolean;
   hidden: boolean;
-  posts: FeedEntry[];
   cache: FeedTabState;
   error: string;
   demo: FeedEntry | null;
@@ -259,6 +257,7 @@ function Timeline({ tab, active, hidden, posts, cache, error, demo, renderPost, 
   onRetry: () => void;
   onViewLatest?: () => void;
 }) {
+  const { posts } = cache;
   const done = cache.status === "ready" && !cache.hasMore && !cache.loadingMore && cache.pageError === null;
   return <FlatList ref={listRef} data={posts} keyExtractor={(post) => post.id} renderItem={({ item }) => renderPost(item)}
     style={[styles.list, hidden && styles.hidden]} contentContainerStyle={styles.listContent}
@@ -272,7 +271,9 @@ function Timeline({ tab, active, hidden, posts, cache, error, demo, renderPost, 
         {posts.length === 0 && <Button onPress={onRefresh}>Retry</Button>}
       </View>}
       {active && (cache.status === "loading" || cache.status === "idle") && posts.length === 0 && <Label muted>Loading discussions…</Label>}
-      {done && posts.length === 0 && <Label muted>No community posts yet</Label>}
+      {done && posts.length === 0 && <Label muted>
+        {tab === "following" ? "Follow a bot to see its published revisions and comparisons here." : "No community posts yet"}
+      </Label>}
     </View>}
     ListFooterComponent={<View style={styles.footer}>
       {cache.loadingMore && <Label muted>Loading discussions…</Label>}
@@ -290,7 +291,8 @@ function Timeline({ tab, active, hidden, posts, cache, error, demo, renderPost, 
     </View>} />;
 }
 
-function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUse, onPublicPreview, onDelete, onLike, onRepost, onComment, onDeleteComment, onTrySuggestion, suggestionOpening, suggestionError, onLoadOlder, onRetryReplies }: {
+function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUse, onPublicPreview, onDelete, onLike, onRepost,
+  onFollow, followPending, onComment, onDeleteComment, onTrySuggestion, suggestionOpening, suggestionError, onLoadOlder, onRetryReplies }: {
   post: FeedEntry;
   accountId: string;
   ready: boolean;
@@ -303,6 +305,8 @@ function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUs
   onDelete?: () => void;
   onLike: () => void;
   onRepost?: () => void;
+  onFollow?: () => void;
+  followPending: boolean;
   onComment: (body: string) => Promise<boolean>;
   onDeleteComment: (commentId: string) => void;
   onTrySuggestion?: (commentId: string) => void;
@@ -353,6 +357,10 @@ function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUs
         </Pressable>
         {onRepost && <Button icon="repeat-outline" variant={post.reposted ? "primary" : "text"} onPress={onRepost}>
           {post.repostCount ? `${post.repostCount} ${post.repostCount === 1 ? "repost" : "reposts"}` : "Repost"}
+        </Button>}
+        {onFollow && <Button icon={post.following ? "checkmark" : "add"}
+          variant="text" onPress={onFollow} disabled={followPending}>
+          {post.following ? "Unfollow bot" : "Follow bot"}
         </Button>}
       </View>
     </View>

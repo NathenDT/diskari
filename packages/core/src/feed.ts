@@ -44,6 +44,7 @@ export const feedPost = feedMessage.extend({
   kalshiTarget: kalshiTarget.nullish(),
   sourcePostId: z.uuid().nullish(),
   sourceAvailable: z.boolean().optional(),
+  lineageId: z.uuid().nullish(),
   publicPreview: z.boolean().optional(),
   followUp: feedFollowUp.nullish(),
   id: z.uuid(),
