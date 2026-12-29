@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(12);
+select plan(13);
 
 insert into auth.users (id) values ('a2700000-0000-4000-8000-000000000001'), ('a2700000-0000-4000-8000-000000000002');
 insert into diskari_private.account_plans (user_id, role)
@@ -74,6 +74,14 @@ select is((current_setting('diskari.read_post')::jsonb ->> 'source_available')::
 select is(current_setting('diskari.read_post')::jsonb -> 'follow_up' ->> 'sourceCreator', 'source author',
   'Deleting the source keeps credit on the follow-up');
 select is((current_setting('diskari.read_post')::jsonb ->> 'reply_count')::int, 1, 'The follow-up discussion survives source deletion');
+
+select set_config('request.jwt.claim.sub', 'a2700000-0000-4000-8000-000000000002', true);
+select is((select jsonb_build_array(suggestion.bot_id, suggestion.revision_number, suggestion.author_name, suggestion.body)
+  from public.feed_comments as reply
+  cross join lateral public.feed_suggestion(reply.post_id, reply.id) as suggestion
+  where reply.post_id = current_setting('diskari.comparison_post')::uuid),
+  '["comparison-bot", 2, "source author", "Thanks for the follow-up."]'::jsonb,
+  'The author can try a reply on the tested revision post');
 
 reset role;
 select * from finish();

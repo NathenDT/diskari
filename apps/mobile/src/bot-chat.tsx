@@ -1,5 +1,5 @@
-import { agentAccess, betaMarket, betaMarketLabel, betaPromptExample, betaStrategyExample, examples, kalshiChatExamples, sameKalshiTarget } from "@diskari/core";
-import { replayVersionLabel, useBotChatReplay } from "@diskari/workspace";
+import { agentAccess, betaMarket, betaMarketLabel, betaPromptExample, betaStrategyExample, examples, feedCommentBodyMax, kalshiChatExamples, sameKalshiTarget } from "@diskari/core";
+import { feedSuggestionError, feedSuggestionMissing, feedSuggestionPrompt, feedSuggestionRevision, replayVersionLabel, useBotChatReplay, useFeedSuggestion, type FeedSuggestionLink } from "@diskari/workspace";
 import { useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
@@ -9,12 +9,13 @@ import { mobileAccessToken, paperTargetUrl, useMobileWorkspace } from "./context
 import { HistoricalReplay } from "./historical-replay";
 import { ChatKalshiQuote } from "./kalshi-quotes";
 import { RuleEditor, StrategyPreview } from "./strategy-editor";
+import { supabase } from "./supabase";
 import { Button, Card, colors, Field, fonts, Icon, IconButton, InlineMessage, Label, layout, Page } from "./ui";
 import { appendTranscript, useVoiceInput } from "./voice-input";
 import { WorkspaceSync } from "./workspace-sync";
 
-function Composer({ label, placeholder, value, waiting, compact, onChange, onSend }: {
-  label: string; placeholder?: string; value: string; waiting: boolean; compact?: boolean;
+function Composer({ label, placeholder, value, waiting, compact, enabledByFeedback, onChange, onSend }: {
+  label: string; placeholder?: string; value: string; waiting: boolean; compact?: boolean; enabledByFeedback?: boolean;
   onChange: (value: string) => void; onSend: () => void;
 }) {
   const latest = useRef(value);
@@ -37,7 +38,7 @@ function Composer({ label, placeholder, value, waiting, compact, onChange, onSen
         {voice.supported && <IconButton label={micLabel} icon={voice.listening ? "stop" : "mic"}
           disabled={waiting || voice.transcribing || voice.requesting} onPress={() => void voice.toggle()} />}
         <IconButton label={label === "Your answer" ? "Send answer" : "Send"} icon="arrow-up" primary
-          disabled={waiting || !value.trim()} onPress={onSend} />
+          disabled={waiting || (!value.trim() && !enabledByFeedback)} onPress={onSend} />
       </View>
     </View>
     {voice.requesting && <Label muted>Waiting for the microphone…</Label>}
@@ -46,26 +47,29 @@ function Composer({ label, placeholder, value, waiting, compact, onChange, onSen
   </View>;
 }
 
-export function BotChat({ creating = false, onSave, toolbar, paper, hosting }: {
-  creating?: boolean; onSave: () => void; toolbar?: ReactNode; paper?: ReactNode; hosting?: ReactNode;
+export function BotChat({ creating = false, onSave, toolbar, paper, hosting, suggestion }: {
+  creating?: boolean; onSave: () => void; toolbar?: ReactNode; paper?: ReactNode; hosting?: ReactNode; suggestion?: FeedSuggestionLink;
 }) {
   const { model, chat, chatReplays, beta, betaPaper, plan } = useMobileWorkspace();
   const router = useRouter();
   const { subject, target } = model;
   const botId = subject?.id;
+  const { attachment, edit, remove } = useFeedSuggestion(supabase, botId, suggestion);
+  const feedback = attachment.status === "ready" ? attachment.feedback : undefined;
+  const feedbackText = feedback?.text.trim();
   const messages = subject?.messages ?? [];
   const turn = botId ? chat.turns[botId] : undefined;
   const { canRun, targetPicker, ticker, setTicker, targetError, checkingTarget, runCurrent, closePicker, connectAndReplay, review } =
     useBotChatReplay(model, chat, chatReplays, { beta, marketUrl: paperTargetUrl, accessToken: mobileAccessToken });
   const pending = Boolean(turn && !turn.proposal);
-  const waiting = pending || checkingTarget;
+  const waiting = pending || checkingTarget || attachment.status === "loading";
   const stale = turn?.proposal ? model.isProposalStale(turn.proposal) : false;
   const [draft, setDraft] = useState("");
   const [answer, setAnswer] = useState("");
   const [strategyOpen, setStrategyOpen] = useState(false);
   const tabs = ["Chat", "Strategy", "Replay", "Paper"] as const;
   type Tab = typeof tabs[number];
-  const [tab, setTab] = useState<Tab>(subject?.source ? "Strategy" : "Chat");
+  const [tab, setTab] = useState<Tab>(subject?.source && !suggestion ? "Strategy" : "Chat");
   const [replayOpened, setReplayOpened] = useState(false);
   const [paperOpened, setPaperOpened] = useState(false);
   const [sampleRound, setSampleRound] = useState<number>();
@@ -95,13 +99,14 @@ export function BotChat({ creating = false, onSave, toolbar, paper, hosting }: {
     if (!text.trim() || waiting) return;
     setDraft("");
     setAnswer("");
-    void chat.send(text, creating);
+    void chat.send(text, creating, feedbackText);
   }
 
   const composer = <Composer label="Describe your strategy" waiting={waiting} value={draft} onChange={setDraft}
-    placeholder={beta ? "Describe when to buy and sell in the synthetic market." : creating
+    placeholder={feedbackText ? feedSuggestionPrompt : beta ? "Describe when to buy and sell in the synthetic market." : creating
       ? "Describe the event and how the bot should trade." : "Describe the change. Diskari will match the Kalshi market."}
-    onSend={() => send(draft)} compact={started} />;
+    onSend={() => send(draft.trim() ? draft : feedbackText ? feedSuggestionPrompt : "")}
+    enabledByFeedback={Boolean(feedbackText)} compact={started} />;
 
   const targetForm = targetPicker && !target && <View style={layout.inset}>
     <Field label="Kalshi market or series ticker" value={ticker} onChangeText={setTicker}
@@ -182,7 +187,7 @@ export function BotChat({ creating = false, onSave, toolbar, paper, hosting }: {
                 const bot = model.fork(example);
                 router.replace({ pathname: "/bots/[id]", params: { id: bot.id } });
               }}>{`Use the ${example.strategy.name} example`}</Button>}
-              <View style={styles.examples}>
+              {!feedback && <View style={styles.examples}>
                 {(beta ? [betaPromptExample] : kalshiChatExamples(Boolean(target))).map(({ label, description, text }) =>
                   <Pressable key={label} accessibilityRole="button" onPress={() => send(text)} disabled={waiting}
                     style={({ pressed }) => [styles.example, pressed && styles.examplePressed]}>
@@ -190,7 +195,7 @@ export function BotChat({ creating = false, onSave, toolbar, paper, hosting }: {
                       <Icon name="arrow-forward" size={16} color={colors.dim} /></View>
                     <Label muted>{description}</Label>
                   </Pressable>)}
-              </View>
+              </View>}
             </>}
             {messages.map((message, index) => {
               if (message.role === "user") return <View key={message.id} style={styles.user}><Label>{message.text}</Label></View>;
@@ -241,7 +246,19 @@ export function BotChat({ creating = false, onSave, toolbar, paper, hosting }: {
             {pending && <Label muted>Drafting the strategy…</Label>}
           </ScrollView>
           {!creating && canSave && <View style={styles.save}><Button variant="primary" onPress={onSave}>Save revision</Button></View>}
-          {(tabbed || started) && openQuestion < 0 && composer}
+          {attachment.status === "loading" && <Label muted>Loading the feed reply…</Label>}
+          {attachment.status === "missing" && <InlineMessage>{feedSuggestionMissing}</InlineMessage>}
+          {attachment.status === "error" && <InlineMessage error>{feedSuggestionError}</InlineMessage>}
+          {feedback && <View style={layout.inset}>
+            <View style={layout.row}>
+              <View style={layout.flex}><Label>Feedback from @{feedback.author}</Label></View>
+              <IconButton label="Remove suggestion" icon="close" disabled={waiting} onPress={remove} />
+            </View>
+            <TextInput accessibilityLabel="Suggestion context" multiline maxLength={feedCommentBodyMax}
+              value={feedback.text} editable={!waiting} onChangeText={edit} style={styles.suggestionInput} />
+            <Label muted>{feedSuggestionRevision(feedback.revision, model.latest?.number, model.dirty)}</Label>
+          </View>}
+          {(tabbed || started) && (openQuestion < 0 || feedback) && composer}
         </>}
       </View>
     </KeyboardAvoidingView>
@@ -269,6 +286,7 @@ const styles = StyleSheet.create({
   heading: { color: colors.ink, fontFamily: fonts.heading, fontSize: 28, lineHeight: 32, marginTop: 8 },
   thread: { paddingBottom: 8, gap: 16 },
   composerBlock: { gap: 8 },
+  suggestionInput: { minHeight: 52, maxHeight: 96, padding: 8, borderWidth: 1, borderColor: colors.control, borderRadius: 8, fontFamily: fonts.body, fontSize: 16, color: colors.ink, textAlignVertical: "top" },
   composer: { flexDirection: "row", alignItems: "flex-end", gap: 8, padding: 8, borderWidth: 1, borderColor: colors.line, borderRadius: 12, backgroundColor: colors.inset },
   composerActions: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
   wave: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8 },

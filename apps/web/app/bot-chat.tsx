@@ -1,7 +1,7 @@
 "use client";
 
-import { agentAccess, betaMarket, betaMarketLabel, betaPromptExample, betaStrategyExample, examples, kalshiChatExamples, sameKalshiTarget } from "@diskari/core";
-import { replayVersionLabel, useBotChatReplay, type ChatMessage } from "@diskari/workspace";
+import { agentAccess, betaMarket, betaMarketLabel, betaPromptExample, betaStrategyExample, examples, feedCommentBodyMax, kalshiChatExamples, sameKalshiTarget } from "@diskari/core";
+import { feedSuggestionError, feedSuggestionMissing, feedSuggestionPrompt, feedSuggestionRevision, replayVersionLabel, useBotChatReplay, useFeedSuggestion, type ChatMessage, type FeedSuggestionLink } from "@diskari/workspace";
 import { ArrowLeft, ArrowRight, ArrowUp, Check, Mic, Play, SlidersHorizontal, Square, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { RuleEditor, StrategyPreview } from "./builder";
@@ -10,13 +10,15 @@ import { useDiskariWorkspace } from "./diskari";
 import { KalshiMarket } from "./kalshi-market";
 import { ReplayScreen } from "./replay-screen";
 import { appendTranscript, useVoiceInput } from "./voice-input";
+import { createClient } from "../utils/supabase/client";
 
 function Composer({
-  value, waiting, placeholder, label = "Describe your strategy", sendLabel = "Send", rows = 2, onChange, onSend,
+  value, waiting, placeholder, fallback = "", label = "Describe your strategy", sendLabel = "Send", rows = 2, onChange, onSend,
 }: {
   value: string;
   waiting: boolean;
   placeholder?: string;
+  fallback?: string;
   label?: string;
   sendLabel?: string;
   rows?: number;
@@ -28,7 +30,8 @@ function Composer({
   const voice = useVoiceInput((transcript) => onChange(appendTranscript(latest.current, transcript)), waiting);
   const status = voice.error || (voice.transcribing ? "Transcribing…" : voice.requesting ? "Waiting for the microphone…" : "");
   const micLabel = voice.listening ? "Stop voice input" : voice.transcribing ? "Transcribing voice input" : voice.requesting ? "Waiting for microphone" : "Start voice input";
-  return <form className={label === "Your answer" ? "bot-chat-answer" : "bot-chat-form"} onSubmit={(event) => { event.preventDefault(); onSend(value); }}>
+  const message = value.trim() ? value : fallback;
+  return <form className={label === "Your answer" ? "bot-chat-answer" : "bot-chat-form"} onSubmit={(event) => { event.preventDefault(); onSend(message); }}>
     {voice.listening ? <div className="bot-chat-wave">
       <button className="icon-button bot-chat-mic" type="button" aria-label="Cancel voice input" onClick={voice.cancel}><X size={16} /></button>
       <div className="bot-chat-wave-bars" role="img" aria-label="Listening">
@@ -39,13 +42,13 @@ function Composer({
       maxLength={2000}
       rows={rows}
       value={value}
-      placeholder={placeholder}
+      placeholder={fallback || placeholder}
       disabled={waiting}
       onChange={(event) => onChange(event.target.value)}
       onKeyDown={(event) => {
         if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
           event.preventDefault();
-          onSend(value);
+          onSend(message);
         }
       }}
     />}
@@ -54,7 +57,7 @@ function Composer({
         aria-label={micLabel} disabled={waiting || voice.transcribing || voice.requesting} onClick={() => void voice.toggle()}>
         {voice.listening ? <Square size={14} /> : <Mic size={16} />}
       </button>}
-      <button className="primary-button bot-chat-send" type="submit" aria-label={sendLabel} disabled={waiting || !value.trim()}>
+      <button className="primary-button bot-chat-send" type="submit" aria-label={sendLabel} disabled={waiting || !message}>
         <ArrowUp size={16} />
       </button>
     </div>
@@ -62,15 +65,21 @@ function Composer({
   </form>;
 }
 
-export function BotChat({ intent, toolbar, paper, hosting }: { intent: "create" | "save"; toolbar?: ReactNode; paper?: ReactNode; hosting?: ReactNode }) {
+export function BotChat({ intent, toolbar, paper, hosting, suggestion }: {
+  intent: "create" | "save"; toolbar?: ReactNode; paper?: ReactNode; hosting?: ReactNode; suggestion?: FeedSuggestionLink;
+}) {
   const { model, createBot, save, chatReplays, chatSession, beta, betaPaper, plan, fork, imports, addImport } = useDiskariWorkspace();
   const { subject, target } = model;
   const botId = subject?.id;
+  const feedClient = useMemo(() => suggestion ? createClient() : null, [suggestion]);
+  const { attachment, edit, remove } = useFeedSuggestion(feedClient, botId, suggestion);
+  const feedback = attachment.status === "ready" ? attachment.feedback : undefined;
+  const feedbackText = feedback?.text.trim();
   const onSave = intent === "create" ? createBot : save;
   const creating = intent === "create";
   const tabs = ["Chat", "Strategy", "Replay", "Paper"] as const;
   type Tab = typeof tabs[number];
-  const [tab, setTab] = useState<Tab>(subject?.source ? "Strategy" : "Chat");
+  const [tab, setTab] = useState<Tab>(subject?.source && !suggestion ? "Strategy" : "Chat");
   const [replayOpened, setReplayOpened] = useState(false);
   const [sampleRound, setSampleRound] = useState<number>();
   const round = betaPaper.view?.round;
@@ -105,7 +114,7 @@ export function BotChat({ intent, toolbar, paper, hosting }: { intent: "create" 
   const strategyBack = useRef<HTMLButtonElement>(null);
   const { canRun, targetPicker, ticker, setTicker, targetError, checkingTarget, runCurrent, closePicker, connectAndReplay, review } =
     useBotChatReplay(model, chatSession, chatReplays, { beta, marketUrl: "/api/kalshi/markets" });
-  const waiting = checkingTarget || pending;
+  const waiting = checkingTarget || pending || attachment.status === "loading";
   const started = messages.length > 0;
   const openQuestion = messages.findIndex((message, index) => message.role === "assistant" && message.kind === "question"
     && !messages.slice(index + 1).some((later) => later.role === "user"));
@@ -131,7 +140,7 @@ export function BotChat({ intent, toolbar, paper, hosting }: { intent: "create" 
     if (!text.trim() || waiting) return;
     setDraft("");
     setAnswer("");
-    void chatSession.send(text, intent === "create");
+    void chatSession.send(text, intent === "create", feedbackText);
   }
 
   const currentVersion = replayVersionLabel(model.dirty ? 0 : model.latest?.number ?? 0);
@@ -190,7 +199,19 @@ export function BotChat({ intent, toolbar, paper, hosting }: { intent: "create" 
         </div>}
         {!started && <h1 className="bot-chat-heading">{heading}</h1>}
         {targetForm}
-        {openQuestion < 0 && <Composer value={draft} waiting={waiting} placeholder={placeholder} onChange={setDraft} onSend={send} />}
+        {attachment.status === "loading" && <p className="text-muted" role="status">Loading the feed reply…</p>}
+        {attachment.status === "missing" && <p className="notice" role="status">{feedSuggestionMissing}</p>}
+        {attachment.status === "error" && <p className="notice error" role="alert">{feedSuggestionError}</p>}
+        {feedback && <div className="bot-chat-feedback">
+          <label className="field-label">Feedback from @{feedback.author}
+            <textarea aria-label="Suggestion context" rows={3} maxLength={feedCommentBodyMax}
+              value={feedback.text} disabled={waiting} onChange={(event) => edit(event.target.value)} />
+            <span>{feedSuggestionRevision(feedback.revision, model.latest?.number, model.dirty)}</span>
+          </label>
+          <button type="button" className="icon-button" aria-label="Remove suggestion" disabled={waiting} onClick={remove}><X size={16} /></button>
+        </div>}
+        {(openQuestion < 0 || feedback) && <Composer value={draft} waiting={waiting} placeholder={placeholder}
+          fallback={feedbackText ? feedSuggestionPrompt : undefined} onChange={setDraft} onSend={send} />}
         {started && <div className="bot-chat-thread" ref={threadRef} role="log" aria-live="polite" aria-relevant="additions">
           {messages.map((message, index) => {
             if (message.role === "user") return <p className="bot-chat-message user" key={message.id}>{message.text}</p>;
@@ -252,7 +273,7 @@ export function BotChat({ intent, toolbar, paper, hosting }: { intent: "create" 
           <button type="button" className="primary-button" onClick={() => { save(); }}>Save revision</button>
         </div>}
         {creating && !started && <button className="secondary-button" type="button" onClick={() => fork(example)}>Use the {example.strategy.name} example</button>}
-        {!started && <div className="bot-chat-examples" aria-label="Strategy examples">
+        {!started && !feedback && <div className="bot-chat-examples" aria-label="Strategy examples">
           {(beta ? [betaPromptExample] : kalshiChatExamples(Boolean(target))).map((example) => <button key={example.label} type="button" className="bot-chat-example" onClick={() => send(example.text)} disabled={waiting}>
             <span>{example.label}<ArrowRight size={16} aria-hidden="true" /></span>
             {example.description}

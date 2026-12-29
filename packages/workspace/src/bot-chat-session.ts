@@ -4,7 +4,7 @@ import { localId, type ChatMessage } from "./persistence";
 import { proposalErrorMessage, requestBotProposal, type ProposalState } from "./proposal";
 import { useEffect, useRef, useState } from "react";
 
-type Turn = { turnId: string; proposal?: ProposalState };
+type Turn = { turnId: string; proposal?: ProposalState; fromFeed?: boolean };
 
 function titleFromMessage(message: string) {
   const title = message.trim().replace(/\s+/g, " ");
@@ -46,7 +46,7 @@ export function useBotChatSession(model: WorkspaceModel, url: string, openBot: (
     });
   }
 
-  async function send(text: string, creating: boolean) {
+  async function send(text: string, creating: boolean, feedFeedback?: string) {
     const description = text.trim();
     let subject = model.subject;
     if (!description || !subject || active.current.has(subject.id)) return;
@@ -77,7 +77,7 @@ export function useBotChatSession(model: WorkspaceModel, url: string, openBot: (
     try {
       const proposal = await requestBotProposal(url, subject, {
         kalshi: options.kalshi, beta: options.beta, accessToken: options.accessToken ? await options.accessToken() : undefined,
-        chat: true, prompt: promptFor(history, description), nameChat, feedback: model.feedback?.text,
+        chat: true, prompt: promptFor(history, description), nameChat, feedback: feedFeedback ?? model.feedback?.text,
       }, controller.signal);
       if (active.current.get(botId) !== controller) return;
 
@@ -104,7 +104,7 @@ export function useBotChatSession(model: WorkspaceModel, url: string, openBot: (
           id: turnId, role: "assistant", kind: "proposal", explanation, changes, status: "open",
           target: kalshiTarget ?? proposal.baseTarget, kalshiIssue, full,
         }], botId);
-        setTurns((current) => ({ ...current, [botId]: { turnId, proposal } }));
+        setTurns((current) => ({ ...current, [botId]: { turnId, proposal, fromFeed: Boolean(feedFeedback) } }));
       }
     } catch (error) {
       if (active.current.get(botId) !== controller) return;

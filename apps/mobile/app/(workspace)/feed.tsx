@@ -7,7 +7,7 @@ import {
   authorNameFromEmail, centUnits, conditionLabel, describeFeedFollowUp, exampleFromPost, feedBodyMax, feedCommentBodyMax,
   feedSourceId, formatFeedTime, formatMoney, parseFeedPostId, type FeedPost,
 } from "@diskari/core";
-import { comparisonToPublish, replayVersionLabel, savedBotSnapshots, useDemoDiscussion, useFeed,
+import { comparisonToPublish, replayVersionLabel, savedBotSnapshots, useDemoDiscussion, useFeed, useOpenFeedSuggestion,
   type FeedEntry, type FeedTab, type FeedTabState, type FeedThread } from "@diskari/workspace";
 import { useMobileWorkspace } from "../../src/context";
 import { FeedPublicLink } from "../../src/feed-public-link";
@@ -109,6 +109,7 @@ function CommunityFeed({ preselected, comparisonId, postId }: { preselected?: st
 
   const openedPost = postId ? feed.focused : openPostId === demo.post?.id ? demo.post
     : feed.recommended.posts.find((post) => post.id === openPostId) ?? feed.latest.posts.find((post) => post.id === openPostId);
+  const suggestion = useOpenFeedSuggestion(supabase, openedPost?.id);
   const inDiscussion = Boolean(openedPost || postId);
 
   function openDiscussion(id: string) {
@@ -135,6 +136,10 @@ function CommunityFeed({ preselected, comparisonId, postId }: { preselected?: st
       onRepost={isDemo ? undefined : () => void feed.repost(post, author)}
       onComment={isDemo ? demo.comment : (text) => feed.comment(sourceId, author, text)}
       onDeleteComment={isDemo ? demo.removeComment : (id) => void feed.removeComment(sourceId, id)}
+      onTrySuggestion={!isDemo && !post.repostOf && post.userId === accountId ? (replyId) => {
+        void suggestion.open(replyId, (id, link) => router.push({ pathname: "/bots/[id]", params: { id, ...link } }));
+      } : undefined}
+      suggestionOpening={suggestion.opening} suggestionError={suggestion.error}
       onLoadOlder={!isDemo ? () => void feed.loadOlderReplies(sourceId) : undefined}
       onRetryReplies={!isDemo ? () => void feed.openThread(sourceId) : undefined} />;
   }
@@ -285,7 +290,7 @@ function Timeline({ tab, active, hidden, posts, cache, error, demo, renderPost, 
     </View>} />;
 }
 
-function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUse, onPublicPreview, onDelete, onLike, onRepost, onComment, onDeleteComment, onLoadOlder, onRetryReplies }: {
+function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUse, onPublicPreview, onDelete, onLike, onRepost, onComment, onDeleteComment, onTrySuggestion, suggestionOpening, suggestionError, onLoadOlder, onRetryReplies }: {
   post: FeedEntry;
   accountId: string;
   ready: boolean;
@@ -300,6 +305,9 @@ function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUs
   onRepost?: () => void;
   onComment: (body: string) => Promise<boolean>;
   onDeleteComment: (commentId: string) => void;
+  onTrySuggestion?: (commentId: string) => void;
+  suggestionOpening?: boolean;
+  suggestionError?: string;
   onLoadOlder?: () => void;
   onRetryReplies?: () => void;
 }) {
@@ -369,9 +377,13 @@ function FeedPostCard({ post, accountId, ready, demo, open, thread, onOpen, onUs
             <Label muted>{formatFeedTime(comment.createdAt)}</Label>
           </View>
           <Label>{comment.body}</Label>
-          {comment.userId === accountId && <Button variant="text" onPress={() => onDeleteComment(comment.id)}>Delete reply</Button>}
+          <View style={layout.row}>
+            {onTrySuggestion && <Button variant="text" disabled={!ready || suggestionOpening} onPress={() => onTrySuggestion(comment.id)}>Try this suggestion</Button>}
+            {comment.userId === accountId && <Button variant="text" onPress={() => onDeleteComment(comment.id)}>Delete reply</Button>}
+          </View>
         </View>
       </View>)}
+      {!!suggestionError && <InlineMessage error>{suggestionError}</InlineMessage>}
       <Field label={demo ? "Write a practice reply" : "Write a reply"} multiline maxLength={feedCommentBodyMax}
         value={draft} onChangeText={setDraft} />
       <Button variant="primary" disabled={!draft.trim() || sending} onPress={() => void sendComment()}>{sending ? "Sending…" : "Reply"}</Button>

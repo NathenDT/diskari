@@ -359,6 +359,45 @@ it("revises a saved bot from the chat, then saves and opens replay", async () =>
   expect(field("Strategy revision")).toHaveProperty("value", "2");
 });
 
+it("sends edited feed feedback separately and reviews it without saving or replaying", async () => {
+  const workspace = savedWorkspace(true);
+  workspace.bots[0].draft.contracts = "6";
+  workspace.bots[0].kalshiTarget = publishedTarget;
+  const server = workspaceServer(workspace);
+  connect({ ...server, fetch: (input, init) => String(input).endsWith("/rpc/feed_suggestion")
+    ? Promise.resolve(Response.json([{ bot_id: starterId, revision_number: 1, author_name: "reader", body: "Change the entry size." }]))
+    : server.fetch(input, init) });
+  const request = vi.fn().mockResolvedValue(Response.json({
+    type: "proposal", strategy: { ...starterStrategy, contracts: 7 }, explanation: "Use seven contracts.",
+  }));
+  vi.stubGlobal("fetch", request);
+  await openPage(`/bots/${starterId}`, await BotDetailPage({
+    params: Promise.resolve({ id: starterId }), searchParams: Promise.resolve({ postId: otherPost, replyId: accountId }),
+  }));
+
+  expect(await screen.findByText("Feedback from @reader")).toBeTruthy();
+  expect(screen.getByText("Published as Version 1. The proposal will use your unsaved draft based on Version 2.")).toBeTruthy();
+  expect(field("Suggestion context")).toHaveProperty("value", "Change the entry size.");
+  expect(request).not.toHaveBeenCalled();
+  change("Suggestion context", "Use seven contracts.");
+  click("Send");
+  await screen.findByRole("button", { name: "Apply to draft" });
+  expect(JSON.parse(String(request.mock.calls[0][1].body))).toMatchObject({
+    prompt: "User: Propose a change based on this feedback.", feedback: "Use seven contracts.", currentStrategy: { contracts: 6 },
+  });
+  openTab("Strategy");
+  expect(field("Contracts / entry")).toHaveProperty("value", "6");
+  openTab("Chat");
+  click("Apply to draft");
+  expect(screen.getByText("Added to the draft.")).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(server.writes.at(-1)?.bots[0].draft.contracts).toBe("7"));
+  expect(server.writes.at(-1)?.bots[0].revisions).toHaveLength(2);
+  click("Remove suggestion");
+  expect(screen.queryByLabelText("Suggestion context")).toBeNull();
+  expect(button("Send")).toHaveProperty("disabled", true);
+});
+
 it("requires explicit deletion confirmation and displays a missing bot", async () => {
   const server = workspaceServer();
   connect(server);
