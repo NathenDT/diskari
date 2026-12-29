@@ -63,24 +63,24 @@ async function verifySavedRevision(key, token) {
   assert.fail("Version 1 was not saved to local Supabase.");
 }
 
-function iosEnvironment(env) {
+function iosParameters() {
   const { account, bot, expected } = scenario;
   const regex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return {
-    ...env,
-    MAESTRO_REPLAY_EMAIL: account.email,
-    MAESTRO_REPLAY_PASSWORD: account.password,
-    MAESTRO_REPLAY_BOT: regex(bot.draft.name),
-    MAESTRO_REPLAY_MARKET: regex(expected.market),
-    MAESTRO_REPLAY_PNL: regex(expected.netPnl),
-    MAESTRO_REPLAY_FILLS: expected.fills,
-    MAESTRO_REPLAY_ENTRY_TIME: expected.entry.time,
-    MAESTRO_REPLAY_ENTRY_PRICE: regex(expected.entry.price),
-    MAESTRO_REPLAY_ENTRY_FEE: regex(expected.entry.fee),
-    MAESTRO_REPLAY_SETTLEMENT_TIME: expected.settlement.time,
-    MAESTRO_REPLAY_SETTLEMENT_PRICE: regex(expected.settlement.price),
-    MAESTRO_REPLAY_SETTLEMENT_FEE: regex(expected.settlement.fee),
+  const parameters = {
+    REPLAY_EMAIL: account.email,
+    REPLAY_PASSWORD: account.password,
+    REPLAY_BOT: regex(bot.draft.name),
+    REPLAY_MARKET: regex(expected.market),
+    REPLAY_PNL: regex(expected.netPnl),
+    REPLAY_FILLS: expected.fills,
+    REPLAY_ENTRY_TIME: expected.entry.time,
+    REPLAY_ENTRY_PRICE: regex(expected.entry.price),
+    REPLAY_ENTRY_FEE: regex(expected.entry.fee),
+    REPLAY_SETTLEMENT_TIME: expected.settlement.time,
+    REPLAY_SETTLEMENT_PRICE: regex(expected.settlement.price),
+    REPLAY_SETTLEMENT_FEE: regex(expected.settlement.fee),
   };
+  return Object.entries(parameters).flatMap(([name, value]) => ["-e", `${name}=${value}`]);
 }
 
 async function main() {
@@ -144,7 +144,7 @@ async function main() {
         if (readFileSync(mobileManifest, "utf8") !== original) writeFileSync(mobileManifest, original);
       }
       run(maestro, ["--device", simulator, "test", "--test-output-dir", "output/maestro",
-        "test/replay-e2e/replay.ios.yaml"], { env: iosEnvironment(env) });
+        ...iosParameters(), "test/replay-e2e/replay.ios.yaml"], { env });
     }
     await verifySavedRevision(anonKey, token);
   } finally {

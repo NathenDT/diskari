@@ -4,15 +4,33 @@ appId: com.diskari.app
     clearState: true
 - tapOn:
     text: "^Sign in$"
-- tapOn: "Email address"
-- inputText: "${REPLAY_EMAIL}"
-- tapOn: "Password"
-- inputText: "${REPLAY_PASSWORD}"
-- hideKeyboard
 - tapOn:
-    text: "^Sign in$"
+    text: "^Email address$"
+    below:
+      text: "^Email address$"
+- inputText: "${REPLAY_EMAIL}"
+- tapOn:
+    text: "^Password$"
     below:
       text: "^Password$"
+- inputText: "${REPLAY_PASSWORD}"
+- hideKeyboard
+- runFlow:
+    when:
+      visible:
+        text: "^Sign in$"
+        below:
+          text: "^Password$"
+    commands:
+      - tapOn:
+          text: "^Sign in$"
+          below:
+            text: "^Password$"
+- runFlow:
+    when:
+      visible: "Save Password\\?"
+    commands:
+      - tapOn: "Not Now"
 - tapOn:
     text: "^My bots$"
 - tapOn: "${REPLAY_BOT}"
