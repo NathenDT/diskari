@@ -10,3 +10,5 @@ next-env.d.ts
 !.env.example
 .DS_Store
 /apps/mobile/ios/
+/output/playwright/
+/output/maestro/
