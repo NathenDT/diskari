@@ -11,6 +11,7 @@ import {
 import { botKalshiTarget, btc15mBot, localId, replayVersionLabel, useReplaySetup, type RunView } from "@diskari/workspace";
 import { useMobileWorkspace } from "./context";
 import { ReplayKalshi } from "./replay-kalshi";
+import { SeriesReplay } from "./series-replay";
 import { Button, Card, Choice, colors, Field, fonts, InlineMessage, Label, layout, NativeReplayChart, Page } from "./ui";
 
 async function shareTemplate() {
@@ -201,6 +202,7 @@ export function HistoricalReplay({ scoped = false, syntheticMarket, editBot }: {
       {replay.tool === "kalshi" && <ReplayKalshi key={seriesTicker} preset={seriesTicker}
         showSignal={bot.id === btc15mBot.id} onLoad={loadMarket} />}
     </Card>}
+    {!syntheticMarket && <SeriesReplay key={bot.id} ready={model.ready} setup={replay.seriesSetup} />}
     {latestRun && <View key={latestRun.primary.id} style={layout.stack}
       onLayout={({ nativeEvent }) => {
         if (revealedRun.current === latestRun.primary.id) return;

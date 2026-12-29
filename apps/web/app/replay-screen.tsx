@@ -10,6 +10,7 @@ import {
 import { botKalshiTarget, btc15mBot, localId, replayVersionLabel, useReplaySetup, type RunView, type WorkspaceModel } from "@diskari/workspace";
 import { KalshiMarket } from "./kalshi-market";
 import { ReplayChart } from "./chart";
+import { SeriesReplay } from "./series-replay";
 
 function downloadTemplate() {
   const url = URL.createObjectURL(new Blob([csvTemplate], { type: "text/csv;charset=utf-8" }));
@@ -210,6 +211,7 @@ export function ReplayScreen({ model, imports, addImport, editBot, scoped = fals
         </div>
       </div>
     </section>
+    {!syntheticMarket && <SeriesReplay key={bot.id} ready={model.ready} setup={replay.seriesSetup} />}
     {latestRun && <div className="replay-results" ref={resultRef}>
       {replay.previousResult && <p className="notice" role="status">{originalComparison
         ? "This comparison is out of date. Compare with original again to update it."

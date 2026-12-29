@@ -179,6 +179,7 @@ export function useReplaySetup(bot: Bot | undefined, imports: Market[], record: 
     collapsed, edit: () => setCollapsed(false), advanced, toggleAdvanced: () => setAdvanced((open) => !open),
     tool, toggleTool: (next: NonNullable<typeof tool>) => setTool((open) => open === next ? null : next), closeTool: () => setTool(null),
     originalComparison, originalVersion: original ? savedRevision?.number : undefined,
+    seriesSetup: { revision, savedRevision, original: original || undefined, latestVersion: latest?.number },
     results, charts, previousResult, error, run: () => run(), runOriginal: () => run(true), shareComparison,
   };
 }

@@ -12,6 +12,23 @@ type ReplaySession = {
   saved: Promise<SavedReplay[]>;
 };
 
+export async function requestKalshiReplay(url: string, input: object, signal: AbortSignal, accessToken?: () => Promise<string>): Promise<unknown> {
+  if (!url) throw new Error("Set EXPO_PUBLIC_API_URL to connect to the Diskari API.");
+  const token = await accessToken?.();
+  signal.throwIfAborted();
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    ...(token ? { credentials: "omit" as const } : {}),
+    body: JSON.stringify(input),
+    signal,
+  });
+  const value = await response.json().catch(() => null);
+  signal.throwIfAborted();
+  if (!response.ok) throw new Error(typeof value?.error === "string" ? value.error : "Kalshi replay failed.");
+  return value;
+}
+
 async function readReplays(storage: ReplayHistoryStore, key: string) {
   try {
     const value: unknown = JSON.parse(await storage.read(key) ?? "[]");
@@ -58,19 +75,7 @@ export function useChatReplays(accountId: string, storage: ReplayHistoryStore, u
     update({ status: "loading" });
     const timeout = globalThis.setTimeout(() => controller.abort(), 30_000);
     try {
-      if (!url) throw new Error("Set EXPO_PUBLIC_API_URL to connect to the Diskari API.");
-      const token = await accessToken?.();
-      controller.signal.throwIfAborted();
-      const response = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-        ...(token ? { credentials: "omit" as const } : {}),
-        body: JSON.stringify(input),
-        signal: controller.signal,
-      });
-      const value = await response.json().catch(() => null);
-      controller.signal.throwIfAborted();
-      if (!response.ok) throw new Error(typeof value?.error === "string" ? value.error : "Kalshi replay failed.");
+      const value = await requestKalshiReplay(url, input, controller.signal, accessToken);
       const summary = kalshiReplaySummary.safeParse(value);
       if (!summary.success) throw new Error("Diskari could not read the Kalshi replay.");
       if (session.current !== current) return;
