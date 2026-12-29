@@ -4,8 +4,12 @@ import { BotDetail } from "../../../bots-screen";
 
 export const metadata: Metadata = { title: "bot" };
 
-export default async function BotPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function BotPage({ params, searchParams }: {
+  params: Promise<{ id: string }>; searchParams?: Promise<{ postId?: string | string[]; replyId?: string | string[] }>;
+}) {
   await requireWorkspaceSession();
   const { id } = await params;
-  return <BotDetail id={id} />;
+  const { postId, replyId } = await searchParams ?? {};
+  const suggestion = typeof postId === "string" && typeof replyId === "string" ? { postId, replyId } : undefined;
+  return <BotDetail id={id} suggestion={suggestion} />;
 }

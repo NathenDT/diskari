@@ -1,6 +1,6 @@
 "use client";
 
-import { botDeploymentLabel } from "@diskari/workspace";
+import { botDeploymentLabel, type FeedSuggestionLink } from "@diskari/workspace";
 import { GitFork, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -78,7 +78,7 @@ export function BotCreate() {
   return <BotChat intent="create" />;
 }
 
-export function BotDetail({ id }: { id: string }) {
+export function BotDetail({ id, suggestion }: { id: string; suggestion?: FeedSuggestionLink }) {
   const { model, hosting, beta, betaPaper, betaClient } = useDiskariWorkspace();
   const saved = model.state.bots.find((item) => item.id === id);
   useEffect(() => {
@@ -91,7 +91,8 @@ export function BotDetail({ id }: { id: string }) {
     <Link className="secondary-button" href="/bots">Back to bots</Link>
   </section>;
   if (model.bot?.id !== id) return null;
-  return <BotChat key={saved.id} intent="save" hosting={!beta && <BotHosting status={hosting.status(id)} />}
+  return <BotChat key={JSON.stringify([id, suggestion])} intent="save" suggestion={beta ? undefined : suggestion}
+    hosting={!beta && <BotHosting status={hosting.status(id)} />}
     paper={beta ? <BetaEnrollment model={model} betaPaper={betaPaper} client={betaClient} /> : <PaperDeployment model={model} deployedCount={hosting.deployedCount} onDeploymentChange={hosting.refresh} />}
     toolbar={<>{!beta && <BotShare bot={saved} labeled />}<DeleteBot id={saved.id} name={botName(saved.draft.name)} redirect /></>} />;
 }
