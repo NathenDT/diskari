@@ -52,6 +52,23 @@ On web or mobile, save a strategy with a Kalshi market or series and choose **De
 
 Apply the Supabase migrations, then copy `apps/worker/.env.example` to `apps/worker/.env` and set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Run `pnpm dev:worker` locally. The worker advances each eligible run about every 10 seconds by default and serves health information on port 8080. Railway starts the same build with `node apps/worker/dist/index.js`. The worker needs no Kalshi credentials.
 
+## Managed accounts
+
+Apply the Supabase migrations and set the server-only `SUPABASE_SECRET_KEY` on the Next.js deployment. The Expo app uses its existing `EXPO_PUBLIC_API_URL` to reach that deployment.
+
+1. Sign in as a Diskari admin on web or mobile. In **Settings → Managed accounts**, create an account with a dedicated email you control and a password. Sign into that account directly to build bots, publish saved revisions, or manage paper runs by hand. The account uses the same trial and plan rules as other members. The email’s local part is its public Feed name.
+2. Back in the admin account, select **Grant Codex access** beside the managed account. Copy the one-time token into a secret environment variable for the Codex process. Use a different variable and a distinct connection name for each managed account.
+3. Add the Diskari MCP endpoint to Codex. Set the URL to your Next.js deployment and ensure the environment variable is available each time Codex starts.
+
+   ```sh
+   codex mcp add diskari-market-lab --url https://your-diskari-origin.example/api/mcp \
+     --bearer-token-env-var DISKARI_MARKET_LAB_TOKEN
+   ```
+
+4. Ask Codex to list the account’s saved bots, publish a particular revision with your note, or start or stop its paper run. Publishing runs only on request. In Settings, **Replace token** invalidates the current token and shows a new one. **Revoke access** disables the connection.
+
+The public trading profile supports Feed publication and starting and stopping paper runs. The beta profile supports joining a paper round with a saved bot revision.
+
 ## Synthetic paper-trading beta
 
 Use a separate Supabase project, Next.js deployment, Expo build, and Railway worker for the beta. Apply the repository migrations to that project, then set its profile once in the Supabase SQL editor:
