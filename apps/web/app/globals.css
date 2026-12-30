@@ -140,6 +140,16 @@ svg { flex-shrink: 0; }
 .account-panel .panel-heading p { overflow-wrap: anywhere; }
 .account-summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .account-summary .panel-heading { margin: 0; }
+.managed-accounts { display: grid; gap: 16px; }
+.managed-accounts .panel-heading { margin: 0; }
+.managed-account-token { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.managed-account-token-input { font-family: var(--mono); }
+.managed-account-list { list-style: none; margin: 0; padding: 0; }
+.managed-account-list li {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere;
+}
+.managed-account-list p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
 .secret-key { min-height: 128px; padding: 12px; resize: vertical; font-family: var(--mono); font-size: 14px; line-height: 1.45; }
 .key-form { display: grid; gap: 12px; }
 .key-status { margin: 4px 0 12px; color: var(--muted); font-size: 13px; }

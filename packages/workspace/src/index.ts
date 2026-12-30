@@ -15,6 +15,7 @@ export { createSupabaseWorkspaceStore, type FeedEntry } from "./supabase";
 export { feedTabLabels, feedTabs, savedBotSnapshots, useFeed, type FeedPageError, type FeedTab, type FeedTabState, type FeedThread } from "./feed";
 export { feedSuggestionError, feedSuggestionMissing, feedSuggestionPrompt, feedSuggestionRevision, useFeedSuggestion, useOpenFeedSuggestion, type FeedSuggestionLink } from "./feed-suggestion";
 export { useDemoDiscussion } from "./demo-discussion";
+export { useManagedAccounts } from "./managed-accounts";
 export { useBotChatSession } from "./bot-chat-session";
 export { useBotChatReplay } from "./bot-chat-replay";
 export { useChatReplays, type ChatReplayState, type ReplayInput } from "./chat-replay";

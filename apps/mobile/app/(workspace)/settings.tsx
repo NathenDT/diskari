@@ -1,6 +1,7 @@
 import { trialEndLabel, trialStatus } from "@diskari/core";
 import { useState } from "react";
 import { useMobileWorkspace } from "../../src/context";
+import { ManagedAccountSettings } from "../../src/managed-accounts";
 import { useSession } from "../../src/session";
 import { supabase } from "../../src/supabase";
 import { Button, Card, InlineMessage, Label, Page } from "../../src/ui";
@@ -37,5 +38,6 @@ export default function Settings() {
         {signingOut ? "Signing out…" : "Sign out"}
       </Button>
     </Card>
+    {plan.role === "admin" && <ManagedAccountSettings />}
   </Page>;
 }
