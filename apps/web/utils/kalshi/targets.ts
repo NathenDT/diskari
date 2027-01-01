@@ -33,7 +33,7 @@ function searchWords(value: string) {
     .replace(/\bbitcoin\b/g, "btc").replace(/\bethereum\b/g, "eth")
     .replace(/\bnew york city\b/g, "nyc")
     .replace(/\b(\d+)\s*(?:minutes?|mins?|m)\b/g, "$1m")
-    .split(" ").filter((word) => word && !["kalshi", "series", "market", "the", "of"].includes(word));
+    .split(" ").filter((word) => word && !["kalshi", "series", "market", "markets", "the", "of"].includes(word));
 }
 
 const aliases = new Map([

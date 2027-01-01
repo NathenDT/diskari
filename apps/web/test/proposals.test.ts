@@ -1,4 +1,4 @@
-import { newStrategy } from "@diskari/core";
+import { kalshiPublicBase, newStrategy } from "@diskari/core";
 import OpenAI from "openai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../app/api/strategy-proposals/route";
@@ -188,6 +188,29 @@ describe("Kalshi proposal mode", () => {
     resolve.mockResolvedValueOnce([target]);
     expect(await (await POST(request(kalshiInput))).json()).toEqual({ ...result, kalshiTarget: target });
     expect(resolve).toHaveBeenCalledWith(intent, undefined);
+  });
+
+  it.each([
+    ["web", { origin: "http://diskari.test" }],
+    ["Expo", { origin: "https://expo.test", authorization: "Bearer expo-token" }],
+  ] as const)("looks up Bitcoin 15-minute markets from the %s chat without asking for a ticker", async (_client, headers) => {
+    const { resolveTarget } = await vi.importActual<typeof import("../utils/kalshi/targets")>("../utils/kalshi/targets");
+    resolve.mockImplementationOnce(resolveTarget);
+    parse.mockResolvedValueOnce({ output_parsed: { result, target: { kind: "name", query: "Bitcoin 15-minute markets" } } });
+    const series = { ticker: target.ticker, title: "BTC 15 min" };
+    const seriesUrl = `${kalshiPublicBase}/series/${series.ticker}`;
+    const source = vi.fn<typeof fetch>(async (url) => url === seriesUrl
+      ? Response.json({ series }) : Response.json({ series: [series] }));
+    vi.stubGlobal("fetch", source);
+    const body = JSON.stringify({
+      prompt: "In Bitcoin 15-minute markets, buy five contracts on the higher side at a midpoint of 95¢ or more in the last 2.5 minutes. Hold to settlement.",
+      currentStrategy: null,
+      kalshi: { currentTarget: null },
+    });
+
+    const response = await POST(request(body, headers));
+    expect(await response.json()).toEqual({ ...result, kalshiTarget: { kind: "series", ...series } });
+    expect(source).toHaveBeenCalledExactlyOnceWith(seriesUrl, expect.anything());
   });
 
   it("chooses the closest series and asks for a ticker only when nothing matches", async () => {
